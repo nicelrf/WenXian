@@ -309,6 +309,8 @@ public sealed partial class World {
     public bool QueueShift(Actor p,Mine v,bool accept){
         if(!Free(p)||p.Plan!=null||p.Site!=v.Mouth||p.QueueMine>=0||v.Workers.Count>=v.Capacity||v.Remaining==0||v.Banned.Contains(p.Id)||
             (MemberOf(p) is {} s?!v.Flags.Contains(s.Site):v.Flags.Count>0&&!accept))return false;
+        var foot=MotionAt(p);var door=Sites[v.Mouth];
+        if(foot.Airborne||CellsApart(foot.X-door.X,foot.Y-door.Y)>1.5)return false;
         p.QueueMine=v.Site;p.Percent=v.Quote;v.Queue.Add(p.Id);Set(p,Work.Rest,1,"抵达矿口，登记本班矿位");return true;
     }
     double QuoteWill(Actor p,double basis){

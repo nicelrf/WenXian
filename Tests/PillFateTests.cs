@@ -121,7 +121,6 @@ static class PillFateTests {
             check(p.Bag.Pills==2&&friend.Bag.Pills==1,"no early gift even if the course now takes longer than the remaining life");
             p.End=w.Tick+3*Year;var replay=Copy(w);
             w.Advance(Month);replay.Advance(Month);
-            Console.WriteLine($"give {p.Bag.Pills} -> {friend.Bag.Pills}, {w.MotionAt(p)}, {w.MotionAt(friend)}, {w.IsCloseFriend(p,friend.Id)}, {Storage.Hash(replay)==Storage.Hash(w)}");
             check(p.Bag.Pills==0&&friend.Bag.Pills==3&&stranger.Bag.Pills==0&&w.Sold==0&&p.Shop.Sales==0&&
                 p.History.Any(e=>e.Other==friend.Id&&e.Text.Contains("赠予"))&&friend.History.Any(e=>e.Other==p.Id&&e.Text.Contains("所赠"))&&
                 Storage.Hash(replay)==Storage.Hash(w),"a dying friend passes on the missing two pills with matching biographies and no market sale");

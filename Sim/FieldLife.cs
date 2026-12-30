@@ -22,7 +22,9 @@ public sealed partial class Actor {
     [JsonIgnore] public bool BusyField=>Pilot!=null||MeetWaiting||MeetWatching||Furnace!=null||ProduceWork!=null||Act==Work.Construct&&Target<0||InRealm||QueueMine>=0||InMine>=0||BuildingUntil>0||Water!=null||Rescuing!=0||Rescue!=null;
     [JsonIgnore] public string FieldAction=>ProduceWork is {} job?World.ProduceTypes[(int)job.Kind].Action:ProduceTrip!=null?"前往取材":
         Pilot!=null?World.WayName(Mode):MeetWaiting?"大会候场":MeetWatching?"驻足观战":Furnace!=null?"炼丹":HerbTrip!=null?"采药":InRealm?"秘境历练":Rescuing!=0?"飞行施救":Rescue!=null?"飞行接应中":Water!=null?"落水求救":Trapped?"困在矿洞":InMine>=0?"洞内采矿":
-        Act==Work.Construct?(Target>=0?"前往工地":"营建宗门"):BuildingUntil>0?"开辟洞府":GiftFrom!=null?"宗门送礼":Cargo.Count>0?"运送灵石":QueueMine>=0?"登记矿班":"";
+        Act==Work.Construct?(Target>=0?"前往工地":"营建宗门"):BuildingUntil>0?"开辟洞府":GiftFrom!=null?"宗门送礼":Cargo.Count>0?"运送灵石":QueueMine>=0?"登记矿班":
+        Act!=Work.Wander||!Moving?"":TaskMine>=0?"赶赴矿口":Errand switch{
+            FieldErrand.Prospect=>"探矿",FieldErrand.Home=>"寻访居所",FieldErrand.Sell=>"携货交易",FieldErrand.Salvage=>"寻取妖材",_=>""};
 }
 public sealed class Fair {
     public int Site,Host;
@@ -234,6 +236,7 @@ public sealed partial class World {
         if(forced&&p.Cargo.Count==0&&FieldDuty(duty!,p))return true;
         bool assigned=p.TaskMine>=0;
         if(!forced&&assigned&&HandleMineIntent(p))return true;
+        if(!forced&&p.Demon>0&&I("mindPMalice")==4&&Willing(p,Work.Malice))return false;
         // A named grievance can be acted on while the two parties are
         // together. Preserve that choice before optional earning trips.
         if(!forced&&p.Ties?.Cases is {} disputes&&Willing(p,Work.Revenge))

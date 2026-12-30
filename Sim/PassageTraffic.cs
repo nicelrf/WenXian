@@ -137,7 +137,10 @@ public sealed partial class World {
                 if(b.Resting&&b.Person.QueueMine<0&&b.WalkStep is {Recoiling:false} idle&&idle.CheckedPassage==passages[b.Map])continue;
                 if(b.Walk||b.WalkStep is not {} step||step.Recoiling||b.Person.Guardian!=0)continue;
                 var p=b.Person;
-                if(p.QueueMine>=0)continue;
+                // The next decision registers an actual arrival. Don't push
+                // a miner off the threshold in the intervening tick.
+                if(p.QueueMine>=0||p.TaskMine>=0&&p.Act==Work.Rest&&p.Until==w.Tick+1&&
+                   w.Mines.GetValueOrDefault(p.TaskMine)?.Mouth==p.Site)continue;
                 bool inside=passages[b.Map].Contains(b.X,b.Y);
                 if(!inside&&(step.Passage is not {Extra:>0} prior||
                     prior.Turn<0&&prior.Remaining==0||prior.Stalled>=6||p.Act!=Work.Rest||

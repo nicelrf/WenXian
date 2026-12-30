@@ -14,7 +14,7 @@
   {"group":"世间","id":"stay","label":"每站停留","unit":"月","value":4,"min":1,"max":36,"step":1,"hint":"短途停留基准，云游会逗留更久"},
   {"group":"世间","id":"stroll","label":"山野漫步意愿","unit":"权重","value":36,"min":0,"max":200,"step":1,"hint":"在附近草地林间散心，0 关闭自主漫步"},
   {"group":"世间","id":"radius","label":"漫步选点半径","unit":"格","value":14,"min":3,"max":60,"step":1,"hint":"从脚下选取野外去处，绕障时实际步程可能更长"},
-  {"group":"世间","id":"passageRadius","label":"通路禁停半径","unit":"格","value":8,"min":1,"max":16,"step":1,"hint":"建筑门前、矿口、界门和窄道两端禁停，含边界。本宗门人可在自家路旁短歇一月，遇人即让。室内照常使用"},
+  {"group":"世间","id":"passageRadius","label":"通路禁停半径","unit":"格","value":8,"min":1,"max":16,"step":1,"hint":"建筑入口、洞口和界门范围内可重叠通行。桥头、窄道两端同样禁停，保留碰撞。室内照常使用，本宗门人可在自家路旁短歇一月，遇人即让"},
   {"group":"世间","id":"root1","label":"单灵根生成占比","unit":"‰","value":2,"min":0,"max":1000,"step":1,"hint":"按千分比投放新修士，五项合计 1000‰"},
   {"group":"世间","id":"root2","label":"双灵根生成占比","unit":"‰","value":18,"min":0,"max":1000,"step":1,"hint":"按千分比投放新修士，五项合计 1000‰"},
   {"group":"世间","id":"root3","label":"三灵根生成占比","unit":"‰","value":80,"min":0,"max":1000,"step":1,"hint":"按千分比投放新修士，五项合计 1000‰"},
