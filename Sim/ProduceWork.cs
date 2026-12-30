@@ -164,7 +164,11 @@ public sealed partial class World {
     void CheckProduce(Actor p,ProduceJob job){
         if(p.Site!=job.Site||p.Act!=Work.Rest||p.Moving||p.Water!=null||p.Encounter!=null||p.Mind.Interrupted||
             p.Until!=job.Due||WildThreat(p)!=null){
-            StopProduce(p,"作业受阻，未得材料");return;
+            StopProduce(p,"作业受阻，未得材料");
+            if((p.Encounter!=null||WildThreat(p)!=null||p.Water!=null)&&job.Kind!=ProduceKind.Brush)
+                LifeEvent(p,Deed.Craft,ProduceTypes[(int)job.Kind].Action+"时遇险，被迫停工，未取到材料",
+                    "这一带已经不安全，先脱身，材料以后再取。");
+            return;
         }
         if(Tick<job.Due)return;
         int map=Area[p.Site],c=job.Cell;
@@ -185,19 +189,21 @@ public sealed partial class World {
             RememberProduce(p,new(map,c,job.Kind,due,Tick));
         }
         p.ProduceWork=null;
+        var project=p.Shop.Project;
+        var pattern=project is {} design&&ForgeLaw.Is(design)?PatternOf(design):null;
+        bool ReadyForForge()=>pattern!=null&&p.Bag.Ore>=pattern.Ore&&p.Bag.Hide>=pattern.Hide&&
+            MissingForge(p.Bag,pattern,Alternate(p.Bag,pattern,p),p)=="";
+        bool hadMaterials=ReadyForForge();
         Supply(p.Bag,type.Supply)+=type.Yield;
         AuditSupply(type.Supply,type.Yield,type.Action);
         string prefix=type.Action+"，得"+SupplyNames[type.Supply]+" × ";
         string log=prefix+type.Yield;
-        if(p.Shop.Project is {} d&&ForgeLaw.Is(d)){
-            var law=PatternOf(d);
-            if(p.Bag.Ore>=law.Ore&&p.Bag.Hide>=law.Hide&&MissingForge(p.Bag,law,Alternate(p.Bag,law,p),p)=="")
-                log+="，已备齐"+Formula.All[(int)d].Name+"所需材料";
-        }
+        bool completedMaterials=project!=null&&!hadMaterials&&ReadyForForge();
+        if(completedMaterials)log+="，已备齐"+Formula.All[(int)project!.Value].Name+"所需材料";
         p.Shop.Note(Tick,log);
         // Keep the shop's dated entries and group ordinary repeat trips in
         // the biography. A completed set and player-directed work stand alone.
-        if(!IsPossessed(p)&&job.Kind!=ProduceKind.Brush&&!log.Contains("已备齐")){
+        if(!IsPossessed(p)&&job.Kind!=ProduceKind.Brush&&!completedMaterials){
             var history=p.History;
             for(int n=history.Count-1;n>=0&&history[n].Tick/Year==Tick/Year;n--){
                 var f=history[n];
@@ -209,7 +215,12 @@ public sealed partial class World {
                 RefreshOffers(p);return;
             }
         }
-        FactOf(p,Deed.Craft,log,personal:true);
+        if(completedMaterials||job.Kind==ProduceKind.Brush&&!p.History.Any(f=>f.Type==Deed.Craft&&f.Tag==FactTag.FirstBrush)){
+            if(job.Kind==ProduceKind.Brush){
+                FactOf(p,Deed.Craft,log,personal:true,tag:FactTag.FirstBrush);
+                Think(p,"第一支符笔扎好了，纸墨齐备时便能着手画符。");
+            }else LifeEvent(p,Deed.Craft,log,"备了这些日子的材料总算凑齐，可以照图开工了。");
+        }else FactOf(p,Deed.Craft,log,personal:true);
         RefreshOffers(p);
     }
     void ValidateProduction(){

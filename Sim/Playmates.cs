@@ -20,11 +20,11 @@ public sealed partial class World {
     public static bool WalkingToPlay(double frame)=>frame%Month is <MeetWalk or >=Month-MeetWalk;
     readonly List<(int site,uint order,Actor child)> playGroup=new();
     bool CanTutor(Actor p,Actor g)=>!g.Moving&&g.Pilot==null&&g.Water==null&&p.Water==null&&!g.Devil&&
-        g.Act is not (Work.Heal or Work.Retreat)&&p.Age(Tick)>=I("tutorAge");
+        g.Act is not (Work.Heal or Work.Retreat)&&p.Age(Tick)>=I("tutorAge")&&CanMeditateHere(p);
     public string ChildhoodDetail(Actor p)=>p.Playmate!=0&&WalkingToPlay(Tick)
         ?Tick%Month<MeetWalk?"去找"+Who(p.Playmate)+"玩":"与"+Who(p.Playmate)+"道别，回到监护人身边"
         :p.Pastime switch {
-        Pastime.Play=>p.Playmate==0?"在门前练习踢毽子":"和"+Who(p.Playmate)+"一起踢毽子",
+        Pastime.Play=>p.Playmate==0?"在监护人附近练习踢毽子":"和"+Who(p.Playmate)+"一起踢毽子",
         Pastime.Chat=>"和"+Who(p.Playmate)+"聊起山中见闻",
         Pastime.Read=>"捧着一本启蒙书，逐字辨认",
         Pastime.Breathe=>"随"+Who(p.Guardian)+"静坐吐纳",
@@ -52,7 +52,9 @@ public sealed partial class World {
         foreach(var p in People){
             if(!p.Child)continue;
             if(IsPossessed(p)){
-                if(Get(p.Guardian) is not {Moving:false,Pilot:null})EndPastime(p);
+                if(Get(p.Guardian) is not {Moving:false,Pilot:null} parent||
+                    p.Pastime==Pastime.Breathe&&!CanMeditateHere(p)||
+                    p.Pastime is Pastime.Play or Pastime.Chat&&!CanPlayHere(p,parent))EndPastime(p);
                 else if(p.Pastime is Pastime.Play or Pastime.Chat){
                     p.Playmate=0;p.Pastime=Pastime.Play;
                     playGroup.Add((p.Site,IdentityRoll(Seed,p.Id,month+17000),p));
@@ -65,7 +67,7 @@ public sealed partial class World {
             bool school=p.Age(Tick)>=I("tutorAge");
             if(school&&CanTutor(p,g)&&C("tutorRate")>0&&roll%100<PersonalChance(100d/3,p,Work.Meditate))p.Pastime=Pastime.Breathe;
             else if(school&&roll%2==0)p.Pastime=Pastime.Read;
-            else if(p.Age(Tick)>=age&&roll%4!=0)p.Pastime=Pastime.Play;
+            else if(p.Age(Tick)>=age&&roll%4!=0&&CanPlayHere(p,g))p.Pastime=Pastime.Play;
             if(p.Age(Tick)>=age&&roll/100%100<PersonalChance(chance,p,Work.Talk))
                 playGroup.Add((p.Site,IdentityRoll(Seed,p.Id,month+17000),p));
         }
@@ -89,8 +91,9 @@ public sealed partial class World {
     static (double x,double y) Playground(Actor g,Actor h,int side)=>
         ((g.X+h.X)*.5+side*17,(g.Y+h.Y)*.5+17+side*5);
     bool CanMeetNearby(Actor a,Actor b){
-        var g=Get(a.Guardian)!;var h=Get(b.Guardian)!;
-        var region=Maps[Area[a.Site]];
+        if(Get(a.Guardian) is not {Moving:false} g||Get(b.Guardian) is not {Moving:false} h)return false;
+        int map=Area[a.Site];
+        var region=Maps[map];
         int u=region.CellAt(g.X,g.Y),v=region.CellAt(h.X,h.Y);
         if(!region.Land(u)||!region.Land(v))return false;
         int side=PlaySide(a,b,g,h);
@@ -98,7 +101,8 @@ public sealed partial class World {
         int first=region.CellAt(x,y),second=region.CellAt(ox,oy);
         var start=Beside(a,g,new Motion(g.X,g.Y,g.Facing));
         var end=Beside(b,h,new Motion(h.X,h.Y,h.Facing));
-        return GroundClear(Area[a.Site],start.X,start.Y,x,y)&&GroundClear(Area[b.Site],end.X,end.Y,ox,oy)&&
+        return AllowsLeisure(a,map,x,y)&&AllowsLeisure(b,map,ox,oy)&&
+            GroundClear(map,start.X,start.Y,x,y)&&GroundClear(map,end.X,end.Y,ox,oy)&&
             region.LandSegment(start.X,start.Y,x,y)&&region.LandSegment(end.X,end.Y,ox,oy)&&
             region.ClearPatch(u,first)&&
             region.ClearPatch(first,second)&&region.ClearPatch(second,v);
@@ -106,6 +110,7 @@ public sealed partial class World {
     void MeetPlaymates(){
         // Grant the encounter only after both have reached the meeting point.
         foreach(var p in People)if(p.Playmate>p.Id&&Get(p.Playmate) is {} q){
+            if(!CanMeetNearby(p,q)){EndPastime(p);continue;}
             MeetChild(p,q);MeetChild(q,p);
         }
     }

@@ -107,7 +107,16 @@ public sealed partial class World {
             if(priority>score){score=priority;best=n;}
         }
         if(best is not {} report||!KeepHerbNote(listener,report with{Source=source.Id}))return false;
-        if(score>=20)listener.Shop.Note(Tick,"向"+source.Name+"打听到"+Medicine.Names[report.Kind]+"的生处");
+        if(NeedsDrug(listener,report.Kind)){
+            string name=Medicine.Names[report.Kind];
+            listener.Shop.Note(Tick,"向"+source.Name+"打听到"+name+"的生处");
+            if(NeedsRestoring(listener)||listener.InjuryUntil>Tick){
+                string where=CellLabel(report.Map,report.Cell,GeoAt(report.Map,report.Cell)?.Name??"");
+                FactOf(listener,Deed.Counsel,$"从{source.Name}处听闻所需的{name}可能生在{where}一带",
+                    source.Id,personal:true,tag:FactTag.Routine);
+                Think(listener,$"{source.Name}说那里或许有{name}。若真能采到，调养总算有了着落。");
+            }
+        }
         return true;
     }
     void ExchangeHerbNews(Actor speaker,Actor listener){

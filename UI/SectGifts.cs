@@ -57,7 +57,7 @@ public partial class Main {
         GiftOpinions(s,peer,gift,false,599);
         Line(441,621,859,line);
         GiftOpinions(peer,s,gift,true,659);
-        T(442,702,"天道派使为普通赠礼，只增亲善。宗门也可自行送礼求和，对方收下可化解一桩旧怨。",16,mute,861);
+        T(442,702,"天道派使送礼可增进亲善。宗门自行送礼求和时，收礼方可接受和解。",16,mute,861);
         Line(441,725,859,line);
         string block=world.GiftBlock(s,peer,giftTier);
         if(block==""&&proposedEnvoy==null)block="本宗领地内暂无得闲的成年门人";
@@ -69,7 +69,7 @@ public partial class Main {
         }
         var envoy=proposedEnvoy!;
         T(445,766,"使者   "+envoy.Name+"    ·    "+world.PositionInSect(envoy)+"    ·    "+proposedTravel,19,jade,631);
-        T(445,798,$"送出后公库余 {s.Stones-gift.Amount:N0} 灵石，抵达对方库房后才可交割。",16,mute,624);
+        T(445,798,$"使者启程后，公库剩余 {s.Stones-gift.Amount:N0} 枚灵石。使者须抵达对方库房才能交礼。",16,mute,624);
         Btn(1100,748,198,52,"派使送礼",()=>Ask(
             $"由{s.Name}公库出资 {gift.Amount} 灵石，派{envoy.Name}前往{peer.Name}送礼？若对方辞谢或行程中断，礼金退回本宗。",()=>{
                 string issue=world.SendSectGift(s,peer,gift.Tier);

@@ -121,6 +121,9 @@ public sealed partial class World {
         var returning=o.Members.ToArray();
         for(int i=0;i<returning.Length;i++)for(int j=i+1;j<returning.Length;j++)
             if(Get(returning[i]) is {} left&&Get(returning[j]) is {} right)SharedExperience(left,right);
+        foreach(int id in returning)
+            if(Mountains!.Visits.TryGetValue(id,out var visit))
+                visit.ReturningWith=returning.Where(peer=>peer!=id&&Get(peer) is {} q&&IsGreatWild(OnMap(q))).ToList();
         Disband(o,"本次结伴历练结束，各自还界");
         foreach(int id in returning)if(Get(id) is {} p&&Mountains!.Visits.TryGetValue(id,out var visit)&&
             WildReturnDestination(p,visit) is int dest&&dest>=0){
@@ -161,7 +164,8 @@ public sealed partial class World {
                    gateSite>=0&&gateSite!=member.Site&&MountainGates.Contains(gateSite)&&
                    TryCrossCountry(member,gateSite,OutingRole(o,member),"负伤奔向界门，同伴掩护",true,JourneyPurpose.Escape)){
                     visit.Withdrawing=true;
-                    FactOf(member,Deed.Expedition,member.Why,personal:true);
+                    LifeEvent(member,Deed.Expedition,"被"+beast.Name+"所伤，先撤往界门，队伍仍在山中",
+                        "伤势压不住了，先沿来路退往界门。");
                     StrikeBeast(member,beast);
                     continue;
                 }
@@ -172,7 +176,8 @@ public sealed partial class World {
                     ClosestMountainGate(target,true) is int gate&&gate>=0&&SameLand(member.Site,gate))
                     member.MountainExit=gate+1;
                 Go(member,dest,member.Why,BeastEscape(member));
-                FactOf(member,Deed.Expedition,member.Why,member==target?0:target.Id,personal:true);
+                LifeEvent(member,Deed.Expedition,member.Why,escort?$"先去界门附近等{target.Name}，到了再彼此照应。":
+                    "再留在这儿只会伤得更重，先想办法出山。",escort?target.Id:0);
                 continue;
             }
             if(assist){

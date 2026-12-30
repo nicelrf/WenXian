@@ -117,7 +117,7 @@ public sealed partial class World {
                 "physical vault arrival, no private transfer or new acquaintance");
             check(b.Accounts.Count(v=>v.Change==60&&v.Reason.StartsWith("收"+a.Name))==1&&
                 w.Annals.Count(e=>e.Category=="收礼"&&e.ConcernsCourt(a.Id)&&e.ConcernsCourt(b.Id)&&e.Person==p.Id&&e.Second==q.Id)==1&&
-                q.History.Any(f=>f.Text.Contains("收下60灵石"))&&p.History.Any(f=>f.Text.Contains("送礼")||f.Text.Contains("厚礼")),"bilateral account, history and shared event");
+                q.History.Any(f=>f.Text.Contains("收下60枚灵石"))&&p.History.Any(f=>f.Text.Contains("送礼")||f.Text.Contains("厚礼")),"bilateral account, history and shared event");
             check(w.Chronicle(court:b.Id).Count(e=>e.Category is "收礼" or "送礼")==2&&
                 !w.Chronicle().Any(e=>e.Category is "收礼" or "送礼"),"routine gifts remain in court journals");
             check(w.SendSectGift(b,a,0)!=""&&w.SendSectGift(a,b,0)!="","joint cooldown in both directions");

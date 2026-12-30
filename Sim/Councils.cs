@@ -62,7 +62,7 @@ public sealed partial class World {
     public Fund? StartFund(Actor p){
         if(!Wild||p.Rank<1||!Free(p)||MemberOf(p)!=null||Funds.Any(f=>f.Founders.Contains(p.Id))||!CanBuild(p,p.Site))return null;
         var f=new Fund{Site=p.Site,Leader=p.Id,Founders=[p.Id]};Funds.Add(f);
-        FactOf(p,Deed.FoundSect,"邀亲友共同筹备山门，尚未开宗");return f;
+        return f;
     }
     public bool PledgeTo(Fund f,Actor p,int fee,int extra=0,bool founder=false){
         if(!Funds.Contains(f)||p.Child||Get(p.Id)!=p||fee<0||extra<0||fee>f.Short||extra>f.LandShort||
@@ -168,7 +168,8 @@ public sealed partial class World {
         }
         foreach(int id in f?.Founders??[])if(id!=p.Id){
             var elder=Get(id)!;s.Elders.Add(id);Register(s,elder,s.Vacancy(Hall.Dorm),founding:true);
-            FactOf(elder,Deed.Membership,"合创"+s.Name+"，任创始长老，暂居弟子房");
+            LifeEvent(elder,Deed.Membership,"合创"+s.Name+"，任创始长老，暂居弟子房",
+                "既然一起把山门立了起来，自己也该担起门中的事务。",p.Id);
         }
         foreach(var b in s.Buildings)m.OccupiedPlots.Add(b.Cell(m,site));
         bool solo=f==null||f.Founders.Count==1&&f.Promises.All(a=>a.Person==p.Id);
@@ -226,7 +227,7 @@ public sealed partial class World {
             if(Funds.Any(g=>g.Site==id)||houses!=null&&houses.Approach(m,k,x,y,false)!=k||
                !Clear(k,FoundingLook(Seed,p.Id,id))||landSearch.Find(m,start,k,0,256,houses)==null)continue;
             f.Site=Locate(map,k);f.RecheckPlot=-1;
-            FactOf(p,Deed.FoundSect,"原址地基久被占用，在附近另择山门，筹款仍留待开宗");
+            FactOf(p,Deed.FoundSect,"原址地基久被占用，在附近另择山门，筹款仍留待开宗",tag:FactTag.Routine);
             return;
         }
     }
@@ -263,6 +264,8 @@ public sealed partial class World {
             ruinedHalls.Remove(s.Id);s.DeclinedAt=-1;
             SyncHome(Get(s.Leader)!);
             CourtEvent(s,s.Name+"重建大殿，复宗开门",s.Leader,category:"复宗");
+            if(Get(s.Leader) is {} chief)
+                LifeEvent(chief,Deed.FoundSect,$"任{s.Name}宗主期间重建大殿，复宗开门","山门终能再开，接下来要让门中诸事重新走上正轨。");
         }
         Rehouse(s);
         ConstructionRevision++;RebuildPaths(Area[s.Site]);
@@ -273,7 +276,7 @@ public sealed partial class World {
         if(p.Id==s.Leader)return;
         members.Remove(p.Id,out var e);e.room?.Residents.Remove(p.Id);ForgetOffice(s,p,false);
         p.LeftSectUntil=Tick+5*Year;p.CaveHome=p.Cave>=0;SyncHome(p);
-        FactOf(p,Deed.Membership,"离开"+s.Name);
+        FactOf(p,Deed.Membership,"离开"+s.Name,tag:FactTag.Milestone);
     }
     // Use a sparse list of the people Friendly can match, including the
     // reverse teacher relation, then visit them in the original population
@@ -329,7 +332,7 @@ public sealed partial class World {
                 int next=ChooseCourtSite(p,f);
                 if(next<0){CloseFund(f,false);continue;}
                 f.Site=next;f.RecheckPlot=0;
-                FactOf(p,Deed.FoundSect,"原址距别宗过近，改择"+Place(next)+"，筹款不变");
+                FactOf(p,Deed.FoundSect,"原址距别宗过近，改择"+Place(next)+"，筹款不变",tag:FactTag.Routine);
             }
             int previous=-1;
             foreach(int index in Invitees(f,p)){

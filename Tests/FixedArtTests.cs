@@ -4,7 +4,8 @@ namespace WenXian.Sim;
 
 public sealed partial class World {
     public static void CheckFixedArts(Rules rules,Action<bool,string> check){
-        World New()=>new(674,0,rules,new(rules.Default){["insight"]=0,["visitors"]=0,["shopChance"]=0,["sectChance"]=0});
+        World New()=>new(674,0,rules,new(rules.Default){["insight"]=0,["visitors"]=0,["shopChance"]=0,["sectChance"]=0},
+            [Region.Generate(674,0,96,96,pixels:Enumerable.Repeat((byte)Ground.Grass,96*96).ToArray())]);
         Actor ActorAt(World world,int rank,int stage=1){
             var actor=world.SpawnOnLand();
             world.PlanPath(actor,Discipline.Spell);
@@ -77,6 +78,8 @@ public sealed partial class World {
         check(starter.Holders==1&&learner.Studying(starter.Id)?.Spent==w.I("lesson")*Month&&
             Storage.Hash(w)==Storage.Hash(replay),"私授过程可存读续推，面授后继续自修");
         learner.Shop.Next=teacher.Shop.Next=20*Year;
+        if(teacher.Moving)w.HaltOnRoad(teacher);
+        if(learner.Moving)w.HaltOnRoad(learner);
         w.Set(learner,Work.Rest,20*Year,"自行温习");w.Set(teacher,Work.Rest,20*Year,"歇息");lower.Until=20*Year;
         w.Advance(Year-w.I("lesson")*Month);
         check(starter.Lineage[^1].Kind==Succession.Lesson&&starter.Holders==2,"初悟累计满一年才入谱");
@@ -103,10 +106,17 @@ public sealed partial class World {
         w.Config["buildMonths"]=1;w.Config["copyTurns"]=0;
         scribe.Until=buyer.Until=reader.Until=20*Year;
         scribe.Stones=buyer.Stones=reader.Stones=9000;
+        w.PlaceAt(scribe,w.Locate(0,48*96+48));
+        w.PlaceAt(buyer,w.Locate(0,24*96+24));
+        w.PlaceAt(reader,w.Locate(0,72*96+72));
         check(w.FoundSect(scribe),"抄录测试中的修士开宗");
-        w.Advance(5*Month);
+        var sect=w.Leads(scribe)!;
+        sect.Stones=3000;
+        for(int i=0;i<30&&!sect.Has(Hall.Library);i++)w.Advance(Month);
+        check(sect.Has(Hall.Library),"按现行营建流程等待藏书阁落成 · "+(sect.BuildWait??scribe.Why));
+        while(scribe.Act==Work.Construct&&scribe.Until>w.Tick)w.Advance(scribe.Until-w.Tick);
         check(w.Awaken(scribe,true),"参悟一门可抄的普通功法");
-        var sect=w.Sects[scribe.Site];var original=w.Laws[^1];string key="scroll."+original.Id;
+        var original=w.Laws[^1];string key="scroll."+original.Id;
         scribe.Bag.Sheets=scribe.Bag.Ink=4;
         check(w.CopyScroll(sect,scribe,original.Id)&&original.CopiesWritten==1,"藏书阁收录扣第一次额度");
         check(w.WriteCopy(scribe,original.Id)&&original.CopiesWritten==2,"个人抄录扣第二次额度");
@@ -120,9 +130,6 @@ public sealed partial class World {
         check(w.ReadCopy(reader,heldCopy)&&original.CopiesLeft==0,"研读现有抄本不占用额度，也不会补回额度");
         replay=Storage.Decode(Storage.Encode(w),rules);
         check(Storage.Hash(w)==Storage.Hash(replay)&&replay.GiftLimit(replay.Get(reader.Id)!,key)==0,"抄录额度耗尽后存读保持一致");
-        w.CenturyInsight=false;w.Config["insight"]=.32;original.CopiesWritten=null;
-        replay=Storage.Decode(Storage.Encode(w),rules);
-        check(replay.C("insight")==5&&replay.Laws[original.Id].CopiesWritten>=4,"旧档启用新节奏，计入可核实的旧抄本和宗门藏本");
         CheckArtStudy(rules,check);
     }
 }

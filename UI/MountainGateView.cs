@@ -133,7 +133,7 @@ public partial class Main {
     void MountainGatePanel(){
         var p=world.Get(world.PossessedId);
         bool inMountain=p!=null&&world.IsGreatWild(world.OnMap(p));
-        Modal("十万大山 · 界门",mountainInvitees!=null?"为这次结伴历练选一座山界落脚门。":"界门沿大山边缘分布，过门后沿山麓步行。",110,46,1220,808);
+        Modal("十万大山 · 界门",mountainInvitees!=null?"为同行者选一座入山时落脚的界门。":"界门沿大山边缘分布，过门后沿山麓步行。",110,46,1220,808);
         Btn(145,166,136,42,"兽巢",()=>{mountainGateList=false;mountainInvitees=null;},0,17);
         Btn(290,166,136,42,"界门",()=>{},1,17);
         int count=world.MountainGates.Count;
@@ -151,7 +151,7 @@ public partial class Main {
                 world.MountainGateName(visit.Origin):world.Place(visit.Origin)),19,ink,490);
         else if(mountainEntryPick>=0&&world.HumanMountainGates.Contains(mountainEntryPick))
             T(752,348,"进山起点　"+world.MountainGateName(mountainEntryPick),19,ink,490);
-        else T(752,348,"修士须先走到脚程可达的人界门。",18,mute,490);
+        else T(752,348,"修士须先步行前往一座可达的人界门。",18,mute,490);
         Paragraph(751,413,"山麓可能有炼气级妖兽出没。离山时可走任意一座山界门，仍回到本次进山的人界门或起飞地点。",18,29,4,ink);
         Btn(748,590,169,49,"定位山界门",()=>ViewWild(world.GreatWildMap,c),0,18);
         if(p!=null)Btn(927,590,313,49,mountainInvitees!=null?"发出结伴入山邀约":inMountain?"由此门还界":"由此门入山",()=>{

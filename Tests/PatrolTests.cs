@@ -2,7 +2,7 @@ namespace WenXian.Sim;
 public sealed partial class World {
     public static void TestPatrols(Rules rules,Action<bool,string> check){
         World Make(int seed,int limit=48)=>new(seed,0,rules,new(rules.Default){
-            ["visitors"]=0,["risk"]=0,["wildsLimit"]=limit,["wildsRoam"]=0,["wildsRenew"]=1,["escape2"]=400},
+            ["visitors"]=0,["risk"]=0,["wildsLimit"]=limit,["wildsRenew"]=1,["escape2"]=400},
             [Region.Generate(seed,0,64,64,pixels:Enumerable.Repeat((byte)1,4096).ToArray())],greatWild:true);
         World Reload(World w)=>Storage.Decode(Storage.Encode(w),rules);
         void Continue(World w,string title){

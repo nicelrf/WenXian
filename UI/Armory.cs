@@ -208,7 +208,7 @@ public partial class Main {
                 string stop=world.SetBlock(p,wearRank);
                 if(stop!=""||on==available)T(1352,210,on==available?"已穿齐此套":stop,16,jade,286,2);
                 else Btn(1085,183,267,40,"天赐并穿上适用部件",()=>{
-                    wearMessage=world.GrantSet(p,wearRank)?"已穿上「"+Armory.Sets[wearRank]+"」适用部件，换下的装备收入随身。":"未能穿齐";
+                    wearMessage=world.GrantSet(p,wearRank)?"已穿上「"+Armory.Sets[wearRank]+"」适用部件，换下的装备已收好。":"当前无法穿上此套装备";
                 },2,17);
             }else{
                 T(548,211,"主属性",17,mute,150);
@@ -283,7 +283,7 @@ public partial class Main {
                     string block=world.ForgeBlock(p,d);
                     if(block!=""){wearMessage=block;return;}
                     if(world.CommissionWear(p,d))wearMessage="已安排打造"+d.Name+"。"+(wearable?
-                        "本人在地点闲时开工，已投料的旧件优先完成。":"此兵器本人无法穿戴，制成后收入随身。");
+                        "修士抵达此地后会择机开工，已投料的旧件优先完成。":"此兵器本人无法穿戴，制成后收入随身。");
                 },active||ordered?3:0,15);
             }
             if(stop!=""&&!p.Child&&d.Slot==BodySlot.Weapon&&d.Rank<=p.Rank&&p.Encounter==null&&!Armory.Allows(p,d)){

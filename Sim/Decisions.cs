@@ -145,6 +145,7 @@ public sealed partial class World {
                     WaitAfter(a,Talk,Inhibit.NoPartner,"未遇得闲的同道，改日再叙");
                 return;
             case Meditate:
+                if(!CanMeditateHere(a)){SeekMeditationGround(a);return;}
                 bool tookSeat=ContestSeat(a,f);
                 Set(a,Meditate,I("rest")*Month,tookSeat||f.MayDecline?f.Motive!:a.Ties?.ResolveUntil>Tick?"暂忍旧怨，勤修以图来日":a.GriefUntil>Tick?"思念先师，独自静修":a.Goal==0?"追求长生，积累修为":trainingText[a.Site]);
                 if(f.MayDecline&&Get(f.Patient) is {} patient)ShowMoment(Gesture.Refuse,patient,a);

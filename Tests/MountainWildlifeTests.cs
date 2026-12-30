@@ -2,20 +2,9 @@ namespace WenXian.Sim;
 
 public sealed partial class World {
     public static void TestMountainWildlife(Rules rules,Action<bool,string> check){
-        const int side=80;
-        Region Land(int seed,int map,bool sea=false){
-            var cells=new byte[side*side];
-            if(!sea){
-                Array.Fill<byte>(cells,1);
-                for(int y=14;y<66;y++)
-                for(int x=12;x<67;x++)
-                    if(x is 14 or 15 or 36 or 37 or 54 or 55||y is 23 or 53&&x%5<3)cells[y*side+x]=3;
-            }
-            return Region.Generate(seed,map,side,side,pixels:cells);
-        }
         World Make(int seed,int population=0,bool great=false)=>
             new(seed,population,rules,new(rules.Default){["visitors"]=0,["risk"]=0},
-                [Land(seed,0),Land(seed,1),Land(seed,2,true)],greatWild:great);
+                Enumerable.Range(0,3).Select(map=>Region.Generate(seed,map,128,128)).ToArray(),greatWild:great);
         World Load(World w)=>Storage.Decode(Storage.Encode(w),rules);
         long SupplyTotal(Actor p)=>Enumerable.Range(0,5).Sum(i=>Supply(p.Bag,i));
         int[] PeakCells(Region m)=>Enumerable.Range(0,m.Cells.Length).Where(c=>m.Cells[c]==(byte)WenXian.Sim.Ground.Peak).ToArray();
@@ -31,192 +20,56 @@ public sealed partial class World {
             }
             foreach(var wave in survey.MountainLife.Beasts.Where(b=>b.Born==survey.Tick).GroupBy(b=>b.Map))
                 broodSizes.Add(wave.Count());
-            intervals.Add((int)(survey.MountainLife.Brood[0]-survey.Tick)/Month);
+            intervals.Add((int)(survey.MountainLife.Brood[survey.GreatWildMap]-survey.Tick)/Month);
         }
-        check(maps.SetEquals([0,1,3])&&survey.People.Count==0,
-            "无人时各山地照常繁育，空海无妖兽，十万大山也有山野批次");
+        check(maps.SetEquals([survey.GreatWildMap])&&survey.People.Count==0,
+            "十万大山无人时照常繁育，三座人界无山野批次");
         check(species.Count==10&&broodSizes.Count>=3&&intervals.Count>=4,
             $"十种小怪、不同批量与间隔，已见 {string.Join("、",species.Order().Select(k=>WildKinds[k].Name))}");
         check(survey.MountainLife!.Beasts.All(b=>OnFoothill(survey.Maps[b.Map],peaksByMap[b.Map],b.MountainHome)),
             "群山中的兽群只从实际山峰附近落脚");
-        check(survey.MountainLife.Beasts.Where(b=>!survey.IsGreatWild(b.Map)).All(b=>
-            OnFoothill(survey.Maps[b.Map],peaksByMap[b.Map],b.Cell)&&OnFoothill(survey.Maps[b.Map],peaksByMap[b.Map],b.From)),
-            "人界本地妖兽的巡逻起步与落脚都贴近山地");
+        check(survey.Mountains!.Beasts.All(b=>survey.IsGreatWild(b.Map))&&survey.Mountains.Departures==0,
+            "原生妖兽全部留在十万大山");
         var copy=Load(survey);
         check(Storage.Hash(copy)==Storage.Hash(survey),"山兽、原生巡山队及补生时序同档读回");
         copy.Advance(Year);survey.Advance(Year);
         check(Storage.Hash(copy)==Storage.Hash(survey),"多个地图续推一致");
 
-        var plain=Enumerable.Repeat((byte)1,side*side).ToArray();
-        var summit=(byte[])plain.Clone();
-        summit[40*side+20]=(byte)WenXian.Sim.Ground.Peak;
-        var diagonal=Region.Generate(418,0,side,side,pixels:summit);
-        check(diagonal.MountainChaseGround(40*side+36)&&!diagonal.MountainChaseGround(45*side+35),
-            "追击距离从可落脚的山地边缘计算，斜向也不能越过八格");
-        var coast=(byte[])plain.Clone();
-        for(int y=0;y<side;y++)for(int x=0;x<side;x++){
-            if(x%9==0)coast[y*side+x]=0;
-            else if(x%9==5&&y%9<4)coast[y*side+x]=3;
-            else if(y%11 is 1 or 2)coast[y*side+x]=2;
-        }
-        var shore=new World(577,0,rules,new(rules.Default){["visitors"]=0,["mountainBroodMonths"]=1},
-            [Region.Generate(577,0,side,side,pixels:plain),Region.Generate(577,1,side,side,pixels:coast)]);
-        shore.Advance(Month*6);
-        var wildlife=shore.MountainLife!;
-        check(wildlife.Beasts.Count>0&&wildlife.Beasts.All(b=>b.Map==1)&&
-            wildlife.Beasts.All(b=>shore.Maps[b.Map].OpenGround(b.Cell)&&!shore.AtMineMouth(b.Map,b.Cell)&&
-                HabitatWeight(b.Kind,BeastHabitat(shore.Maps[b.Map],b.MountainHome),false)>0),
-            "无山平原与无山地图不补生，山脚苇岸按对应栖地补生");
-        var departure=new World(418,0,rules,new(rules.Default){["visitors"]=0},
-            [Region.Generate(418,0,side,side,pixels:plain),Region.Generate(418,1,side,side)],greatWild:true);
-        departure.WildRoam();
-        var emigrant=departure.Mountains!.Beasts.Single(b=>b.RoamUntil>0);
-        check(emigrant.Map==1&&OnFoothill(departure.Maps[1],PeakCells(departure.Maps[1]),emigrant.Cell),
-            "离山妖兽跳过无山人界，在现行生成山野的山脚落地");
-        int landing=emigrant.Cell;
-        var host=departure.Maps[1];var hostPeaks=PeakCells(host);
-        var midVisit=Load(departure);
-        var route=new HashSet<int>();
-        bool stayedNear=true;
-        while(departure.Tick<6*Month){
-            if(emigrant.Map==1){
-                route.Add(emigrant.Cell);
-                stayedNear&=emigrant.MountainHome==landing&&host.DistanceSquared(landing,emigrant.Cell)<=49&&
-                    OnFoothill(host,hostPeaks,emigrant.Cell)&&OnFoothill(host,hostPeaks,emigrant.From);
-            }
-            departure.Advance(1);midVisit.Advance(1);
-        }
-        check(stayedNear&&route.Count>1&&emigrant.Map==departure.GreatWildMap&&Storage.Hash(departure)==Storage.Hash(midVisit),
-            "离山妖兽在落脚点周围巡逻半年，未游入平原，存读续推和归巢一致");
-        var bank=shore.Maps[1];
-        List<ProduceSpot> plots=[];
-        shore.NearbyProduce(1,side*40+40,80,plots,readyOnly:true);
-        var reed=plots.First(h=>h.Kind==ProduceKind.Reed);
-        var clueBeast=new WildBeast{Mountain=true,Map=1,Cell=reed.Cell,Kind=10};
-        string stateBefore=Storage.Hash(shore);
-        check(shore.BeastClue(clueBeast).Contains($"({reed.Cell%side},{reed.Cell/side})")&&
-            World.BeastYield(clueBeast).Contains("灵墨")&&Storage.Hash(shore)==stateBefore,
-            "灯喉蟾线索指向真实苇丛，查看产地与猎获不推进随机数或开设地址");
-        check(!HeldReeds(bank,reed.Cell,[reed],reed.Ripe+Month-1)&&HeldReeds(bank,reed.Cell,[reed],reed.Ripe+Month),
-            "苇丛成熟满一月才引蟾");
-        int CountToads(){
-            int sum=0;
-            for(int i=1;i<=256;i++){
-                wildlife.Beasts.Clear();wildlife.Random=IdentityRoll(577,i,2441)|1u;
-                if(!shore.SpawnAtHabitat(1,HabitatOrigin(bank,reed.Cell),-1))throw new Exception("水岸补生落点为空");
-                if(wildlife.Beasts.Single().Kind==10)sum++;
-            }
-            return sum;
-        }
-        int retained=CountToads();
-        foreach(var h in plots)if(h.Kind==ProduceKind.Reed)shore.ProduceRegrowth[ProduceKey(1,bank,h.Cell)]=shore.Tick+Month;
-        check(!shore.BeastClue(clueBeast).Contains('('),"苇丛收割后线索不再指向未成熟产地");
-        int cut=CountToads();
-        check(retained>cut&&cut>0,$"同一水岸同一组补生随机数，留苇见蟾 {retained}/256，割苇后 {cut}/256");
-
-        World? encounter=null;
-        int successes=0,empty=0;
-        for(int seed=418;seed<423;seed++){
-            var trial=Make(seed);
-            trial.Advance(100*Year-1);
-            check(trial.MountainLife!.Beasts.All(b=>!b.Boss),"百年之前没有百年小首领 "+seed);
-            trial.Advance(1);
-            var chief=trial.MountainLife.Beasts.SingleOrDefault(b=>b.Boss);
-            if(chief==null)empty++;
-            else{successes++;encounter??=trial;}
-        }
-        check(successes>0&&empty>0,"百年节点有出现也有落空，无一世重复");
-        var live=encounter!;
-        var boss=live.MountainLife!.Beasts.Single(b=>b.Boss);
-        check(live.Mountains==null&&live.Annals.Count(e=>e.Category=="百年小首领")==1&&boss.Map<2,
-            "未开启十万大山仍会在一处人界山地现身并入编年");
+        var human=Make(577);
+        human.Apply(rules,new(human.Config){["mountainBroodMonths"]=1,["mountainChiefChance"]=100});
+        human.Advance(100*Year);
+        check(human.MountainLife!.Serial==0&&human.MountainLife.Beasts.Count==0&&
+              human.Annals.All(e=>e.Category!="百年小首领")&&Storage.Hash(human)==Storage.Hash(Load(human)),
+              "只建人界时，按月补生和百分之百的百年小首领均无法生成");
+        var live=Make(418,great:true);
+        live.Apply(rules,new(live.Config){["mountainChiefChance"]=100});
+        live.Advance(100*Year-1);
+        check(!live.MountainLife!.Beasts.Any(b=>b.Boss),"百年之前没有百年小首领");
+        live.Advance(1);
+        var boss=live.MountainLife.Beasts.Single(b=>b.Boss);
+        check(live.Annals.Count(e=>e.Category=="百年小首领")==1&&live.IsGreatWild(boss.Map)&&
+            live.Mountains!.Beasts.Concat(live.MountainLife.Beasts).All(b=>live.IsGreatWild(b.Map))&&
+            live.Mountains.Departures==0,"百年小首领入编年，百年间无人界补生或离山");
+        check(!live.SpawnAtHabitat(0,0,-1)&&!live.MountainChiefSpawn(0,0,out _),
+            "直接请求人界刷新小怪和百年小首领也会被拦截");
 
         Actor Add(World w,int map,int cell,int realm){
-            var a=w.SpawnAt(map,cell);
-            w.PlaceAt(a,w.Locate(map,cell));
+            var a=w.SpawnAt(0,w.IsGreatWild(map)?w.Maps[0].FindLand(0):cell);
+            if(w.IsGreatWild(map)){
+                w.Mountains!.Visits.Add(a.Id,new(){Origin=a.Site,Arrived=w.Tick});
+                a.Site=w.Locate(map,cell);
+                (a.X,a.Y)=w.Maps[map].Point(cell);
+            }
             string edit=w.EditVital(a,new(a.Name,a.Roots,realm,realm==0?Discipline.None:Discipline.Spell,0,200,100,100,false));
             if(edit!="")throw new Exception(edit);
             w.Set(a,Work.Rest,Year,"验收");
             return a;
         }
-        var ridge=(byte[])plain.Clone();
-        for(int y=20;y<60;y++)ridge[y*side+20]=3;
-        const int ridgeHome=40*side+28,within=41*side+28,chaseEdge=41*side+36,beyond=41*side+37;
-        foreach(bool native in new[]{false,true}){
-            var border=new World(418,0,rules,new(rules.Default){["visitors"]=0},
-                [Region.Generate(418,0,side,side,pixels:ridge)],greatWild:native);
-            WildBeast guard;
-            if(native){
-                border.WildRoam();
-                guard=border.Mountains!.Beasts.Single(b=>b.RoamUntil>0);
-            }else{
-                border.Advance(6*Month);
-                guard=border.MountainLife!.Beasts.First(b=>b.Dead<0&&b.Kind==8);
-            }
-            guard.Cell=guard.From=guard.MountainHome=ridgeHome;
-            guard.NextStep=border.Tick+1;
-            var walker=Add(border,0,within+1,2);
-            walker.Mind.Guided=true;
-            string source=native?"离山妖兽":"当地妖兽";
-            border.Advance(1);
-            check(guard.Target==0&&guard.Strike==0,source+"巡逻时不会因修士从山外经过而离山");
-            border.PlaceAt(walker,border.Locate(0,within));
-            for(int i=0;i<25&&guard.Strike==0;i++)border.Advance(1);
-            check(guard.Target==walker.Id&&guard.Strike>0,source+"在山脚边界内仍主动攻击");
-            border.PlaceAt(walker,border.Locate(0,chaseEdge));
-            var borderGround=border.Maps[0];var peaks=PeakCells(borderGround);
-            int closeEnough=chaseEdge%side-(int)WildReach(guard);
-            bool stayedInRange=true;
-            for(int i=0;i<100&&guard.Cell%side<closeEnough;i++){
-                border.Advance(1);
-                stayedInRange&=borderGround.MountainChaseGround(guard.Cell)&&borderGround.MountainChaseGround(guard.From);
-            }
-            check(stayedInRange&&guard.Target==walker.Id&&guard.Cell%side>=closeEnough&&
-                !OnFoothill(borderGround,peaks,guard.Cell)&&Storage.Hash(border)==Storage.Hash(Load(border)),
-                source+"会追入山外八格内的平地，追击在存读后继续");
-            border.PlaceAt(walker,border.Locate(0,beyond));
-            border.Advance(1);
-            check(guard.Target==0&&guard.Strike==0,source+"察觉目标退到山外第九格后立即收招");
-            var returning=Load(border);
-            int guardId=guard.Id;
-            for(int i=0;i<60&&!OnFoothill(borderGround,peaks,guard.Cell);i++){
-                border.Advance(1);returning.Advance(1);
-            }
-            check(OnFoothill(borderGround,peaks,guard.Cell)&&returning.BeastById(guardId)?.Cell==guard.Cell&&
-                Storage.Hash(border)==Storage.Hash(returning),source+"沿路回山，返山途中存读续推一致");
-            bool onRidge=true;
-            for(int i=0;i<2*Month;i++){
-                border.Advance(1);
-                onRidge&=guard.Target==0&&OnFoothill(borderGround,peaks,guard.Cell)&&
-                    (guard.Stepped<border.Tick||OnFoothill(borderGround,peaks,guard.From));
-            }
-            var resume=Load(border);
-            check(onRidge&&Storage.Hash(border)==Storage.Hash(resume),source+"收队后只在山地巡逻，落脚随档保存");
-            border.Reshape(0,plain);
-            check(!border.BeastsOn(0).Any(),source+"在山地削平后离开原活动区");
-        }
-        var ambush=Make(418);
-        ambush.Advance(6*Month);
-        var field=ambush.Maps[0];
-        var pack=ambush.MountainLife!.Beasts;
-        var pair=(from b in pack where b.Map==0&&b.Dead<0&&b.Kind==8
-                  from direction in Enumerable.Range(0,8) let c=field.Step(b.Cell,direction)
-                  where ambush.MountainGround(0,c)&&field.ClearPatch(b.Cell,c)
-                  select (Beast:b,Cell:c)).First();
-        var stranger=Add(ambush,1,pair.Cell,0);
-        var passer=Add(ambush,0,pair.Cell,0);
-        for(int i=0;i<50&&pair.Beast.Strike==0;i++)ambush.Advance(1);
-        check(ambush.PossessedId==0&&pair.Beast.Target==passer.Id&&pair.Beast.Target!=stranger.Id&&pair.Beast.Strike>0,
-            "普通修士经过时妖兽主动盯上并起招，同坐标的异界修士不会被锁定");
-        var midStrike=Load(ambush);
-        for(int i=0;i<85&&(ambush.WildCombat.GetValueOrDefault(passer.Id)?.Loss??0)==0;i++){
-            ambush.Advance(1);midStrike.Advance(1);
-        }
-        check(ambush.WildCombat.GetValueOrDefault(passer.Id)?.Loss>0&&Storage.Hash(ambush)==Storage.Hash(midStrike),
-            "主动袭击确实造成伤势，蓄势时存读续推一致");
         var ground=live.Maps[boss.Map];
         int near=Enumerable.Range(0,ground.Cells.Length).First(c=>ground.OpenGround(c)&&
-            ground.DistanceSquared(c,boss.Cell) is >=9 and <=16&&ground.ClearPatch(c,boss.Cell));
+            ground.DistanceSquared(c,boss.Cell) is >=9 and <=16&&ground.ClearPatch(c,boss.Cell)&&
+            live.MountainGround(boss.Map,c)&&live.Sight(boss.Map,ground.Point(c).X,ground.Point(c).Y,
+                ground.Point(boss.Cell).X,ground.Point(boss.Cell).Y));
         var first=Add(live,boss.Map,near,2);
         var second=Add(live,boss.Map,near,2);
         var third=Add(live,boss.Map,near,2);
@@ -253,19 +106,9 @@ public sealed partial class World {
             "结算入编年，遗物、材料及灵石可以存读");
 
         var hunt=Make(611,24);
-        foreach(var a in hunt.People.ToArray()){
-            hunt.PlaceAt(a,hunt.Locate(0,48*side+40+a.Id%5));
-            hunt.Halt(a,"验收");
-            string edit=hunt.EditVital(a,new(a.Name,a.Roots,2,Discipline.Spell,0,130,100,100,false));
-            if(edit!="")throw new Exception(edit);
-            hunt.Set(a,Work.Rest,1,"验收");
-        }
         hunt.Advance(8*Year);
-        int hunters=hunt.People.Count(a=>a.History.Any(f=>f.Text.Contains("循山中兽迹")));
-        int kills=hunt.People.Sum(a=>a.History.Count(f=>f.Text.StartsWith("猎杀")));
-        check(hunters>0&&kills>0&&hunt.People.Any(a=>SupplyTotal(a)>0),$"正常决策出猎，{hunters} 人出猎，{kills} 条斩获记录，百工库存可见");
-        check(Storage.Hash(Load(hunt))==Storage.Hash(hunt),"自主狩猎世界可存读");
-
+        check(!hunt.People.Any(a=>a.MountainQuarry!=0)&&hunt.MountainLife!.Serial==0&&
+            Storage.Hash(Load(hunt))==Storage.Hash(hunt),"有人居住的人界不产生猎物或本地围猎");
         var drops=Make(821,1);
         var owner=drops.People[0];int stones=0,material=0;
         for(int i=0;i<5;i++)Supply(owner.Bag,i)=0;
@@ -307,17 +150,17 @@ public sealed partial class World {
             owner.Bag.Brushes==brush&&owner.Stones==0,
             "小怪所得符纸、灵墨和符笔可直接开工制符，无需买料");
 
-        var altered=Make(562);
+        var altered=Make(562,great:true);
         altered.Apply(rules,new(altered.Config){
             ["mountainBroodMonths"]=1,["mountainBroodSize"]=1,["mountainStoneChance"]=0,["mountainChiefChance"]=0
         });
         altered.Advance(6*Month);
-        check(altered.MountainLife!.Beasts.GroupBy(b=>(b.Map,b.Born)).All(g=>g.Count()==1)&&
+        check(altered.MountainLife!.Beasts.Count>0&&altered.MountainLife.Beasts.GroupBy(b=>(b.Map,b.Born)).All(g=>g.Count()==1)&&
             altered.MountainLife.Brood.All(next=>next==altered.Tick+Month),"刷新批量和间隔服从当前规则");
-        altered.Reshape(1,plain);
+        altered.Reshape(1,Region.Generate(125,1,128,128,mountains:35).Cells);
         altered.Advance(6*Month);
         check(altered.BeastsOn(1).Count()==0&&Storage.Hash(Load(altered))==Storage.Hash(altered),
-            "削平山地后原兽群退场，平原后续无补生，存读一致");
+            "重绘人界为群山后仍无妖兽，存读一致");
         var tracked=Make(472,3);
         var people=tracked.People;
         tracked.WildBody(people[0]);
@@ -327,15 +170,6 @@ public sealed partial class World {
         tracked.WildBody(people[2]);
         restored.WildBody(restored.Get(people[2].Id)!);
         check(Storage.Hash(tracked)==Storage.Hash(restored),"旧交战记录回收后，新交战者的处理次序与读档续推一致");
-        var crossing=Make(941,great:true);
-        crossing.WildRoam();
-        var visitor=crossing.Mountains!.Beasts.Single(b=>b.RoamUntil>0);
-        visitor.RoamUntil=crossing.Tick+1;
-        visitor.Scout!.Focus=visitor.Cell;visitor.Scout.Landed=true;visitor.Scout.Impact=crossing.Tick;
-        crossing.Advance(1);
-        check(visitor.Map==crossing.GreatWildMap&&visitor.Scout is {Focus:-1,Landed:false,Impact:-100}&&
-            Storage.Hash(Load(crossing))==Storage.Hash(crossing),"离山妖兽归巢时清除人界落点与残留命中");
-
         var gateWorld=Make(418,great:true);
         int gateHome=gateWorld.HumanMountainGates[0],gateCell=gateWorld.Cell(gateHome);
         var novice=gateWorld.SpawnAt(0,gateCell);

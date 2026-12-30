@@ -7,8 +7,8 @@ public sealed partial class World {
     void DrawMeet(MeetWorld m){
         m.Drawn=true;
         foreach(var e in m.Entries)if(!e.Out){
-            if(e.Arrived<0||e.Arrived>m.OpenAt||Get(e.Person)?.Site!=m.Site)DropMeetSeat(e,"未按时到场");
-            else if(!ReadyAtMeet(m,e))DropMeetSeat(e,"点名时无法上台");
+            if(e.Arrived<0||e.Arrived>m.OpenAt||Get(e.Person)?.Site!=m.Site)DropMeetSeat(m,e,"未按时到场");
+            else if(!ReadyAtMeet(m,e))DropMeetSeat(m,e,"点名时无法上台");
             else{e.Name=Who(e.Person);e.Court=MemberOf(Get(e.Person)!)!.Name;}
         }
         for(int rank=0;rank<2;rank++){
@@ -63,7 +63,7 @@ public sealed partial class World {
         Actor? Fighter(int id){
             if(id<=0||m.Entries.Find(e=>e.Person==id&&!e.Out&&e.Rank==rank) is not {} e)return null;
             if(ReadyAtMeet(m,e))return Get(id);
-            DropMeetSeat(e,"赛前离场或无法登台");return null;
+            DropMeetSeat(m,e,"赛前离场或无法登台");return null;
         }
         var a=Fighter(match.First);var b=Fighter(match.Second);
         if(a==null||b==null){
@@ -95,8 +95,19 @@ public sealed partial class World {
         int purse=MeetPrize(place,false),vault=MeetPrize(place,true);
         string label=MeetRank(rank)+MeetPlace(place);
         if(Get(person) is {} a){
-            if(!GiveStones(a,purse))purse=0;
-            FactOf(a,Deed.Spar,$"荣获第{CN(m.Number)}届斗法大会{label}"+(purse>0?$"，得天赐灵石{purse}枚":"，钱袋已满"),major:true,personal:true);
+            bool paid=GrantStones(a,purse,false);
+            if(!paid)purse=0;
+            var group=m.Groups[rank];
+            var bout=place==3?group.Bouts.Count>=2?group.Bouts[^2]:null:group.Bouts.LastOrDefault();
+            int peer=bout==null?0:place==2?bout.Winner:bout.Loser;
+            string exchange=peer==0?"":place==2?$"，决赛负于{Who(peer)}":$"，{(place==3?"季军战":"决赛")}胜{Who(peer)}";
+            string thought=place switch{
+                1=>"这一届拿下了魁首。大会已经结束，回去再慢慢琢磨这一轮的所得。",
+                2=>peer>0?$"只差最后一场。{Who(peer)}是怎么抓住那个破绽的？":"拿到了亚军，还有最后一关没能过。",
+                _=>"得了季军。输过的那一场，还值得回去再想一遍。"
+            };
+            LifeEvent(a,Deed.Spar,$"获第{CN(m.Number)}届斗法大会{label}"+exchange+
+                (paid?$"，领赏灵石{purse}枚":"，未能领入奖金"),thought,peer,tag:FactTag.MeetOutcome);
         }else purse=0;
         if(CourtById(entry.Sect) is {} s&&s.Stones<=(1L<<50)-vault){
             s.Stones+=vault;PostVault(s,vault,"大会"+label,person);
@@ -119,6 +130,13 @@ public sealed partial class World {
                 AwardMeet(m,rank,2,final.Loser,medals);
                 AwardMeet(m,rank,3,g.Bouts[^2].Winner,medals);
             }
+        }
+        foreach(var entry in m.Entries){
+            string cancelled=m.Groups[entry.Rank].Cancelled;
+            if(!entry.Out&&cancelled!=""&&(entry.Departed>=0||entry.Arrived>=0)&&Get(entry.Person) is {} p&&p.End>Tick)
+                LifeEvent(p,Deed.Contest,$"为第{CN(m.Number)}届斗法大会{MeetRank(entry.Rank)}赴会，{cancelled}，此行提前结束",
+                    entry.Arrived>=0?"人已经到了，会却办不成，只能收拾回程。":"为赴会已上路，收到停办的消息，只好折返。",
+                    tag:FactTag.MeetOutcome);
         }
         m.History.Add(new(m.Number,m.OpenAt,m.Groups[0].Cancelled,m.Groups[1].Cancelled,medals));
         if(reason==""){

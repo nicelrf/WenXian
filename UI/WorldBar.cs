@@ -14,8 +14,12 @@ public partial class Main
     // handlers on this canvas, and read mutable game state when clicked.
     Action? pauseClick,rateClick,toolsClick,settingsClick,menuClick,placesClick,fieldClick,brushClick,placeClick;
     Action? rosterLink,sectLink,lawLink,historyLink,warLink,marketLink,treasuryLink;
-    readonly Action?[] speedClicks=new Action?[6];
-    static readonly string[] speedText=["0 ×","1 ×","2 ×","3 ×","4 ×","5 ×"];
+    static readonly int[] SpeedRates=[1,2,3,4,5,10,20];
+    static readonly string[] speedText=Array.ConvertAll(SpeedRates,rate=>$"{rate} ×");
+    readonly Action?[] speedClicks=new Action?[SpeedRates.Length];
+    int SpeedChoiceCount=>Array.IndexOf(SpeedRates,speedLimit)+1;
+    const int RateButtonWidth=57;
+    Rect2 RateMenuBounds=>new(235,96,24+RateButtonWidth*SpeedChoiceCount,60);
     string yearText="",peopleText="",locationText="",locationName="";
     long shownYear=-1;
     int shownPeople=-1;
@@ -66,7 +70,7 @@ public partial class Main
         T(x+(w+gutter)*.5f,cy+fs*.35f,label,fs,on?BarMint:hot?BarGold:BarWhite,w-gutter-5,1,true);
     }
     bool InToolStrip(V pt)=>
-        (rateMenu&&new Rect2(235,96,309,60).HasPoint(pt))||
+        (rateMenu&&RateMenuBounds.HasPoint(pt))||
         (AtlasShown&&new Rect2(18,95,787,86).HasPoint(pt))||
         (AtlasShown&&world.Wild&&new Rect2(466,185,world.IsGreatWild(current)?161:339,45).HasPoint(pt))||
         (barMenu&&new Rect2(695,96,225,198).HasPoint(pt))||
@@ -133,7 +137,7 @@ public partial class Main
         if(speed==0)SolidPolygon([new(422,45),new(435,53),new(422,61)],dark);
         else{Fill(421,45,4,16,dark);Fill(429,45,4,16,dark);}
         bool rate=Hit(451,27,72,52,rateClick??=()=>{barMenu=false;rateMenu=world.PossessedId==0&&!rateMenu;});
-        if(rate)Hint("时间流速",world.PossessedId!=0?"附身期间固定 1 倍。按 0 暂停或继续。":"选择 1 至 5 倍速，也可按数字键 1 至 5。");
+        if(rate)Hint("时间流速",world.PossessedId!=0?"附身期间固定 1 倍。按 0 暂停或继续。":$"最高 {speedLimit} 倍速。数字键 1 至 5 可快速切换。");
         var accent=rate||rateMenu?BarMint:BarWhite;
         T(476,61,SpeedText(resume),21,accent,56,1,true);
         int dy=rateMenu?-3:3;
@@ -154,7 +158,7 @@ public partial class Main
         BarRule(812);
         bool settings=Hit(817,28,38,50,settingsClick??=()=>Open(Page.Settings));
         Emblem("hud-settings",835,53,26,settings?BarMint:BarGold);
-        if(settings)Hint("游戏设置   F3","调整画面和背景音乐。");
+        if(settings)Hint("游戏设置   F3","调整画面、背景音乐和倍速上限。");
         bool menu=Hit(864,28,43,50,menuClick??=()=>{
             rateMenu=compassOpen=false;
             barMenu=!barMenu;
@@ -163,14 +167,20 @@ public partial class Main
         Emblem("hud-menu",885,53,26,menu||barMenu?BarMint:BarGold);
         if(menu)Hint("菜单","查收藏传记、读写存档、查看指南或返回主菜单。");
     }
-    static string SpeedText(int n)=>(uint)n<speedText.Length?speedText[n]:n+" ×";
+    static string SpeedText(int n){
+        int index=Array.IndexOf(SpeedRates,n);
+        return index>=0?speedText[index]:$"{n} ×";
+    }
     Action ChooseSpeed(int rate)=>()=>{Speed(rate);rateMenu=false;};
     void SpeedChoices(){
-        Ribbon(235,96,309,60);
-        for(int n=1;n<=5;n++){
-            int rate=n;
-            Shortcut(247+57*(n-1),107,57,38,"",SpeedText(rate),speedClicks[rate]??=ChooseSpeed(rate),
-                $"数字键 {rate}   ·   每年约 {60/rate} 秒",resume==rate,18);
+        int count=SpeedChoiceCount;
+        var bounds=RateMenuBounds;
+        Ribbon((int)bounds.Position.X,(int)bounds.Position.Y,(int)bounds.Size.X,(int)bounds.Size.Y);
+        for(int i=0;i<count;i++){
+            int rate=SpeedRates[i];
+            string duration=$"每年约 {World.Year/World.TickRate/rate} 秒";
+            Shortcut((int)bounds.Position.X+12+RateButtonWidth*i,107,RateButtonWidth,38,"",speedText[i],speedClicks[i]??=ChooseSpeed(rate),
+                rate<=DefaultSpeedLimit?$"数字键 {rate}   ·   {duration}":duration,resume==rate,18);
         }
     }
     void EnterArchive(Page target){

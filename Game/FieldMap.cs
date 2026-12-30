@@ -7,7 +7,7 @@ using V=Godot.Vector2;
 namespace WenXian.Game;
 public partial class Main {
     static readonly Color[] minerals=[new("cf9862"),new("4cd9ba"),new("83baff"),new("df94f5")];
-    bool Swings(Actor a)=>view==Page.Game&&following==a.Id&&selected==a.Id&&a.InMine>=0&&!a.Trapped&&world.Mines.TryGetValue(a.InMine,out var v)&&
+    bool Swings(Actor a)=>view==Page.Game&&following==a.Id&&selected==a.Id&&a.InMine>=0&&!a.Trapped&&!a.MineExitPending&&world.Mines.TryGetValue(a.InMine,out var v)&&
         v.Mouth>=0&&v.Remaining>0&&v.Workers.Contains(a.Id);
     readonly List<(PixelArt.Sprite sprite,V pos,Color tint)> passages=[];
     void MountainPass(Region m,Sect s){
@@ -104,7 +104,7 @@ public partial class Main {
             var sprite=far?art.FarMines[id]:art.Mines[id];
             scenery.Add(new(sprite,pos,scale*(far?3:1),far?.57f:1.71f,Ore:v,PeakType:k,Cover:CoverKind.Rock));
             if(!low&&lifeVisible&&zoom>=.55f)ridges.Keep(pos-V.Down*(36*scale),h);
-            if(mouth>=0&&zoom>=.23f&&m.Cells[mouth] is 1 or 2){
+            if(mouth>=0&&zoom>=.23f&&m.OpenGround(mouth)){
                 // The hollow is part of the rotated ridge. Keep its gravel
                 // approach clear and plant the flags on either shoulder.
                 var tread=FacesLeft(v)?art.Tailings:art.Tailings.Mirrored();

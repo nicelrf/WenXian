@@ -129,10 +129,14 @@ public sealed partial class World {
         if(f is {Project:>0}){
             if(--f.Months>0)return;
             if(!SiteArray(s,s.SquareRadius,f)){f.Months=1;return;}
+            int previous=f.Grade;
             if(f.Project!=f.Grade){f.Grade=f.Project;f.MaxHp=f.Grade*I("arrayLife");}
             for(int i=0;i<4;i++)if((f.BuildingMask&(1<<i))!=0)f.Hp[i]=f.MaxHp;
             f.Project=f.BuildingMask=0;
             CourtEvent(s,s.Name+"建成"+f.Grade+"阶宗门大阵，现存装置"+f.Alive+"座",s.Leader);
+            if(previous!=f.Grade&&Get(s.Leader) is {} chief)
+                LifeEvent(chief,Deed.Membership,$"任{s.Name}宗主期间，{f.Grade}阶山门大阵落成，聚灵装置共{f.Alive}座",
+                    "大阵终于布成。守山的人多了一道依仗。");
             return;
         }
         if(!s.Has(Hall.Library))return;

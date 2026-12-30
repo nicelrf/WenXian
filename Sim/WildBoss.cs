@@ -38,11 +38,6 @@ public sealed partial class World {
         return BossSweep(GreatWildMap,d.Cell,d.Kind,size,from,to,true,addX,addY,sweepRadius);
     }
     bool MountainBossTerrain(WildBeast b,int from,int to,double addX=0,double addY=0,double sweepRadius=0){
-        if(!BeastTerritory(b,from)||!BeastTerritory(b,to))return false;
-        if(!IsGreatWild(b.Map)&&(addX!=0||addY!=0)){
-            var m=Maps[b.Map];var foot=m.Point(to);
-            if(!BeastTerritory(b,m.CellAt(foot.X+addX,foot.Y+addY*.5)))return false;
-        }
         return BossSweep(b.Map,b.MountainHome,b.Kind,b.Size,from,to,false,addX,addY,sweepRadius);
     }
     bool BossSweep(int map,int home,int kind,int size,int from,int to,bool court,double addX,double addY,double sweepRadius){

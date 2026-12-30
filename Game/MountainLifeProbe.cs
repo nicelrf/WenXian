@@ -10,36 +10,41 @@ public partial class Main {
         try{
             switch(++probeStep){
                 case 1:{
-                    const int side=80;
-                    var cells=Enumerable.Repeat((byte)1,side*side).ToArray();
-                    for(int y=14;y<66;y++)for(int x=12;x<67;x++)
-                        if(x is 14 or 15 or 36 or 37 or 54 or 55||y is 23 or 53&&x%5<3)cells[y*side+x]=3;
                     world=new World(418,0,rules,new(rules.Default){["visitors"]=0,["mountainChiefChance"]=100},
-                        [Region.Generate(418,0,side,side,pixels:cells)]);
+                        [Region.Generate(418,0,128,128)],greatWild:true);
                     world.Advance(100*World.Year);
-                    checkedChief=world.BeastsOn(0).Single(b=>b.Boss);
+                    checkedChief=world.BeastsOn(world.GreatWildMap).Single(b=>b.Mountain&&b.Boss);
                     EnterWorld();Speed(0);
+                    ViewWild(world.GreatWildMap,checkedChief.Cell);
+                    break;
+                }
+                case 2:{
                     OpenField(6);toastLife=0;
                     break;
                 }
-                case 2:
-                    Expect(world.Mountains==null&&view==Page.Field&&sub==6,"人界山野妖兽入口可见");
+                case 3:
+                    Expect(world.IsGreatWild(current)&&view==Page.Field&&sub==6,"十万大山山野妖兽入口可见");
                     Snapshot("01-山野妖兽");
                     Click(1009,294);
                     break;
-                case 3:{
+                case 4:{
                     var b=checkedChief!;
-                    Expect(view==Page.Game&&current==b.Map&&beastBounds.ContainsKey(b.Id),"首领可定位，模型在普通世界地图绘制");
+                    Expect(view==Page.Game&&current==b.Map&&beastBounds.ContainsKey(b.Id),"首领可定位，模型在十万大山地图绘制");
                     Snapshot("02-百年小首领");
                     var m=world.Maps[b.Map];
-                    int cell=Enumerable.Range(0,m.Cells.Length).First(c=>m.OpenGround(c)&&m.DistanceSquared(c,b.Cell) is >=9 and <=16&&m.ClearPatch(c,b.Cell));
-                    var p=world.SpawnAt(b.Map,cell);
+                    var at=m.Point(b.Cell);
+                    int cell=Enumerable.Range(0,m.Cells.Length).First(c=>m.OpenGround(c)&&m.DistanceSquared(c,b.Cell) is >=9 and <=16&&
+                        m.ClearPatch(c,b.Cell)&&world.MountainGround(b.Map,c)&&world.GroundClear(b.Map,m.Point(c).X,m.Point(c).Y,at.X,at.Y));
+                    var p=world.SpawnAt(0,world.Maps[0].FindLand(0));
                     Expect(world.EditVital(p,new(p.Name,p.Roots,2,Discipline.Spell,0,120,100,100,false))=="","验收修士可出战");
-                    Expect(world.Possess(p)&&world.ControlStop()=="","人界附身可停步出战");
+                    world.Mountains!.Visits.Add(p.Id,new(){Origin=p.Site,Arrived=world.Tick});
+                    p.Site=world.Locate(b.Map,cell);
+                    (p.X,p.Y)=m.Point(cell);
+                    Expect(world.Possess(p)&&world.ControlStop()=="","入山附身可停步出战");
                     p.Bag.AddPaper(Design.Fire,0,0,2);
                     break;
                 }
-                case 4:{
+                case 5:{
                     var p=world.Get(world.PossessedId)!;
                     string chosen=Formula.All[(int)Design.Fire].Name;
                     var choices=world.HuntAttacks(p);
@@ -60,7 +65,7 @@ public partial class Main {
                     Expect(huntChoice==chosen,"X 切至指定符箓");
                     break;
                 }
-                case 5:{
+                case 6:{
                     var b=checkedChief!;
                     var p=world.Get(world.PossessedId)!;
                     string chosen=huntChoice;
@@ -81,7 +86,7 @@ public partial class Main {
                     checkedChief=world.BeastById(b.Id);
                     break;
                 }
-                case 6:
+                case 7:
                     for(int i=0;i<16&&checkedChief!.Hp==1;i++)world.Advance(1);
                     Expect(checkedChief!.Hp<1&&checkedChief.Hit==world.Tick,"命中当刻记入伤害");
                     Snapshot("03-附身围猎");

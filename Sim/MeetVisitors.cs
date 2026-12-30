@@ -89,6 +89,7 @@ public sealed partial class World {
         p.MeetWatching=true;
         visit.Started=Tick;visit.Until=Tick+(4+p.Id%6)*TickRate;
         Set(p,Rest,visit.Until-Tick,"驻足场外，观看宗门弟子斗法");
+        Passing(p,"场上两人各有章法。正好借这一场，看清自己平日练得如何。");
         var center=Sites[visit.Site];
         p.Facing=Motion.Direction(center.X-p.X,center.Y-p.Y);
         return true;

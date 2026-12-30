@@ -95,7 +95,7 @@ public partial class Main {
                 CommandPlate(x-width/2,y+32,width,24,commandPaper);
                 T(x,y+49,label,15,ready?commandShade:mute,width-8,1,true);
             }else T(x+28,y+5,label,14,ready?commandShade:mute,58,0,true);
-            if(hot)Hint(name??MoveKind(p,n),(controlPicker==1?"点击出招":"键盘上排 "+key+" 或点击")+"  ·  "+(ready?"未选目标时朝鼠标方向施放。":"暂无可用招式，请检查装备、灵力与冷却。")+"X 换招。");
+            if(hot)Hint(name??MoveKind(p,n),(controlPicker==1?"点击出招":"键盘上排 "+key+" 或点击")+"  ·  "+(ready?"按鼠标方向或落点施放。实战可能伤及旁人。":"暂无可用招式，请检查装备、灵力与冷却。")+"X 换招。");
         }
         int xButton=compact?953:614;
         CommandButton(xButton,compact?826:619,compact?98:90,40,"换招  X",ToggleMovePicker,"选择各类招式。",controlPicker==2);

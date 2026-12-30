@@ -60,7 +60,7 @@ public partial class Main {
     static readonly StringName WaterClock=new("water_time");
     internal static readonly StringName StrideClock=new("stride_clock");
     bool UseTimeline=>view==Page.Game&&live&&speed>0&&world.People.Count>=500&&
-        (capture.Length==0||command is "play" or "possess-live" or "border-flight" or "realm-flight" or "border-mountain" or "realm-mountain" or "narrow" or "two-way" or "ramble-10000" or "ramble-switch" or "map-resources");
+        (capture.Length==0||command is "play" or "possess-live" or "border-flight" or "realm-flight" or "border-mountain" or "realm-mountain" or "narrow" or "two-way" or "ramble-10000" or "ramble-switch" or "map-resources" or "speed-settings");
     Vector2 FootDelta(Actor p){
         if(scheduledSteps<=0||following==p.Id||!world.WalkingNow(p))return default;
         var step=p.Step!;
@@ -165,7 +165,7 @@ public partial class Main {
         if(n==0||!running||mapJob!=null||!UseTimeline)return;
         carry-=n;
         worker??=new TimelineWorker();
-        settling=speed==5&&(world.Tick+1)%World.Month==0;
+        settling=speed>=DefaultSpeedLimit&&(world.Tick+1)%World.Month==0;
         worker.Start(world,n,speed==1?12:90);
         advanceJob=worker;
     }

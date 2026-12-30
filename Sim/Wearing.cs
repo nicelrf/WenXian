@@ -57,6 +57,13 @@ public sealed partial class World {
         p.ManualWear=true;RefreshOffers(p);
         return true;
     }
+    void RecordBorrowedYears(Actor p){
+        var items=p.EquippedSlots?.Where(item=>item is {Bonus.Months:>0}).OfType<Wearable>().ToArray();
+        if(items is not {Length:>0})return;
+        string names=string.Join("、",items.Select(i=>i.Info.Name).Distinct());
+        LifeEvent(p,Deed.Equipment,$"本身寿元已尽，仍借{names}延寿",
+            $"若非{names}延寿，此刻寿元已经耗尽。这段日子得好好用。");
+    }
     Wearable CreateWear(Actor p,Pattern design,WearSource source){
         var item=MakeWear(p,design,source);
         (p.Bag.AttireItems??=[]).Add(item);

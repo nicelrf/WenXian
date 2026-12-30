@@ -67,12 +67,12 @@ public partial class Main
             bool shore=m.Cells[k]!=0&&(x>0&&m.Cells[k-1]==0||y>0&&m.Cells[k-m.Width]==0||x<m.Width-1&&m.Cells[k+1]==0||y<m.Height-1&&m.Cells[k+m.Width]==0);
             int rgb=m.Cells[k] switch{
                 0=>Near(1)?0xb8e0bf:Near(2)?0x76bba8:Near(4)?0x519c99:Near(7)?0x408688:0x347780,
-                3=>0x718775,2=>shore?0x96b173:0x548961,
+                4=>0xa4a68e,3=>0x718775,2=>shore?0x96b173:0x548961,
                 _=>shore?0xd9c28a:0x97ba78
             };
             for(int v=0;v<detail;v++)for(int u=0;u<detail;u++){
                 int j=4*((py*detail+v)*width*detail+px*detail+u);
-                int light=detail==1?0:(1-u-v)*(m.Cells[k] switch{3=>22,2=>14,0=>5,_=>7});
+                int light=detail==1?0:(1-u-v)*(m.Cells[k] switch{4=>10,3=>22,2=>14,0=>5,_=>7});
                 int delta=light+speck;
                 bytes[j]=(byte)((rgb>>16)+delta);bytes[j+1]=(byte)(((rgb>>8)&255)+delta);
                 bytes[j+2]=(byte)((rgb&255)+delta);bytes[j+3]=255;
@@ -320,25 +320,29 @@ public partial class Main
                 // At this scale all visible woodland has already been emitted
                 // by TreeLayout. Only rock faces still need the shoreline tests.
                 if(trees!=null&&zoom<.41f&&tile!=3)continue;
-                if(clearedYards.Contains(cell))continue;
+                if(clearedYards.Contains(cell)||tile==(byte)Ground.Valley)continue;
                 uint h=Mix(cell,m.Seed);
                 if(roadCells.Contains(cell)||tile==1&&zoom<.41f)continue;
                 if(lifeVisible&&m.Wild&&zoom>=.82f&&auraSites.Accept(h))auraSites.Keep(CellScreen(m,cell),h,cell);
                 if(zoom<.25f&&(h>>16)%3!=1||zoom<.13f&&(h>>23)%3!=1)continue;
                 int rowWidth=m.Width;
-                bool shore=x>0&&m.Cells[cell-1]==0||x<rowWidth-1&&m.Cells[cell+1]==0||
-                    cell>=rowWidth&&m.Cells[cell-rowWidth]==0||cell+rowWidth<m.Cells.Length&&m.Cells[cell+rowWidth]==0;
+                int water=x>0&&m.Cells[cell-1]==0?cell-1:x<rowWidth-1&&m.Cells[cell+1]==0?cell+1:
+                    cell>=rowWidth&&m.Cells[cell-rowWidth]==0?cell-rowWidth:
+                    cell+rowWidth<m.Cells.Length&&m.Cells[cell+rowWidth]==0?cell+rowWidth:-1;
+                bool shore=water>=0;
                 var pt=m.Point(cell);
                 var v=Screen(pt.X+(int)(h>>7&15)-7,pt.Y+(int)(h>>16&7)-3);
                 bool spring=zoom>=.46f&&shore&&VisibleCascadeAt(m,cell);
                 if(!spring&&tile==1&&h%17!=0){
                     if(!shore&&h%5!=0)continue;
-                    if(shore&&h%8==0)AddProp(art.ShoreRocks[(h>>10)%8],v,zoom*(.72f+.08f*(h%5)),.47f);
+                    if(shore&&h%8==0){
+                        // This is walkable shore, so the stones belong to
+                        // the ground dressing, like gravel and the bank lip.
+                        gardenBase.Add((art.ShoreRocks[(h>>10)%8],v.Lerp(CellScreen(m,water),.26f),.26f+.025f*(h%5)));
+                    }
                     else if(shore&&h%4!=1){
                         int n=(int)((h>>13)%6);
                         if(n is 1 or 4){
-                            int water=x>0&&m.Cells[cell-1]==0?cell-1:x<rowWidth-1&&m.Cells[cell+1]==0?cell+1:
-                                cell>=rowWidth&&m.Cells[cell-rowWidth]==0?cell-rowWidth:cell+rowWidth;
                             v=v.Lerp(CellScreen(m,water),.74f);
                             gardenBase.Add((art.Banks[n],v,.78f+.07f*(h%6)));
                         }else AddProp(art.Banks[n],v,zoom*(.8f+.055f*(h%6)),.21f);

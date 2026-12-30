@@ -44,6 +44,13 @@ public partial class Main {
                 UpdateAim(p);
             }
             SkillCast Shot()=>world.OpeningBody(p)!.Cast!;
+            void NameView(float magnification,float x=745){
+                var foot=rendered.First(r=>r.id==passer.Id).v;
+                var at=camera+(foot-LayoutCenter)/zoom;
+                following=0;zoom=magnification;
+                camera=at+(LayoutCenter-new V(x,465))/zoom;
+                pointer=new(-500,-500);toastLife=0;
+            }
             void Recover(){
                 for(int i=0;i<80&&world.OpeningBody(p)!=null;i++)world.Advance(1);
                 Expect(world.OpeningBody(p)==null&&p.Encounter==null&&q.Encounter==null&&passer.Encounter==null,"落空后无人开战");
@@ -108,7 +115,33 @@ public partial class Main {
                     Save("contact");savedState=Storage.Hash(world);Load("contact");break;
                 case 9:
                     Expect(Storage.Hash(world)==savedState&&world.HostileToControl(passer)&&!world.HostileToControl(q),"读档保留命中与红名");
-                    world.Advance(4);Snapshot("red-name-after-load");break;
+                    Snapshot("red-name-after-load");NameView(3.55f);break;
+                case 10:
+                    Snapshot("red-name-close");world.Advance(4);NameView(.82f);break;
+                case 11:
+                    Snapshot("red-name-middle");Select(passer.Id,focus:false);NameView(2.65f,640);break;
+                case 12:{
+                    Expect(Inspecting&&selected==passer.Id&&world.PossessedId==p.Id,"查看仇敌时仍附身本来修士");
+                    Snapshot("red-name-inspect");CloseProfile();
+                    if(p.Encounter is {} fight)world.StayDuel(fight);
+                    Expect(p.Encounter==null&&world.HostileToControl(passer)&&!world.HostileToControl(q),"交战结束后旧怨仍标红，旁人没有仇恨");
+                    var map=world.Maps[0];int side=map.Width;
+                    int cell=Enumerable.Range(3*side,map.Cells.Length-6*side).First(i=>
+                        i%side>3&&i%side<side-4&&map.Cells[i]==(byte)Ground.Grass&&map.OpenGround(i-1)&&
+                        map.Cells[i-side-1]==(byte)Ground.Wood&&!map.SuppressedTrees.Contains(i-side-1));
+                    void Stand(Actor a,int where){
+                        var at=map.Point(where);
+                        a.Site=world.Locate(0,where);a.X=a.FromX=a.ToX=at.X;a.Y=a.FromY=a.ToY=at.Y;
+                    }
+                    Stand(p,cell-1);Stand(passer,cell);
+                    var edge=map.Point(cell);
+                    camera=new V(edge.X,edge.Y-23);zoom=2.9f;
+                    pointer=new(-500,-500);toastLife=0;
+                    break;
+                }
+                case 13:
+                    Expect(rendered.Any(r=>r.id==passer.Id),"仇敌在现行地形林缘出图");
+                    Snapshot("red-name-forest");break;
                 default:GD.Print("POSSESS AIM PASS");running=false;GetTree().Quit();return;
             }
             QueueRedraw();

@@ -18,16 +18,17 @@ public sealed partial class Actor {
     public bool Refining;
     [JsonIgnore] public int RootCount=>BitOperations.PopCount((uint)Roots);
     [JsonIgnore] public string OriginTrait=>Origin switch{Origin.Heaven=>"天道诞生",Origin.Visitor=>"他乡客",_=>""};
-    [JsonIgnore] public string OriginEffect=>Origin switch{Origin.Heaven=>$"寿元 +{ExtraLife} 年",Origin.Visitor=>"迁入时为一至三灵根",_=>"生于此界，不继承父母的先天属性"};
+    [JsonIgnore] public string OriginEffect=>Origin switch{Origin.Heaven=>$"寿元 +{ExtraLife} 年",Origin.Visitor=>"迁入时拥有一至三种灵根",_=>"生于此界，不继承父母的先天属性"};
 }
 public sealed partial class World {
     public Dictionary<int,bool> ChosenSex=new();
     public int Visitors;
     public long Sold;
-    public bool GiveStones(Actor p,int amount){
+    public bool GiveStones(Actor p,int amount)=>GrantStones(p,amount,true);
+    bool GrantStones(Actor p,int amount,bool separateFact){
         if(Get(p.Id)!=p||p.End<=Tick||amount<=0||amount>int.MaxValue-p.Stones)return false;
         p.Stones+=amount;
-        FactOf(p,Deed.Treasure,$"得天道所赐灵石 {amount:N0} 枚",personal:true,tag:FactTag.HeavenGrant);
+        if(separateFact)FactOf(p,Deed.Treasure,$"得天道所赐灵石 {amount:N0} 枚",personal:true,tag:FactTag.HeavenGrant);
         RefreshOffers(p);
         return true;
     }
@@ -50,7 +51,7 @@ public sealed partial class World {
     void NewYear(){
         if(Seq==0)return;
         SectYear();
-        int count=Math.Min(I("visitors"),Math.Min(I("visitorLine"),I("population"))-People.Count);
+        int count=Math.Min(I("visitors"),Math.Min(I("visitorLine")-People.Count,PopulationSlots));
         for(int i=0;i<count;i++){
             int site;
             if(Wild){
@@ -131,7 +132,7 @@ public sealed partial class World {
         if(TreasuryClosed)return "天道宝阁已关闭，可在交易行购丹";
         if(ClosedShelves.Contains("丹药"))return "宝阁已停售丹药，可在交易行购丹";
         if(!PillOffer.Listed)return "筑基丹已下架";
-        if(!PillOffer.Available(MissingPills(a)))return "宝阁剩余数量不足一份";
+        if(!PillOffer.Available(MissingPills(a)))return "宝阁所余筑基丹不足以补齐所需数量";
         if(a.Available<PillBill(a))return $"还缺 {PillBill(a)-a.Available} 枚灵石";
         return "";
     }

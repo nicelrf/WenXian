@@ -8,7 +8,7 @@ public sealed partial class World {
     public string SetRobeListing(Actor p,int number,int price){
         if(Get(p.Id)!=p||!p.OwnsRobe(number))return "衣橱中没有此款";
         if(price==0){WithdrawRobe(p,number);return "";}
-        if(price<0)return "售价须为正整数灵石";
+        if(price<0)return "售价不可低于零";
         if(p.WornRobe==number)return "请先换下这件霓裳";
         if(!HasKit(p)||!OpenShop(p))return "须成年、停步并得闲";
         if(p.Withhold)return "请先在交易行恢复寄售";

@@ -41,16 +41,14 @@ public sealed partial class World {
                 if(LesserBoss(w.Dens[den].Kind)||!ReplenishPatrol())SpawnBeast(den);
                 w.Broods++;
             }
-            if(Tick%Year==0&&w.Roll(100)<I("wildsRoam"))WildRoam();
         }
         UpdatePatrols(w);
         for(int i=w.Beasts.Count-1;i>=0;i--){
             var b=w.Beasts[i];
             if(b.Dead>=0){if(Tick-b.Dead>=14)w.Beasts.RemoveAt(i);continue;}
-            if(Tick>=b.End&&b.Target==0&&b.RoamUntil==0){
+            if(Tick>=b.End&&b.Target==0){
                 b.Dead=Tick;b.Hp=0;w.Aged++;continue;
             }
-            if(b.RoamUntil>0&&Tick>=b.RoamUntil)ReturnWildRoamer(b);
             AdvanceBeast(b);
         }
     }
@@ -86,55 +84,12 @@ public sealed partial class World {
         }
     }
     void AdvanceBeast(WildBeast b){
-        if(b.Target>0&&!IsGreatWild(b.Map)&&
-           (Get(b.Target) is not {} target||OnMap(target)!=b.Map||!BeastTerritory(b,ActualCell(target)))){
-            DropTarget(b);
-            b.Cast=null;
-        }
         if(b.Strike>0){
             if(b.Boss)LimitDrive(b);
             if(Tick>=b.Strike)WildHit(b);
         }else if(b.NextStep<=Tick)BeastTurn(b);
         if(b.Stepped==Tick&&b.From!=b.Cell)CommitWildStride(b);
         if(b.Target>0)WildReaction(b);
-    }
-    void WildRoam(){
-        var w=Mountains!;
-        if(w.Beasts.Count(b=>b.RoamUntil>0)>=2||w.Beasts.Count==0)return;
-        int start=w.Roll(w.Beasts.Count),first=w.Roll(HumanMaps);
-        WildBeast? traveller=null;
-        for(int i=0;i<w.Beasts.Count;i++){
-            var b=w.Beasts[(start+i)%w.Beasts.Count];
-            if(b.Scout is {Team:<0}&&b.Dead<0&&b.Target==0&&b.RoamUntil==0&&b.Grade<=1&&!b.Boss){traveller=b;break;}
-        }
-        if(traveller is not {} t)return;
-        for(int j=0;j<HumanMaps;j++){
-            int map=(first+j)%HumanMaps;var m=Maps[map];
-            var blocks=MountainBlocks(map,peaks:false);
-            if(blocks.Length==0)continue;
-            int cell=RoamingFoothill(map,m,blocks,w);
-            if(cell<0)continue;
-            MoveWildMap(t,map,cell);
-            t.MountainHome=cell;
-            t.RoamUntil=Tick+6*Month;
-            w.Departures++;
-            int s=Locate(map,cell);
-            RememberEvent(s,t.Name+"越山而出，在"+Place(s)+"现身","山野",category:"妖兽离山");
-            break;
-        }
-    }
-    int RoamingFoothill(int map,Region m,int[] blocks,WildCountry w){
-        int start=w.Roll(blocks.Length);
-        for(int i=0;i<Math.Min(12,blocks.Length);i++){
-            int block=blocks[(start+i)%blocks.Length];
-            int width=Math.Min(HabitatSize,m.Width-block%m.Width),height=Math.Min(HabitatSize,m.Height-block/m.Width);
-            int count=width*height,first=w.Roll(count);
-            for(int j=0;j<count;j++){
-                int index=(first+j)%count,cell=block+(index/width)*m.Width+index%width;
-                if(m.OpenGround(cell)&&m.NearMountainPeak(cell)&&!AtMineMouth(map,cell)&&MountainGround(map,cell))return cell;
-            }
-        }
-        return -1;
     }
     static void DropTarget(WildBeast b){
         b.Target=0;b.Strike=0;b.Aim=-1;
@@ -189,7 +144,7 @@ public sealed partial class World {
     void BeastTurn(WildBeast b){
         if(b.Scout is {Team:>=0} member){PatrolTurn(b,member);return;}
         var m=Maps[b.Map];var k=WildKinds[b.Kind];
-        int home=b.Mountain||b.RoamUntil>0?b.MountainHome:Mountains!.Dens[b.Den].Cell;
+        int home=b.Mountain?b.MountainHome:Mountains!.Dens[b.Den].Cell;
         if(!m.Land(b.Cell)||!m.Land(b.From)){
             if(b.Mountain)MoveWildMap(b,b.Map,home);
             else ReturnWildRoamer(b);
@@ -198,26 +153,22 @@ public sealed partial class World {
         bool nativeMountain=IsGreatWild(b.Map);
         var p=Get(b.Target);
         int mark=p!=null&&WildExposed(p,b.Map)?ActualCell(p):-1;
-        if(mark<0||m.DistanceSquared(b.Cell,mark)>144||!BeastTerritory(b,mark)||
+        if(mark<0||m.DistanceSquared(b.Cell,mark)>144||
            nativeMountain&&b.Mountain&&m.DistanceSquared(home,mark)>144){p=null;DropTarget(b);}
-        if(p==null&&!BeastPatrolGround(b,b.Cell)){
-            BeastStep(b,home,returning:true);
-            return;
-        }
         if(p==null){
-            int range=b.RoamUntil>0?10:b.Boss?100:44,near=range;
+            int range=b.Boss?100:44,near=range;
             void Consider(Actor q){
                 if(Get(q.Id)!=q||OnMap(q)!=b.Map)return;
                 int c=ActualCell(q);
                 if(c<0)return;
                 int dist=m.DistanceSquared(b.Cell,c);
                 if(dist>=range||dist>near||dist==near&&p!=null&&q.Id>=p.Id||
-                   !WildExposed(q,b.Map)||!BeastPatrolGround(b,c)||!BeastTerritory(b,c)||
+                   !WildExposed(q,b.Map)||
                    b.Mountain&&(nativeMountain&&m.DistanceSquared(home,c)>144||!WildLine(b,q)))return;
                 near=dist;p=q;mark=c;
             }
-            if(b.Mountain||b.RoamUntil>0){
-                foreach(var q in NearbyWildTargets(b.Map,b.Cell,b.RoamUntil>0?4:b.Boss?10:7))Consider(q);
+            if(b.Mountain){
+                foreach(var q in NearbyWildTargets(b.Map,b.Cell,b.Boss?10:7))Consider(q);
             }else{
                 foreach(int id in Mountains!.Visits.Keys)if(Get(id) is {} q)Consider(q);
             }
@@ -268,7 +219,7 @@ public sealed partial class World {
         for(int i=0;i<8;i++){
             int side=(i+offset)&7;
             int to=m.Step(b.Cell,side);
-            if(!m.Land(to)||!BeastPatrolGround(b,to)||!MountainBeastGround(b,to)||(blocked&(1<<side))!=0)continue;
+            if(!m.Land(to)||!MountainBeastGround(b,to)||(blocked&(1<<side))!=0)continue;
             if(fold&&to-b.Cell!=b.Cell-b.From)continue;
             int d=m.DistanceSquared(to,home);
             if(d>limit*limit&&d>=dist)continue;
@@ -331,23 +282,6 @@ public sealed partial class World {
         }
         if(!Free(p)||p.Plan!=null||p.Party!=null||p.Mind.Guided||p.TaskMine>=0||p.Cargo.Count!=0)return;
         if(b.Mountain&&h!=null&&MountainWithdraw(p,b,h))return;
-        if(b.RoamUntil>0&&(h?.Loss>=.4||FightingStats(p).Damage*2<BeastForce(b))&&
-           (h==null||h.FleeAgain<=Tick)){
-            h=WildBody(p);h.FleeAgain=Tick+Month;
-            var m=Maps[b.Map];int src=ActualCell(p),end=-1,best=m.DistanceSquared(src,b.Cell);
-            for(int i=0;i<8;i++){
-                int cell=src;
-                for(int step=0;step<15;step++){
-                    cell=m.Step(cell,i);
-                    if(!m.Land(cell))break;
-                    int dist=m.DistanceSquared(cell,b.Cell);
-                    if(dist>best&&!m.OccupiedPlots.Contains(cell)){end=cell;best=dist;}
-                }
-            }
-            if(end>=0&&Go(p,Locate(b.Map,end),"避开离山的"+b.Name,BeastEscape(p))){
-                FactOf(p,Deed.Expedition,"为避离山的"+b.Name+"，沿路撤离",personal:true);return;
-            }
-        }
         if(b.Mountain&&h?.Loss>=.35)return;
         SpaceFromBeast(p,b);
         if(!p.Moving&&IsGreatWild(b.Map)&&p.Act==Work.Rest&&h?.LastTarget==b.Id&&h.NextAttack>=Tick)
@@ -369,7 +303,7 @@ public sealed partial class World {
         }
         return b.BogDelay;
     }
-    void BeastStep(WildBeast b,int goal,bool returning=false){
+    void BeastStep(WildBeast b,int goal){
         var m=Maps[b.Map];var houses=Houses(b.Map);
         bool nativeMountain=IsGreatWild(b.Map);
         b.NextStep=Tick+WildKinds[b.Kind].Pace+MarshDelay(b);
@@ -409,12 +343,11 @@ public sealed partial class World {
                 if(nativeMountain&&b.Mountain&&m.DistanceSquared(b.MountainHome,cell)>144)continue;
                 int dist=m.DistanceSquared(cell,goal);
                 first[size]=j==0?cell:first[j];queue[size]=cell;
-                if(returning&&BeastPatrolGround(b,cell)){best=0;step=first[size];break;}
                 if(dist<best){best=dist;step=first[size];}
                 size++;
                 if(dist==0)break;
             }
-            if(!returning&&b.Target==0&&best>0&&j==0)break;
+            if(b.Target==0&&best>0&&j==0)break;
         }
         if(step<0)return;
         if(b.Kind==6&&Sliding(b,Tick)&&step-b.Cell!=b.Cell-b.From)return;
@@ -489,6 +422,8 @@ public sealed partial class World {
             if(p.Party is {Kind:OutingKind.Mountain,Members.Count:>=3,Stage:OutingStage.Walk or OutingStage.Pause} o&&
                o.Leader==p.Id&&Get(o.Members[1]) is {} next){
                 o.Leader=next.Id;next.Act=Work.Invite;p.Act=Work.Keep;
+                LifeEvent(next,Deed.Expedition,"领队"+p.Name+"遭"+b.Name+"击杀，接过领队之责",
+                    $"{p.Name}没能撑过去。余下的人还在山里，我得接着带队。",p.Id);
             }
             Die(p,"遭"+b.Name+"以「"+art+"」击杀");return;
         }
@@ -579,7 +514,7 @@ public sealed partial class World {
                 if(target<0)continue;
                 for(int i=0;i<8;i++){
                     int step=m.Step(b.Cell,i);
-                    if(!m.Land(step)||!MountainBeastGround(b,step)||b.Target==0&&!BeastPatrolGround(b,step)||
+                    if(!m.Land(step)||!MountainBeastGround(b,step)||
                         m.DistanceSquared(target,step)<=m.DistanceSquared(target,best)||
                         (b.Boss?!BossEdge(b,b.Cell,step)||!BossVisitors(b,b.Cell,step):!BeastWolfLane(b,step)))continue;
                     best=step;
@@ -604,17 +539,24 @@ public sealed partial class World {
         }
         b.Hp=Math.Max(0,b.Hp-dealt);b.Hit=Tick;
         if(p!=null){
+            if(p.Party is {Kind:OutingKind.Mountain} party&&b.Target!=p.Id&&Get(b.Target) is {} retreating&&
+               retreating.Party==party&&Mountains!.Visits.TryGetValue(retreating.Id,out var retreat)&&retreat.Withdrawing&&
+               !(PastOf(p).With(retreating.Id) is {Covered:true} cover&&cover.LastCover>=retreat.Arrived)){
+                FactOf(p,Deed.Expedition,$"{retreating.Name}负伤撤向界门时，出手击中追袭的{b.Name}",retreating.Id,personal:true,tag:FactTag.Covered);
+                FactOf(retreating,Deed.Expedition,$"负伤退向界门时，{p.Name}出手击中追袭的{b.Name}",p.Id,personal:true,tag:FactTag.Covered);
+                React(p,$"{retreating.Name}正往界门退，我还得在这里挡一挡。",ThoughtKind.TurningPoint);
+                React(retreating,$"{p.Name}出了手，趁这空当再往界门赶一段。",ThoughtKind.TurningPoint);
+            }
             if(b.Scout is {Team:>=0} member)PatrolProvoked(b,member,p);
-            else if(b.Target==0&&(IsGreatWild(b.Map)||OnMap(p)==b.Map&&BeastPatrolGround(b,b.Cell)&&
-                BeastTerritory(b,ActualCell(p))))b.Target=p.Id;
+            else if(b.Target==0&&OnMap(p)==b.Map)b.Target=p.Id;
         }
         if(b.Hp>0)return;
         b.Dead=Tick;DropTarget(b);
         if(b.Mountain){
-            if(b.Boss)ChiefSpoils(b,p?.Name??Past.GetValueOrDefault(hunter)?.Name??"已故修士");
+            if(b.Boss)ChiefSpoils(b,p?.Name??Past.GetValueOrDefault(hunter)?.Name??"已故修士",hunter);
             if(p==null)return;
             if(!b.Boss){
-                FactOf(p,Deed.Loot,$"猎杀{b.Name}，得{MinorSpoils(p,b)}",personal:true);
+                RecordHuntResult(p,b,$"猎杀{b.Name}，得{MinorSpoils(p,b)}");
                 LearnBeastTrack(p,b);
             }
             Practice(p,Rate(p)*(1+b.Grade)/12);
@@ -635,7 +577,16 @@ public sealed partial class World {
         LearnBeastTrack(p,b);
         string outcome=MountainParty(p)?"，猎获由同队轮分":
             $"，得皮骨{count}份、精血一份"+(core?"、妖丹一枚":"")+supplies;
-        FactOf(p,Deed.Loot,(p.Id==hunter?"斩":"收取同伴临终一击所猎的")+b.Title+b.Name+outcome,personal:true);
+        string deed=(p.Id==hunter?"斩":"收取同伴临终一击所猎的")+b.Title+b.Name+outcome;
+        if(p.Id==hunter)RecordHuntResult(p,b,deed);
+        else FactOf(p,Deed.Loot,deed,hunter,personal:true);
 
+    }
+    void RecordHuntResult(Actor hunter,WildBeast beast,string deed){
+        bool first=(beast.Boss||beast.Grade>=2)&&!PastOf(hunter).StrongHunt;
+        if(first||beast.Boss)
+            LifeEvent(hunter,Deed.Loot,deed,$"{beast.Name}总算倒下了。这一趟所见，回去还值得细想。",
+                tag:first?FactTag.FirstStrongHunt:FactTag.Milestone);
+        else FactOf(hunter,Deed.Loot,deed,personal:true);
     }
 }

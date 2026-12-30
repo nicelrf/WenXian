@@ -91,7 +91,7 @@ public partial class Main
                 robeAsk=(listed>0?listed:Math.Max(1,world.ShelfOffer(world.Catalogue()[World.RobeKey(current)]).Price)).ToString();
             }
             void Post(string raw){
-                if(!int.TryParse(raw,out int ask)||ask<1){Notice("售价须为正整数灵石");return;}
+                if(!int.TryParse(raw,out int ask)||ask<1){Notice("请输入大于零的整数售价");return;}
                 string reason=world.SetRobeListing(p,current,ask);
                 Notice(reason==""?$"已在交易行寄售，售价 {ask:N0} 灵石":reason);
             }

@@ -111,7 +111,7 @@ public partial class Main : Node2D
             Directory.CreateDirectory(capture);
             saveRoot=System.IO.Path.Combine(capture,"fixture");
             Directory.CreateDirectory(saveRoot);
-            if(command is not ("narrow" or "two-way" or "ramble-10000" or "ramble-switch"))Engine.MaxFps=command is "battle-pace" or "bench" or "scale" or "crowd" or "arrival" or "play" or "map-resources" or "command-hud" or "possess-live"?60:30;
+            if(command is not ("narrow" or "two-way" or "ramble-10000" or "ramble-switch" or "fps-settings"))Engine.MaxFps=command is "battle-pace" or "bench" or "scale" or "crowd" or "arrival" or "play" or "map-resources" or "command-hud" or "possess-live"?60:30;
         }
         GetWindow().SizeChanged+=ResizeDisplay;
         LoadDisplaySettings();
@@ -128,7 +128,7 @@ public partial class Main : Node2D
         produceMark=produceMarkMap=-1;
         bondList=null;littleHud=true;barMenu=rateMenu=fullLife=false;
         inArena=false;trackedWar=null;watched=null;
-        spearTraining=false;dynastyId=0;showLeagues=false;EndPlacement();dropSize=1;DiscardTerrain();
+        spearTraining=false;dynastyId=0;showLeagues=false;EndPlacement();DiscardTerrain();
         turns.Clear();previousConfig=null;live=true;view=Page.Game;selected=following=0;part=index=0;speed=resume=1;carry=0;zoom=.95f;camera=new(0,25);
         SwitchMap(world.StartMap);
         Notice("单击修士，按 F 附身  ·  双击查看  ·  拖动平移  ·  空格暂停");
@@ -229,9 +229,15 @@ public partial class Main : Node2D
     }
     void Speed(int n){
         if(world?.PossessedId>0){resume=1;n=n>0?1:0;}
+        n=Math.Clamp(n,0,speedLimit);
+        if(speed>DefaultSpeedLimit&&n<speed){
+            // Preserve interpolation without catching up at the previous rate.
+            carry%=1;
+            if(scheduledSteps>=0){pendingCarry%=1;scheduledSteps=0;}
+        }
         if(n==0)ClearHeldDirections();
         if(speedNotice&&speed!=n)toastLife=0;
-        if(n>0)resume=n;speed=Math.Clamp(n,0,5);
+        if(n>0)resume=n;speed=n;
     }
     void Select(int id,bool? focus=null,bool showProfile=true){
         if(world.Get(id) is {} p){
@@ -334,6 +340,9 @@ public partial class Main : Node2D
             switch(command){
                 case "music":MusicProbe();break;
                 case "display":DisplayProbe();break;
+                case "fps-settings":FrameRateProbe();break;
+                case "speed-settings":SpeedSettingsProbe();break;
+                case "population-limit":PopulationLimitProbe();break;
                 case "setup-ui":SetupUiProbe();break;
                 case "folio":FolioTest();break;
                 case "folio-review":ReviewPanels();break;
@@ -382,9 +391,11 @@ public partial class Main : Node2D
                 case "heart":HeartTest();break;
                 case "disposition":DispositionProbe();break;
                 case "brush":BrushTest();break;
+                case "placement":PlacementTest();break;
                 case "directions":DirectionTest();break;
                 case "young":case "young-loop":YoungTest();break;
                 case "inspector":InspectorTest();break;
+                case "narrative":NarrativeProbe();break;
                 case "profile-overview":ProfileOverviewTest();break;
                 case "grant-stones":StoneGrantTest();break;
                 case "pouch":PouchTest();break;
@@ -415,6 +426,7 @@ public partial class Main : Node2D
                 case "bank-art":BankArtTest();break;
                 case "sea-bench":case "sea-film":SeaProbe();return;
                 case "shoreline":ShorelineProbe();break;
+                case "ground-contact":GroundContactProbe();break;
                 case "highland-art":HighlandTest();break;
                 case "canopy":CanopyTest();return;
                 case "canopy-walk":CanopyWalk();return;
@@ -450,6 +462,7 @@ public partial class Main : Node2D
                 case "walking-contact":WalkingContactTest();return;
                 case "walking-crowd":WalkingCrowdTest();return;
                 case "natural-walking":NaturalWalkingTest();return;
+                case "natural-landing":NaturalLandingTest();return;
                 case "outings":case "outing-film":OutingProbe();return;
                 case "map-social":case "map-social-film":MapSocialProbe();return;
                 case "tour-sheet":TourSheetProbe();return;
@@ -491,6 +504,7 @@ public partial class Main : Node2D
                 case "combat-flight":CombatFlightProbe();break;
                 case "air-hunt":AirHuntProbe();break;
                 case "atlas":AtlasTest();break;
+                case "map-neighbors":MapNeighborsTest();break;
                 case "map-visit":MapVisitTest();break;
                 case "map-resources":MapResourceTest();break;
                 case "arrival":ArrivalTest();break;
@@ -536,7 +550,7 @@ public partial class Main : Node2D
             if(UseTimeline){
                 // The drawing thread owns the model until the scene is submitted.
                 // Include every elapsed tick, even if the previous month ran long.
-                scheduledSteps=Math.Min(n,speed==5?8:4);
+                scheduledSteps=Math.Min(n,speed>=DefaultSpeedLimit?Math.Max(8,speed):4);
                 pendingCarry=carry;
                 phase=carry=Math.Clamp(carry-World.TickRate*speed/60d,0,1);
                 n=0;
@@ -698,7 +712,7 @@ public partial class Main : Node2D
                 if(m.CtrlPressed){ChangeDiameter(-sign);QueueRedraw();return;}
             }
             if((view is Page.Game or Page.Brush)&&OverMap){
-                following=0;lastCell=-1;
+                following=0;EndStroke();
                 var under=(pointer-LayoutCenter)/zoom;
                 zoom=Math.Clamp(zoom*(sign>0?.78f:1.28205f),Fit(world.Maps[current])*.84f,4f);
                 camera+=under-(pointer-LayoutCenter)/zoom;
@@ -727,7 +741,7 @@ public partial class Main : Node2D
             }
             if(ControlMouse(m)){QueueRedraw();return;}
             if(placing&&view==Page.Game){
-                if(OnGround()){stroking=true;PaintPeople();QueueRedraw();}
+                if(!panning&&OnGround()){EndStroke();stroking=true;PaintPeople(first:true);QueueRedraw();}
                 return;
             }
             if(view==Page.Game&&OverMap){
@@ -753,7 +767,7 @@ public partial class Main : Node2D
         // Window restoration may request a redraw independently of _Process.
         CompleteTimeline();
         StartMapBudget();
-        try{DrawFrame();}
+        try{DrawFrame();DrawFrameRate();}
         finally{
             herbs.EndFrame();FinishMapBudget();ReleaseTimeline();
             if(view==Page.Game&&live)submittedAt=Time.GetTicksUsec();
@@ -817,7 +831,7 @@ public partial class Main : Node2D
         else {
             if(terrainBrush!=null)BrushHud();
             else if(Arena)ArenaHud();
-            else if(view==Page.Game&&live)Hud();
+            else if(view==Page.Game&&live){Hud();DrawMapNeighbors();}
             if(view is not (Page.Game or Page.Brush)){
                 hits.Clear();FillDisplay(new Color("11221ea0"));
                 switch(view){

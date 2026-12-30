@@ -139,9 +139,9 @@ public sealed partial class World {
         void IndexLine(World w,int i){
             ref Body b=ref people[i];
             if(b.ReuseClaim){AddClaim(w,i);return;}
-            if(!b.Walk||b.Person.AirStep>=0||b.Person.Route is not {Mode:Way.Field} path||
+            if(!b.Walk||b.WalkStep is not {} step||b.Person.AirStep>=0||b.Person.Route is not {Mode:Way.Field} path||
                 b.Waypoint>path.Cells.Length||
-                !b.Person.Step!.KeepRight&&Math.Abs(b.X-b.AX)+Math.Abs(b.Y-b.AY)>.001)return;
+                !step.KeepRight&&Math.Abs(b.X-b.AX)+Math.Abs(b.Y-b.AY)>.001)return;
             var m=w.Maps[b.Map];
             if(b.Person.Step is {Detours:>0}){b.Line=-1;return;}
             if(b.Waypoint<=0||b.Waypoint>=path.Cells.Length)return;
@@ -152,7 +152,7 @@ public sealed partial class World {
             // A clipped stride can already be inside the mouth while its
             // route clock still targets the previous centre. Reserve the
             // next cell from the actual foot, before anyone can claim it.
-            if(b.Person.Step!.KeepRight&&b.Waypoint==path.LaneStart-1&&b.NextCell>=path.LaneStart){
+            if(step.KeepRight&&b.Waypoint==path.LaneStart-1&&b.NextCell>=path.LaneStart){
                 var mouth=m.Point(path.Cells[b.Waypoint]);
                 double ahead=(2*(b.Y-mouth.Y)+(Math.Abs(d)==1?b.X-mouth.X:mouth.X-b.X))*Math.Sign(d);
                 if(ahead>1e-7)b.Waypoint=path.LaneStart;

@@ -82,7 +82,7 @@ public sealed partial class TerrainBrush
                 }
                 if(before==original&&!removed)Changed++;
                 if(after==original)Changed--;
-                Draft.Habitable+=(after is 1 or 2?1:0)-(before is 1 or 2?1:0);
+                Draft.Habitable+=(Region.IsOpen(after)?1:0)-(Region.IsOpen(before)?1:0);
                 Draft.Cells[k]=after;
                 dirty=true;
             }

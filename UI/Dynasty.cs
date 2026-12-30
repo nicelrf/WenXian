@@ -254,7 +254,7 @@ public partial class Main {
                     },1);
                 else T(928,y+33,Short(world.LeagueBlock(s,b),8),14,mute,124,1);
                 if(s.Has(Hall.Store)&&b.Has(Hall.Store)&&s.Stones>=30)
-                    Btn(1001,y+8,145,38,"赔付 30 灵石",()=>Ask("从"+s.Name+"公库赔付三十枚灵石给"+b.Name+"，议和至少一年？",()=>world.MakeAmends(s,b,30)));
+                    Btn(1001,y+8,145,38,"赔付 30 灵石",()=>Ask("从"+s.Name+"公库赔付三十枚灵石给"+b.Name+"，并休兵至少一年？",()=>world.MakeAmends(s,b,30)));
                 string why=world.WarBlock(s,b);
                 if(why=="")Btn(1161,y+8,143,38,"宣战",()=>Ask(s.Name+"向"+b.Name+"宣战？门人将从各自所在处出发，直取争地或山门。守军可在途中拦截，双方会耗费器符、负伤，也有可能阵亡。",()=>{
                     if(world.DeclareWar(s,b))Notice("已宣战，可在战争中查看进展");else Notice("未能找到可用的战场");

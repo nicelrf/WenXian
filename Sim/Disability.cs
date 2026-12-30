@@ -34,20 +34,21 @@ public sealed partial class World {
     // Only called at the severe threshold of the separate monster combat health pool.
     internal void BeastWound(Actor p,string beast){
         if(string.IsNullOrWhiteSpace(beast)||!LastingWound(p,0,beast))return;
-        FactOf(p,Deed.Injured,p.Disability!.Cause+"，留下"+p.Disability.Title+"的伤残",personal:true);
+        FactOf(p,Deed.Injured,p.Disability!.Cause+"，"+p.Disability.Title+"，留下旧患",personal:true,tag:FactTag.Milestone);
         InjuryVoice(p);
     }
     void EditDisability(Actor p,bool disabled){
         if(p.DisabledByWound==disabled)return;
         if(disabled){
             p.Disability=new(LastingInjury.Channels,Tick,p.Site,0,"天道改命",I("fateTherapy"));
-            FactOf(p,Deed.Injured,"天道改命，经脉受损，留下伤残",personal:true);
+            FactOf(p,Deed.Injured,"天道改命，经脉受损，留下伤残",personal:true,tag:FactTag.Milestone);
         }else RestoreBody(p,"天道改命");
     }
     void RestoreBody(Actor p,string action){
         string injury=p.Disability!.Title;
         p.Disability=null;
-        FactOf(p,Deed.Recover,action+"，"+injury+"的旧患痊愈"+(p.Act==Heal?"，眼下伤势仍须调养":""),personal:true);
+        LifeEvent(p,Deed.Recover,action+"，旧患已愈（"+injury+"）"+(p.Act==Heal?"，眼下伤势仍须调养":""),
+            p.Act==Heal?"旧患总算解了，新伤还得慢慢养。":"缠身的旧患总算痊愈，许久未有过这样的轻松。");
     }
     public bool NeedsRestoration(Actor p)=>p.Disability!=null&&HasKit(p);
     // The apothecary owns the pill and consumes it only on success.
@@ -61,7 +62,8 @@ public sealed partial class World {
             Tick-injury.Since<Month)return;
         p.Disability=injury with{Months=injury.Months+1};
         if(p.Disability.Adapted)
-            FactOf(p,Deed.Recover,"调养满"+injury.Therapy+"月，"+injury.Title+"的妨碍减半，仍有旧患",personal:true);
+            LifeEvent(p,Deed.Recover,"调养满"+injury.Therapy+"月，"+injury.Title+"带来的影响已经减半，旧患仍在",
+                "终于摸索出调养的办法。伤根还在，日子已比从前好过些。");
     }
     public double InjuryLoss(Disability injury)=>C("fateScarLoss")*(injury.Adapted?.5:1);
     double InjuryFactor(Actor p,LastingInjury kind)=>p.Disability is {} injury&&injury.Kind==kind?1-InjuryLoss(injury)/100:1;

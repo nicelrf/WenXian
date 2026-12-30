@@ -243,6 +243,10 @@ public sealed partial class World
     public ulong State;
     public long Tick,Serial;
     public Dictionary<string,double> Config=new();
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool UnlimitedPopulation;
+    [JsonIgnore] public int PopulationLimit=>I("population");
+    [JsonIgnore] public int PopulationSlots=>UnlimitedPopulation?int.MaxValue:Math.Max(0,PopulationLimit-People.Count);
+    [JsonIgnore] public bool PopulationFull=>PopulationSlots==0;
     public List<Actor> People=new();
     public Dictionary<int,Dead> Past=new();
     public List<Book> Books=new();
@@ -253,11 +257,12 @@ public sealed partial class World
     [JsonIgnore] public readonly HashSet<string> Names=new();
     bool initialPopulation;
     public World(){}
-    public World(int seed,int size,Rules rules,Dictionary<string,double>? initial=null,Region[]? maps=null,int start=0,bool linkMaps=false,bool greatWild=false){
+    public World(int seed,int size,Rules rules,Dictionary<string,double>? initial=null,Region[]? maps=null,int start=0,bool linkMaps=false,bool greatWild=false,bool unlimitedPopulation=false){
         CenturyInsight=true;
+        UnlimitedPopulation=unlimitedPopulation;
         Seed=seed;State=(uint)seed+1UL;
         Apply(rules,initial??rules.Default);
-        if(size<0||size>I("population"))throw new InvalidDataException("投放人数超出世界人口上限");
+        if(size<0||size>PopulationSlots)throw new InvalidDataException("投放人数超出世界人口上限");
         Maps=maps?.Select(m=>m.Copy()).ToArray()??[Region.Generate(seed,0,128,128)];StartMap=start;
         if(greatWild)AppendGreatWild();
         Bearings=Compass.Arrange(seed,HumanMaps,greatWild);

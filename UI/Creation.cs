@@ -10,6 +10,7 @@ public partial class Main
     Region? sculpt;
     ImageTexture? preview;
     Rect2 previewRect;
+    const int MineBrush=(int)Ground.Valley+1;
     int pageMap,origin,brush=-1,radius=2,previousPaint=-1;
     readonly List<Geography> climates=new();
     string widthText="",heightText="",terrainSeed="";
@@ -124,7 +125,7 @@ public partial class Main
         int x=(int)(v.X*m.Width),y=(int)(v.Y*m.Height);
         if(brush<0)return;
         int cell=Math.Min(y,m.Height-1)*m.Width+Math.Min(x,m.Width-1);
-        if(brush==4){
+        if(brush==MineBrush){
             if(!painting&&m.SurveyMine(cell,oreGrade,oreSize) is {} d){
                 placedPeaks.Push((m,d,m.Cells[cell]));m.Manual.Add(d);
                 if(m.OpenGround(cell))m.Habitable--;
@@ -160,7 +161,8 @@ public partial class Main
     void CreateWorld(){
         try{
             var maps=drafts.ToArray();
-            RunMapJob(maps.Sum(m=>m.Cells.Length)+World.WildSide*World.WildSide,"勘探山河",()=>new World(seed,0,rules,setupConfig,maps,origin,linkMaps:linkMaps,greatWild:true),next=>{
+            RunMapJob(maps.Sum(m=>m.Cells.Length)+World.WildSide*World.WildSide,"勘探山河",
+                ()=>new World(seed,0,rules,setupConfig,maps,origin,linkMaps:linkMaps,greatWild:true,unlimitedPopulation:setupUnlimitedPopulation),next=>{
                 world=next;ClearDrafts();
                 ResetFields();EnterWorld();Speed(0);
                 Notice("新世已暂停   ·   B 修改地形   ·   P 投放修士   ·   空格开始推演",untilSpeedChange:true);
@@ -190,7 +192,7 @@ public partial class Main
                     "海域"=>"海域越大，可供修士落脚的陆地通常越少。",
                     "破碎度"=>"越高，海岸越曲折，陆地越容易分散。",
                     "林地"=>"改变林地的生成比例，草地与林地均可投放修士。",
-                    _=>"山峰阻断陆路，过多时修士可能需要绕行。"
+                    _=>"群峰间会生成山谷。修士可沿谷底行走，山峰阻断陆路。"
                 };
                 Hint(title+"   "+min+"% – "+max+"%",detail+(edited?" 本界已有手绘或导入内容，调节后将被覆盖。":""));
             }
@@ -210,8 +212,8 @@ public partial class Main
         T(678,481,$"{m.Habitable:N0} 格",15,mute,138,1);
         DrawTextureRectRegion(art.Atlas,new Rect2(650,558,56,50),art.CompassRose.Region);
         T(1239,304,"图  例",18,jade,112,1,true);
-        for(int i=0;i<4;i++){
-            int y=359+47*i;
+        for(int i=0;i<MineBrush;i++){
+            int y=344+41*i;
             Swatch(new(1212,y-2),i);
             T(1263,y+2,toolNames[i],16,ink,56,1);
         }
@@ -222,7 +224,7 @@ public partial class Main
             T(1239,574,toolNames[m.Cells[y*m.Width+x]],18,jade,130,1,true);
             T(1239,603,$"{x}, {y}",15,mute,130,1);
         }else{
-            T(1239,578,"草地与林地",16,mute,124,1);
+            T(1239,578,"草地、林地与山谷",16,mute,124,1);
             T(1239,603,"可供落脚",16,mute,124,1);
         }
     }
@@ -255,7 +257,7 @@ public partial class Main
             SealText(339,771,"开 启 新 世",27,white,375,1);
             Emblem("前往",hot?513:506,761,28,white);
             Btn(130,801,236,36,$"世界种子  {seed}  ›",()=>{seedDraft=seed.ToString();Open(Page.WorldSeed);});
-            T(545,825,$"人口上限  {setupConfig["population"]:N0}",16,mute,174,2);
+            T(545,825,setupUnlimitedPopulation?"人口不限":$"人口上限  {setupConfig["population"]:N0}",16,mute,174,2);
             T(610,178,"本界宽高",17,ink);
             Entry("width",widthText,693,152,86,s=>widthText=s,4);
             T(793,178,"×",18,mute,24,1);Entry("height",heightText,807,152,86,s=>heightText=s,4);
@@ -269,7 +271,7 @@ public partial class Main
         }else{
             T(133,204,m.Name,31,ink,-1,0,true);
             T(133,253,"平面修图",22,jade,-1,0,true);
-            Paragraph(133,291,"选择右图下方的画笔，按住左键涂画。水域和山峰阻断陆路，草地与林地可以通行。",18,21,4,mute);
+            Paragraph(133,291,"选择右图下方的画笔，按住左键涂画。草地、林地与山谷可通行，水域和山峰阻断陆路。",18,21,4,mute);
             Fill(130,378,412,184,new Color(red,.075f));Fill(130,378,4,184,red);
             T(153,415,"动笔前请留意",21,red,-1,0,true);
             Paragraph(153,452,"水淹建筑会毁坏地基，无法飞离的修士须游泳或求救。矿口被淹会在同山另寻入口，找不到时暂停开采。",18,20,5,ink);
@@ -301,16 +303,18 @@ public partial class Main
         if(!edit){
             V PositionOf(int c)=>previewRect.Position+new V(c%m.Width+.5f,c/m.Width+.5f)*scale;
             foreach(var d in m.Manual)MarkOre(d,PositionOf);
-            if(brush==4&&previewRect.HasPoint(pointer)){var f=(pointer-previewRect.Position)/extent;int k=(int)(f.X*m.Width)+(int)(f.Y*m.Height)*m.Width;if(m.SurveyMine(k,oreGrade,oreSize) is {} d)MarkOre(d,PositionOf);}
+            if(brush==MineBrush&&previewRect.HasPoint(pointer)){var f=(pointer-previewRect.Position)/extent;int k=(int)(f.X*m.Width)+(int)(f.Y*m.Height)*m.Width;if(m.SurveyMine(k,oreGrade,oreSize) is {} d)MarkOre(d,PositionOf);}
         }
-        if(brush>=0&&brush<4&&previewRect.HasPoint(pointer))DrawArc(pointer,Math.Max(2,radius*scale),0,Mathf.Tau,32,white,2);
-        string[] tools=["停笔","水域","草地","林地","山峰"];
-        for(int i=0;i<5;i++){int tool=i-1;Btn(610+i*88,672,81,39,tools[i],()=>brush=tool,brush==tool?1:0);}
+        if(brush>=0&&brush<MineBrush&&previewRect.HasPoint(pointer))DrawArc(pointer,Math.Max(2,radius*scale),0,Mathf.Tau,32,white,2);
+        for(int i=0;i<=MineBrush;i++){
+            int tool=i-1;
+            Btn(610+i*74,672,68,39,tool<0?"停笔":toolNames[tool],()=>brush=tool,brush==tool?1:0);
+        }
         Btn(1062,672,45,39,"−",()=>radius/=2);
         T(1179,697,$"笔径 {radius*2+1} 格",16,ink,132,1);
         Btn(1260,672,45,39,"+",()=>radius=Math.Clamp(radius*2,1,64));
         if(!edit){
-            Btn(610,718,100,35,"矿山",()=>brush=4,brush==4?1:0);
+            Btn(610,718,100,35,"矿山",()=>brush=MineBrush,brush==MineBrush?1:0);
             OreOptions(718,718);
             if(placedPeaks.TryPeek(out var last)&&last.Map==m)Btn(1035,718,84,35,"撤销矿山",()=>{
                 placedPeaks.Pop();m.Manual.Remove(last.Mine);m.Cells[last.Mine.Peak]=last.Before;m.Settle();dirtyPreview=true;
@@ -318,7 +322,7 @@ public partial class Main
         }
         if(edit){
             T(610,751,"地图已暂停。返回会放弃本次改动。",17,jade);
-            T(610,789,"浅绿为草地，深绿为林地，灰绿为山峰。",16,mute);
+            T(610,789,"浅绿为草地，深绿为林地，灰绿为山峰，灰黄为山谷。",16,mute);
         }else{
             T(610,797,$"每边 {Region.MinSize}–{Region.MaxSize} 格   ·   各界共 {drafts.Sum(d=>d.Cells.Length)+World.WildSide*World.WildSide:N0} 格",16,mute,507);
             Btn(1131,724,176,55,"六图任选",StartVariants,1,20);

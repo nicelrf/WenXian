@@ -124,7 +124,12 @@ public sealed partial class World {
     }
     void MasterSecret(Actor p,SecretArt art,Actor? mate,string reason){
         (p.Manuals??=new()).Known|=1<<(int)art;
-        FactOf(p,Deed.Learn,reason+"《"+BookOf(art).Name+"》",mate?.Id??0,personal:true);
+        string title="《"+BookOf(art).Name+"》";
+        if(mate!=null&&DualPartner(p)==mate){
+            RecordDualStudy(p,mate,reason+title+"，");
+            RecordDualStudy(mate,p,"");
+        }else LifeEvent(p,Deed.Learn,reason+title,mate!=null?$"{title}已经悟透。与{mate.Name}相聚时，可以一同参详。":
+            $"{title}的法门已然悟透，须得谨慎施展。",mate?.Id??0);
         if(mate!=null&&!mate.Knows(art)&&mate.Reading(art)==null)StartBook(mate,art);
         if(!p.ManualArts&&art is Swords or Giant)AutoSecret(p);
         if(p.Bag.CopiesOf(art)>0)RefreshOffers(p);
@@ -138,7 +143,9 @@ public sealed partial class World {
                 var mate=c.Mate>0?MateOfReader(p):null;
                 list.RemoveAt(i);
                 if(!FitsBook(p,art)||c.Mate>0&&mate?.Id!=c.Mate){
-                    FactOf(p,Deed.Learn,"条件已失，中止研习《"+BookOf(art).Name+"》",personal:true);continue;
+                    string title="《"+BookOf(art).Name+"》";
+                    LifeEvent(p,Deed.Learn,"条件已失，中止研习"+title,
+                        title+"只好先搁下。此前花去的功夫，尚未能学成。",c.Mate);continue;
                 }
                 MasterSecret(p,art,mate,"研习"+Lore.CN((int)((c.Due-c.Started)/Year))+"年，悟透");
             }
@@ -173,6 +180,13 @@ public sealed partial class World {
         if(!p.Knows(Lovers)||MateOfReader(p) is not {} mate||!mate.Knows(Lovers)||
             mate.Site!=p.Site||mate.Moving||p.Moving||p.Encounter!=null||mate.Encounter!=null||p.BusyField||mate.BusyField)return null;
         return mate;
+    }
+    void RecordDualStudy(Actor p,Actor mate,string opening){
+        if(PastOf(p).With(mate.Id).DualReady)return;
+        string title="《"+BookOf(Lovers).Name+"》";
+        FactOf(p,Deed.Learn,opening+$"与道侣{mate.Name}相聚，确认两人均已学成{title}",
+            mate.Id,personal:true,tag:FactTag.DualReady);
+        React(p,$"{mate.Name}也已悟透{title}，下次打坐便可一同参修。",ThoughtKind.TurningPoint);
     }
     public bool DualPractice(Actor p)=>p.Act==Work.Meditate&&DualPartner(p) is {Act:Work.Meditate} mate&&
         !AtBench(p)&&!AtBench(mate)&&SharedSeat(IndoorAt(p),IndoorAt(mate));

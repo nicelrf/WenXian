@@ -136,10 +136,11 @@ public sealed partial class World {
         }
         if(p.Site==p.Home||!p.Settled)p.Journey=0;
     }
-    void Own(Actor p,Cave c,string why){
+    void Own(Actor p,Cave c,string why,int other=0,string thought=""){
         c.Owner=p.Id;c.Heir=c.Decay=0;p.Cave=c.Site;
         if(MemberOf(p)==null)p.CaveHome=true;
-        SyncHome(p);FactOf(p,Deed.Move,why+" · "+Place(c.Site),major:true,tag:FactTag.Cave);
+        SyncHome(p);FactOf(p,Deed.Move,why+" · "+Place(c.Site),other,major:true,tag:FactTag.Cave);
+        if(thought!="")React(p,thought,ThoughtKind.TurningPoint);
     }
     void ClearCaveOwner(Actor p,Cave c){
         WithdrawCaveListing(c);
@@ -151,13 +152,17 @@ public sealed partial class World {
         if(p.Cave<0||price!=0||buyer!=null&&(buyer.Cave>=0||Get(buyer.Id)!=buyer)||
             donation!=null&&(MemberOf(p)!=donation||buyer!=null))return false;
         var c=Caves[p.Cave];ClearCaveOwner(p,c);c.Donated=donation?.Site??-1;
-        if(buyer!=null)Own(buyer,c,"受赠洞府");
-        FactOf(p,Deed.Move,donation!=null?"捐府入宗":buyer!=null?"将洞府转予"+buyer.Name:"放弃洞府");
+        if(buyer!=null)Own(buyer,c,"受"+p.Name+"相赠得洞府",p.Id,
+            $"{p.Name}肯把洞府赠我，往后总有一处可以落脚。");
+        string land=Place(c.Site);
+        LifeEvent(p,Deed.Move,donation!=null?"将"+land+"的洞府捐入"+donation.Name:
+            buyer!=null?$"将{land}的洞府赠予{buyer.Name}":$"放弃{land}的洞府",
+            buyer!=null?$"洞府交给{buyer.Name}了，往后去那里便是作客。":$"往后不再住{land}那处洞府，该重新安顿了。",buyer?.Id??0);
         return true;
     }
     public bool TakeCave(Actor p){
         if(!Free(p)||p.Rank<1||p.Cave>=0||!Caves.TryGetValue(p.Site,out var c)||!c.Empty)return false;
-        Own(p,c,"接管无主洞府");return true;
+        Own(p,c,"接管无主洞府",thought:"这处洞府如今有了归属，总算可以在此落脚。");return true;
     }
     void InheritCave(Actor p){
         if(p.Cave<0)return;
@@ -173,7 +178,7 @@ public sealed partial class World {
                 if(Value(Caves[q.Cave])+(q.Goal==4?5:1)>=Value(c)+q.Affinity(p.Id)*.04)continue;
                 Relinquish(q);
             }
-            Own(q,c,"承继"+p.Name+"的洞府");break;
+            Own(q,c,"承继"+p.Name+"的洞府",p.Id,$"往后住进{p.Name}留下的洞府，难免想起故人。");break;
         }
     }
     // Scratch only. Rebuild from the live post-construction state every tick.
@@ -282,7 +287,7 @@ public sealed partial class World {
         var f=new Fund{Site=site,Leader=p.Id,Founders=[p.Id],Autonomous=true};
         Funds.Add(f);
         if(p.Available>=1000)PledgeTo(f,p,1000);
-        FactOf(p,Deed.FoundSect,"选定"+Place(site)+(f.Short==0?"，备足千枚灵石，待亲赴开山":"，邀亲友共同筹备山门"));
+        FactOf(p,Deed.FoundSect,"选定"+Place(site)+(f.Short==0?"，备足千枚灵石，待亲赴开山":"，着手筹备山门"),tag:FactTag.Routine);
         return true;
     }
     bool ConsiderHousing(Actor p){

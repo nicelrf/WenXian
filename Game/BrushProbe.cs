@@ -55,8 +55,8 @@ public partial class Main
                     Click(1097,47);break;
                 case 7:
                     Expect(terrainBrush!.Changed==riverCount,"redo restores exact changes");
-                    Click(405,805);break;
-                case 8:Drag(Pos(-16,2),Pos(-9,1),Pos(-7,5));Click(550,805);break;
+                    Click(359,805);break;
+                case 8:Drag(Pos(-16,2),Pos(-9,1),Pos(-7,5));Click(487,805);break;
                 case 9:Drag(Pos(8,-12),Pos(9,-9),Pos(13,-7));pointer=Pos(13,-7);break;
                 case 10:
                     Expect(terrainBrush!.Draft.Cells[At(-12,2)]==2&&terrainBrush.Draft.Cells[At(10,-9)]==3,"forest and ridge strokes");
@@ -67,7 +67,7 @@ public partial class Main
                     Mouse(Pos(3,2),MouseButton.WheelUp,true);
                     Expect(HoverCell()==At(3,2),"zoom anchored to cursor");
                     Mouse(Pos(3,2),MouseButton.WheelDown,true);
-                    Press(Key.Key5);var v=Pos(-5,-7);Click(v.X,v.Y);
+                    Press(Key.Key6);var v=Pos(-5,-7);Click(v.X,v.Y);
                     Expect(terrainBrush!.Draft.Cells[At(-5,-7)]==m.Cells[At(-5,-7)],"restore brush samples original map");
                     Control(Key.Z);Control(Key.Y);Control(Key.Z);
                     Expect(terrainBrush.Draft.Cells[At(-5,-7)]==0&&terrainBrush.CanRedo,"Ctrl+Z and Ctrl+Y");

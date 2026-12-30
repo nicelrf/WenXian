@@ -221,6 +221,9 @@ public sealed partial class World {
                         if(f.Hp[i]==0){
                             if(order!=null)order.ArrayCampaign=order.ArrayCorner=0;
                             WarEntry(c,p.Name+"攻破"+s.Name+ArrayCompass[i]+"聚灵装置"+(f.Alive==0?"，大阵消散，可争夺据点":"，余"+f.Alive+"座"),p.Id);
+                            LifeEvent(p,Deed.Duel,$"攻破{s.Name}{ArrayCompass[i]}阵角的聚灵装置"+
+                                (f.Alive==0?"，击破最后一座阵角，山门大阵消散":$"，尚余{f.Alive}座"),
+                                f.Alive==0?"最后一座聚灵装置也倒了，前面便是据点。":"这一角已经破了，大阵其余各处还在运转。");
                             if(f.Alive==0){
                                 c.End=Math.Max(c.CallUntil,Tick)+Month*I("warDuration")+ArrayTravel(Math.Sqrt(m.DistanceSquared(row.Cell,Cell(c.Site))));
                                 if(CourtById(c.Attacker) is {} a&&Treaty(a,s) is {} treaty)treaty.Next=c.End;

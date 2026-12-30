@@ -115,7 +115,7 @@ public static class Storage
         foreach(var law in w.Laws)SkillRules.Validate(law,law?.SkillValues,rules);
         w.ReadMindRules();w.ReadStageRules();
         w.BuildAtlas();
-        if(w.Tick<0||w.State==0||w.People.Count>10000)throw new InvalidDataException("世界时间或人口异常");
+        if(w.Tick<0||w.State==0)throw new InvalidDataException("世界时间或随机状态异常");
         if(w.Rebirths<0||w.Rebirths>w.Past.Count/2||w.Sold<0||w.Visitors<0||w.Visitors>w.Seq||w.ChosenSex.Keys.Any(id=>id<=0||id>w.Seq))
             throw new InvalidDataException("入世或交易记录异常");
         if(w.BoatSeq<0||w.SwordSeq<0)throw new InvalidDataException("法器编号异常");
@@ -215,6 +215,7 @@ public static class Storage
         config.TryAdd("heartResolve",rules.Default["heartResolve"]);
     }
     static void MountainDefaults(Dictionary<string,double> config,Rules rules){
+        config.Remove("wildsRoam");
         foreach(string key in World.ArtStudyKeys)config.TryAdd(key,rules.Default[key]);
         config.TryAdd("combatFlightGap",rules.Default["combatFlightGap"]);
         config.TryAdd("airChaseGap",rules.Default["airChaseGap"]);

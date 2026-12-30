@@ -9,8 +9,11 @@ var argsMap=args.Select(s=>s.Split('=',2)).ToDictionary(x=>x[0],x=>x.Length>1?x[
 int Option(string k,int fallback)=>argsMap.TryGetValue("--"+k,out string? v)?int.Parse(v):fallback;
 var output=argsMap.GetValueOrDefault("--out",Environment.CurrentDirectory);Directory.CreateDirectory(output);
 if(argsMap.ContainsKey("--produce-audit")){World.AuditProduction(settings,argsMap,output);return;}
+if(argsMap.ContainsKey("--livelihood-survey")){World.SurveyLivelihood(settings,Option("seed",418),Option("population",300),Option("size",128),Option("years",30),argsMap.ContainsKey("--cluster"));return;}
 int count=0;
 void Check(bool good,string note){if(!good)throw new Exception(note);++count;Console.WriteLine("PASS   "+note);}
+if(argsMap.ContainsKey("--narrative")){World.CheckNarrative(settings,Check);Console.WriteLine($"{count} narrative checks passed");return;}
+if(argsMap.ContainsKey("--reunions")){World.CheckReunions(settings,Check);Console.WriteLine($"{count} reunion checks passed");return;}
 if(argsMap.ContainsKey("--herb-journey")){World.CheckHerbJourney(settings,Check);Console.WriteLine($"{count} herb journey checks passed");return;}
 if(argsMap.ContainsKey("--treasury")){TreasuryTests.Run(settings,Check);World.CheckTreasuryExchange(settings,Check);PillFateTests.Run(settings,Check);Console.WriteLine($"{count} treasury checks passed");return;}
 if(argsMap.ContainsKey("--heart-trade")){World.CheckHeartTrade(settings,Check,output);Console.WriteLine($"{count} heart trade checks passed");return;}
@@ -43,6 +46,11 @@ World Scenario(int seed,int population,Dictionary<string,double>? config=null){
 if(argsMap.ContainsKey("--patrols")){World.TestPatrols(settings,Check);return;}
 if(argsMap.ContainsKey("--mountain-gates")){World.CheckMountainGates(settings,Check);Console.WriteLine($"{count} mountain gate checks passed");return;}
 if(argsMap.ContainsKey("--mountain-life")){World.TestMountainWildlife(settings,Check);Console.WriteLine($"{count} mountain wildlife checks passed");return;}
+if(argsMap.ContainsKey("--valley")){
+    GeographyTests.Run(settings,Check);
+    GeographyTests.Valleys(settings,Check);
+    Console.WriteLine($"{count} terrain checks passed");return;
+}
 if(argsMap.ContainsKey("--wilds")){try{World.TestWilds(settings,Check,output);Console.WriteLine($"{count} wilds checks passed");}catch(Exception e){Console.Error.WriteLine(e);Environment.ExitCode=1;}return;}
 if(argsMap.ContainsKey("--medicine")){
     try{World.CheckMedicine(settings,Check,output);Console.WriteLine($"{count} medicine checks passed");}
@@ -56,6 +64,7 @@ if(argsMap.ContainsKey("--life")){
     Console.WriteLine($"{count} life checks passed");return;
 }
 if(argsMap.ContainsKey("--rules")){RuleTests.Run(settings,Check,output);Console.WriteLine($"{count} rules checks passed");return;}
+if(argsMap.ContainsKey("--population-limit")){PopulationTests.Run(settings,Check);Console.WriteLine($"{count} population checks passed");return;}
 if(argsMap.ContainsKey("--fate")){
     try{World.CheckFate(settings,Check);Console.WriteLine($"{count} fate checks passed");}
     catch(Exception e){Console.Error.WriteLine(e);Environment.ExitCode=1;}
@@ -81,6 +90,7 @@ if(argsMap.ContainsKey("--social-nature")){CheckSocialNature(settings,Check,outp
 if(argsMap.ContainsKey("--outing-survey")){SurveyOutings(settings,Check,Option("years",12),Option("seed",418),Option("population",180));return;}
 if(argsMap.ContainsKey("--ramble-survey")){World.SurveyRambles(settings,Check,Option("years",20),Option("seed",777),Option("population",245));return;}
 if(argsMap.ContainsKey("--rambles")){World.CheckRambles(settings,Check);Console.WriteLine($"{count} ramble checks passed");return;}
+if(argsMap.ContainsKey("--leisure-ground")){World.CheckLeisureGround(settings,Check);Console.WriteLine($"{count} leisure ground checks passed");return;}
 void TestOutings(){
     CheckOutingSect(settings,Check);
     CheckOutingGifts(settings,Check);

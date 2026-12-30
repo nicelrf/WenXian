@@ -50,9 +50,11 @@ public sealed partial class World {
         var seller=Get(listing.Owner)!;
         string item=$"{Place(c.Site)} · {c.Level}级洞府";
         ClearCaveOwner(seller,c);
-        Own(buyer,c,"在交易行购得洞府");
+        Own(buyer,c,$"在交易行以{listing.Price}枚灵石向{seller.Name}购得{c.Level}级洞府",seller.Id,
+            "这笔灵石花下去，往后总算有一处自己的洞府。");
         BookSale(seller,buyer,listing.Price,item,CaveTradeCode);
-        FactOf(seller,Deed.Market,$"通过交易行将{item}售给{buyer.Name}，得{listing.Price}灵石",buyer.Id,major:true);
+        LifeEvent(seller,Deed.Market,$"通过交易行将{item}售给{buyer.Name}，得{listing.Price}枚灵石",
+            "旧洞府已经易主，该好好安排手里这笔灵石了。",buyer.Id,chronicle:true);
         RefreshOffers(seller);RefreshOffers(buyer);
         return true;
     }

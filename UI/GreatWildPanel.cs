@@ -19,7 +19,7 @@ public partial class Main {
         if(AtlasShown&&world.IsGreatWild(current))return;
         int x=AtlasShown?328:188+world.Maps[current].Name.Length*17,y=AtlasShown?189:104;
         Fill(x,y,134,39,page);
-        Shortcut(x,y,134,39,"",world.IsGreatWild(current)?"兽巢   Y":"十万大山   Y",OpenGreatWild,"看兽巢与山中险情。附身结丹以上修士后，可择地遁空。",false,16);
+        Shortcut(x,y,134,39,"",world.IsGreatWild(current)?"兽巢   Y":"十万大山   Y",OpenGreatWild,"查看界门、兽巢和山中险情。",false,16);
     }
     void ViewWild(int map,int cell){
         Open(Page.Game);selected=following=0;SwitchMap(map);zoom=2.05f;
@@ -48,8 +48,8 @@ public partial class Main {
         void Order(int x,int width,string title,Action action,string tip)=>Shortcut(x,737,width,45,"",title,action,tip,false,16);
         if(inside)Order(31,138,"山图  Y",OpenGreatWild,"选择兽巢，查看遗材再生与危险程度。");
         else Order(31,138,"山野妖兽",()=>OpenField(6),"查看本界出没的妖兽。");
-        Order(171,130,"停步  Z",()=>ControlKey(Key.Z),"右键走位，或按 Z 停步采材。");
-        if(inside)Order(303,143,"拾取遗材",()=>OrderResult(world.GatherWild(p),"遗材已收进行囊"),"停在巢穴三格内，拾取妖兽留下的材料。");
+        Order(171,130,"停步  Z",()=>ControlKey(Key.Z),"右键走位，按 Z 停步。停步后可拾取遗材。");
+        if(inside)Order(303,143,"拾取遗材",()=>OrderResult(world.GatherWild(p),"遗材已收入储物袋"),"停在巢穴三格内，拾取妖兽留下的材料。");
         else Order(303,143,"储物袋",()=>{FocusControl(p);OpenPouch();},"查看狩猎所得的百工材料与灵石。");
         if(beast!=null){
             Order(448,75,"出招",()=>OrderResult(world.ControlStrikeBeast(p,beast,huntChoice)),"攻击来袭妖兽，也可直接左击目标。");
@@ -81,7 +81,7 @@ public partial class Main {
         var p=world.Get(world.PossessedId);
         bool inside=p!=null&&world.IsGreatWild(world.OnMap(p));
         Modal("十万大山","修士可从界门步行入山，也可凭遁术择地落脚。由山麓深入，险情渐重。",110,46,1220,808);
-        T(1196,100,$"存活 {w.Beasts.Count(b=>b.Dead<0)}  ·  离山 {w.Beasts.Count(b=>b.Map!=map&&b.Dead<0)}  ·  入山修士 {w.Visits.Count}",17,jade,594,2,true);
+        T(1196,100,$"存活 {w.Beasts.Count(b=>b.Dead<0)}  ·  入山修士 {w.Visits.Count}",17,jade,594,2,true);
         LoadWildLand();
         for(int i=0;i<4;i++){
             int id=i;Btn(146+i*167,174,154,42,World.WildDepth[i],()=>{wildDepth=id;wildPick=id*6;},wildDepth==id?1:0,19);
@@ -155,11 +155,9 @@ public partial class Main {
         }else Paragraph(846,615,"附身后左击妖兽出招，右键走位。红圈扩满前按 E 闪身。巢穴三格内停步可拾遗材，气血耗尽会身亡。",16,24,3,mute);
         Line(146,701,1146,line);
         T(148,738,p==null?"先点选人界修士，按 F 附身后再来。":$"{p.Name}  ·  {world.RealmName(p)}   {world.ControlStatus()}",18,ink,637,0,true);
-        string supply=p!=null&&w.Visits.TryGetValue(p.Id,out var v)?$"此行斩妖 {v.Slain}   ·   收得妖材 {v.Collected} 份":"妖兽偶尔离山。各巢遗材采后独立再生。";
+        string supply=p!=null&&w.Visits.TryGetValue(p.Id,out var v)?$"此行斩妖 {v.Slain}   ·   收得妖材 {v.Collected} 份":"妖兽只在十万大山出没。各巢遗材采后独立再生。";
         T(148,785,supply,16,mute,p==null?478:328);
         if(p!=null)Btn(489,753,124,44,"查看药庐",()=>OpenMedicine(p));
-        var exile=w.Beasts.FirstOrDefault(b=>b.Map!=map&&b.Dead<0);
-        if(exile!=null)Btn(638,753,170,44,"追踪离山妖兽",()=>ViewWild(exile.Map,exile.Cell));
         Btn(841,736,130,55,"观山",()=>ViewWild(map,sentinel?.Scout!=null?sentinel.Cell:den.Cell),0,19);
         if(p!=null)Btn(980,736,151,55,inside?"前往此巢":"遁空入山",()=>WildTravel(p,den.Cell),1,19);
         if(inside)Btn(1141,736,142,55,"撤离还界",()=>WildReturn(p!),0,18);

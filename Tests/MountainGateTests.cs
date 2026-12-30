@@ -5,7 +5,7 @@ namespace WenXian.Sim;
 public sealed partial class World {
     public static void CheckMountainGates(Rules rules,Action<bool,string> check){
         World Build(int seed,int maps=2,int size=80)=>new(seed,0,rules,new(rules.Default){
-            ["risk"]=0,["visitors"]=0,["wildsVisit"]=0,["wildsRoam"]=0,["wildsLimit"]=24},
+            ["risk"]=0,["visitors"]=0,["wildsVisit"]=0,["wildsLimit"]=24},
             Enumerable.Range(0,maps).Select(i=>Region.Generate(seed,i,size,size,
                 pixels:Enumerable.Repeat((byte)1,size*size).ToArray())).ToArray(),greatWild:true);
         void Until(World w,Func<bool> done,string label,int max=3200){

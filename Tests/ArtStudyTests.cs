@@ -5,9 +5,10 @@ namespace WenXian.Sim;
 public sealed partial class World {
     static void CheckArtStudy(Rules rules,Action<bool,string> check){
         World New()=>new(874,0,rules,new(rules.Default){["visitors"]=0,["insight"]=0,["take"]=100,["risk"]=0,
-            ["shopChance"]=0,["copyTurns"]=0,["artisanRate"]=0,["sectChance"]=0,["buildMonths"]=1});
+            ["shopChance"]=0,["copyTurns"]=0,["artisanRate"]=0,["sectChance"]=0,["buildMonths"]=1},
+            [Region.Generate(874,0,96,96,pixels:Enumerable.Repeat((byte)Ground.Grass,96*96).ToArray())]);
         Actor Add(World w){
-            var p=w.SpawnOnLand();w.PlanPath(p,Discipline.Spell);w.Promote(p,true);
+            var p=w.SpawnAt(0,48*96+48);w.PlanPath(p,Discipline.Spell);w.Promote(p,true);
             p.Stones=9000;p.Until=p.Shop.Next=30*Year;return p;
         }
         Law Make(World w,Actor a,int level=1){
@@ -123,12 +124,24 @@ public sealed partial class World {
         }
         {
             var w=New();var master=Add(w);var p=Add(w);var f=Make(w,master);
-            w.Apprentice(master,p,true);w.FoundSect(master);w.Advance(5*Month);var s=w.Sects[0];
+            w.Apprentice(master,p,true);w.FoundSect(master);var s=w.Leads(master)!;
+            check(w.MemberOf(p)==s||w.Admit(s,p),"在现行山门实际入宗后方可查阅藏书阁");
+            s.Stones=3000;
+            for(int i=0;i<30&&!s.Has(Hall.Library);i++)w.Advance(Month);
+            check(s.Has(Hall.Library),"等待藏书阁实际落成");
+            w.CancelSite(s);
+            w.Config["expandCost"]=100000;
+            if(master.Moving)w.HaltOnRoad(master);
+            if(p.Moving)w.HaltOnRoad(p);
+            w.PlaceAt(master,s.Site);w.PlaceAt(p,s.Site);
+            w.Halt(master,"准备传书");w.Halt(p,"准备阅卷");
             check(w.CopyScroll(s,master,f.Id)&&w.StudyScroll(s,p,f.Id)&&!w.StudyScroll(s,p,f.Id)&&f.Holders==1,
                 "藏书阁研读不即时学成，不重复领取");
+            master.Until=p.Until=w.Tick+2*Year;
             Replay(w,Year,"藏书阁研习");
-            check(f.Lineage[^1] is {Kind:Succession.SectLibrary,Edition:1}&&Storage.Hash(w)==Storage.Hash(Read(w)),
-                "藏书阁学成后保留抄录者与版本");
+            check(f.Lineage[^1] is {Kind:Succession.SectLibrary,Edition:1}&&Storage.Hash(w)==Storage.Hash(Read(w))&&
+                p.History.Any(note=>note.Type==Deed.Learn&&note.Art==f.Id&&note.Other==master.Id&&LifeMilestones.Includes(note))&&
+                p.Voice?.Text.Contains(f.Name)==true,"藏书阁学成后保留抄录者、版本、要事与心声");
         }
     }
 }

@@ -51,7 +51,7 @@ public partial class Main {
                     Expect(lifeClock==5.5&&Storage.Hash(world)==savedState,"pause freezes embellishments and simulation");
                     lifeClock=19.5;break;
                 case 3:Expect(InFrame(WildArt.Swallow)&&Storage.Hash(world)==savedState,"swallows, same simulation");Press(Key.F3);break;
-                case 4:Snapshot("settings");Click(1037,496);break;
+                case 4:Snapshot("settings");Click(1037,345);break;
                 case 5:
                     Expect(!lifeEnabled&&!HasChanges(),"F3 local switch without dirty rules");
                     lifeEnabled=true;LoadDisplaySettings();Expect(!lifeEnabled,"reload local preference");
@@ -59,7 +59,7 @@ public partial class Main {
                 case 6:
                     Expect(view==Page.Game&&lifeCount==0&&!lifeVisible&&shoals.Count==0,"no draw or site collection when disabled");
                     Press(Key.F3);break;
-                case 7:Click(1037,496);break;
+                case 7:Click(1037,345);break;
                 case 8:Press(Key.Escape);break;
                 case 9:
                     Expect(lifeEnabled&&lifeCount>0,"resume decoration");

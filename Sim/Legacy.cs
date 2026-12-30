@@ -130,6 +130,7 @@ public sealed partial class World
         LearnTrade(a,b,CraftEntry.Meeting);LearnTrade(b,a,CraftEntry.Meeting);
         Reveal(a,b,"论道时认出旧卷印记");Reveal(b,a,"论道时认出旧卷印记");
         RememberMeeting(a,b);
+        ShareLessonResult(a,b);ShareLessonResult(b,a);
         ShareEvidence(a,b);ShareEvidence(b,a);
         TryMeetingGift(a,b);
         if(visit)return;
@@ -214,11 +215,12 @@ public sealed partial class World
             FactOf(pupil,Deed.Learn,$"从{teacher.Name}学成《{f.Name}》",teacher.Id,f.Id,tag:FactTag.Lesson);
         }
         if(MemberOf(pupil) is {WildCourt:true} school&&MemberOf(teacher)==school)Attach(pupil,4);
-        FactOf(teacher,Deed.Pass,$"授《{f.Name}》于{pupil.Name}",pupil.Id,f.Id,true,tag:FactTag.Lesson);
+        bool learned=pupil.Arts.Contains(f.Id);
+        FactOf(teacher,Deed.Pass,learned?$"授《{f.Name}》于{pupil.Name}，亲见其学成":
+            $"向{pupil.Name}讲完《{f.Name}》，留待对方自行研习",pupil.Id,f.Id,true,tag:learned?FactTag.Lesson:FactTag.LessonEnded);
         Reward(teacher,Teach);Reward(pupil,Learn);
         if(!Repay(teacher,pupil,"传授《"+f.Name+"》",3))Owe(pupil,teacher,Grace.Lesson,f.Id);
         if(course==null)TurningPoint(pupil,VoiceTopic.Lesson,f.Name,teacher.Id);
-        bool learned=pupil.Arts.Contains(f.Id);
         if(learned)TurningPoint(teacher,VoiceTopic.Taught,pupil.Name,pupil.Id);
         else React(teacher,"《"+f.Name+"》已讲给"+pupil.Name+"，往后要靠自己用功了。");
         if(voluntary)LessonLearned(teacher,pupil,f);
@@ -344,9 +346,11 @@ public static class Biographer
         int last=-1,journ=0;var chapters=new HashSet<string>{"入世"};
         foreach(var e in list){
             if(e.Tick<a.Start||e.Other==a.Id)continue;
-            if(e.Type is Deed.Return or Deed.Recover or Deed.Meet or Deed.Spar)continue;
-            if(e.Type is Deed.Roam or Deed.Leave or Deed.Reach or Deed.Injured or Deed.Fail or Deed.Ally && ++journ>4)continue;
-            string? title=Section(e.Type);
+            if(!LifeMilestones.Includes(e)&&!(e.Type is Deed.Roam or Deed.Reach&&++journ<=2))continue;
+            string? title=e.Type switch{
+                Deed.Spar or Deed.Contest when e.Tag==FactTag.MeetOutcome=>"大会",
+                Deed.Meet=>e.Tag==FactTag.MissedDate?"失约":"重逢",Deed.Recover=>"康复",_=>Section(e.Type)
+            };
             if(list.Count>5&&title!=null&&chapters.Add(title)&&lines.Count<6){lines.Add((title,new()));last=-1;}
             var year=1+(int)(e.Tick/World.Year);
             string when=year==last?"同年":year==last+1&&last>0?"次年":"太初"+(year==1?"元":CN(year))+"年";

@@ -22,6 +22,7 @@ internal sealed class MapWardrobe
         varying flat float garment;
         varying flat float tone;
         varying flat float canopy;
+        varying flat float contact_shade;
         varying vec3 tree_uv;
         varying vec2 figure_uv;
         varying vec2 stream_uv;
@@ -31,6 +32,7 @@ internal sealed class MapWardrobe
         uniform float stride_clock;
         void vertex() {
             canopy=0.;
+            contact_shade=0.;
             figure_range=ivec2(0);
             tree_uv=vec3(0.);
             figure_uv=(VERTEX-view_origin)/view_size;
@@ -51,7 +53,11 @@ internal sealed class MapWardrobe
             }
             // Walking quads in the extra UV band carry the velocity of a
             // committed segment in canvas pixels. Never predict past its end.
-            if(UV.y>=3.5 && UV.x>=0. && UV.x<=1.){
+            if(UV.y>=5.5 && UV.x>=0. && UV.x<=1.){
+                contact_shade=UV.y>=7.5?2.:1.;
+                UV.y-=contact_shade>1.?8.:6.;
+                VERTEX+=stride_clock*(round(COLOR.rg*255.)-vec2(128.))*.25;
+            }else if(UV.y>=3.5 && UV.x>=0. && UV.x<=1.){
                 UV.y-=4.;
                 VERTEX+=stride_clock*(round(COLOR.rg*255.)-vec2(128.))*.25;
                 COLOR=vec4(1.);
@@ -60,6 +66,7 @@ internal sealed class MapWardrobe
             tone=0.;
             stream_uv=vec2(0.);
             reflected_at=vec2(0.);
+            if(contact_shade>1.)reflected_at=(VERTEX-vec2(720.,450.))/scale+eye;
             ink=COLOR;
             if(UV.x>=2.){
                 garment=-4.;
@@ -205,7 +212,14 @@ internal sealed class MapWardrobe
             return vec4(lit,a*(1.-smoothstep(.38,1.,t)));
         }
         void fragment(){
-            if(garment==-16.){
+            if(contact_shade>0.){
+                if(contact_shade>1.){
+                    vec2 dim=vec2(textureSize(field,0));
+                    if(!dry_tile(grid_at(reflected_at,dim),dim))discard;
+                }
+                COLOR=vec4(vec3(16.,31.,53.)/255.,texture(TEXTURE,UV).a*ink.a);
+            }
+            else if(garment==-16.){
                 vec4 c=texture(TEXTURE,UV);
                 if(tone>.5){
                     c=texture(greenery,UV);

@@ -83,7 +83,8 @@ public sealed partial class World {
     }
     void FoundPack(Actor p){
         AddWolf(p);AddWolf(p);
-        FactOf(p,Deed.Wolf,$"初结灵契，{p.Wolves![0].Name(p.Id)}与{p.Wolves[1].Name(p.Id)}相随");
+        LifeEvent(p,Deed.Wolf,$"初结灵契，{p.Wolves![0].Name(p.Id)}与{p.Wolves[1].Name(p.Id)}相随",
+            "灵契有了回应。此后的山路，有两条灵狼与我同走。");
     }
     void TendWolves(Actor p){
         if(p.Wolves is not {} pack)return;
@@ -91,11 +92,15 @@ public sealed partial class World {
             wolf.Health=Math.Min(1,wolf.Health+.05);
             if(wolf.Level==10||++wolf.Training<12*I("wolfYears"))continue;
             wolf.Level++;wolf.Training=0;
-            if(wolf.Level is 2 or 10)FactOf(p,Deed.Wolf,$"灵狼{wolf.Name(p.Id)}随行历练，升至{wolf.Level}级",personal:true);
+            if(wolf.Level==10)LifeEvent(p,Deed.Wolf,$"灵狼{wolf.Name(p.Id)}随行历练，升至十级",
+                $"{wolf.Name(p.Id)}随我走了这些年，灵力又进了一步。");
+            else if(wolf.Level==2)FactOf(p,Deed.Wolf,$"灵狼{wolf.Name(p.Id)}随行历练，升至二级",personal:true);
         }
         if(p.Devil||Tick<p.NextWolf||p.Spirit<I("wolfCost")||pack.Count>=PackLimit(p))return;
+        bool alone=pack.Count==0;
         p.Spirit-=I("wolfCost");AddWolf(p);
         FactOf(p,Deed.Wolf,$"消耗{I("wolfCost")}灵力，新召灵狼{pack[^1].Name(p.Id)}，自此相随",personal:true);
+        if(alone)React(p,$"又有灵狼应契而来。{pack[^1].Name(p.Id)}，往后一同走吧。",ThoughtKind.TurningPoint);
     }
     void ValidateWolves(Actor p){
         if(p.Path!=Discipline.Spirit){
@@ -168,7 +173,8 @@ public sealed partial class World {
                 pack.RemoveAt(0);
                 if(p.Encounter is {MeetPriority:>0})return "灵狼"+who+"护主退场";
                 p.NextWolf=Tick+I("wolfMonths")*Month;
-                FactOf(p,Deed.Wolf,$"灵狼{who}护主战死，时为{wolf.Level}级，同行{(Tick-wolf.Born)/Month}个月");
+                LifeEvent(p,Deed.Wolf,$"灵狼{who}护主战死，时为{wolf.Level}级，同行{(Tick-wolf.Born)/Month}个月",
+                    $"{who}替我挨下这一击，再也起不来了。");
             }else{if(commit)wolf.Health=(hp-left)/cap;left=0;}
             return "灵狼"+who;
         }

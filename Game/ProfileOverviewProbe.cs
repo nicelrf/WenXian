@@ -87,9 +87,26 @@ public partial class Main {
                         "reload preserves the selected loadout and world state");
                     overviewSavedWorld=null;
                     pausedAt=world.Tick;Speed(1);break;
-                case 15:
+                case 15:{
                     if(world.Tick==pausedAt){probeStep--;break;}
                     Expect(world.Tick>pausedAt,"the reloaded world continues at normal speed");
+                    Speed(0);
+                    var traveler=world.SpawnOnLand(1,new BirthPlan{Name="陆行舟"});
+                    Expect(world.Send(traveler,world.LandSpot(),true)&&traveler.OwnJourney,"traveler sets out on the generated map");
+                    Select(traveler.Id);pointer=new(1425,85);toastLife=0;savedState=Storage.Hash(world);break;
+                }
+                case 16:{
+                    Expect(Inspecting&&part==0&&world.Get(selected) is {OwnJourney:true}&&Storage.Hash(world)==savedState,
+                        "the overview leaves the traveler's journey intact");
+                    Snapshot("04-travelling");
+                    var p=world.Get(2)!;
+                    p.Act=Work.Retreat;p.Since=world.Tick;p.Until=world.Tick+World.Year;p.Why="闭关冲击下一境界";
+                    Select(p.Id);savedState=Storage.Hash(world);break;
+                }
+                case 17:
+                    Expect(Inspecting&&part==0&&world.Get(selected) is {Act:Work.Retreat}&&Storage.Hash(world)==savedState,
+                        "the overview leaves the ongoing retreat intact");
+                    Snapshot("05-retreat");
                     GD.Print("PROFILE OVERVIEW COMPLETE");running=false;GetTree().Quit();break;
             }
             QueueRedraw();

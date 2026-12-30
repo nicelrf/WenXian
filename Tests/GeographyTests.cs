@@ -2,6 +2,73 @@ using WenXian.Sim;
 
 static class GeographyTests
 {
+    public static void Valleys(Rules rules,Action<bool,string> check){
+        const byte valley=(byte)Ground.Valley,peak=(byte)Ground.Peak;
+        int passes=0,valleys=0;
+        for(int seed=1;seed<=32;seed++){
+            var m=Region.Generate(seed,0,127,113,mountains:24);
+            if(!m.Cells.SequenceEqual(Region.Generate(seed,0,127,113,mountains:24).Cells))
+                throw new Exception("同种子山谷不一致");
+            int count=m.Cells.Count(b=>b==valley);
+            if(count==0)throw new Exception($"种子 {seed} 没有山谷");
+            valleys+=count;
+            for(int i=0;i<m.Cells.Length;i++){
+                if(m.Cells[i]!=peak)continue;
+                foreach(int direction in new[]{1,3,5,6}){
+                    int c=i;
+                    bool clear=true;
+                    for(int step=1;step<=(direction<4?16:10);step++){
+                        c=m.Adjacent(c,direction);
+                        if(c<0||m.Cells[c]==0)break;
+                        if(m.Cells[c]==peak){
+                            if(step>1)passes++;
+                            if(!clear)throw new Exception($"山间缺谷 {seed} {i} {c}");
+                            break;
+                        }
+                        clear&=m.Cells[c]==valley&&m.Land(c);
+                    }
+                }
+            }
+        }
+        check(passes>0,$"32 张山野生成图，{passes} 处相向山峰间的旱地均为谷底，共 {valleys} 格山谷");
+        var map=Region.Generate(381907,0,127,113);
+        var w=new World(381907,0,rules,new(rules.Default){["visitors"]=0},[map]);
+        var brush=new TerrainBrush(w,0);
+        int center=Enumerable.Range(map.Width*10,map.Cells.Length-20*map.Width)
+            .First(k=>k%map.Width>10&&k%map.Width<map.Width-10&&map.OpenGround(k)&&
+                !map.OccupiedPlots.Contains(k));
+        brush.Stroke(center,5,Ground.Peak);brush.End();
+        brush.Stroke(center,0,Ground.Valley);brush.End();
+        int end=center+8;
+        brush.Stroke(center+2,0,Ground.Valley);brush.Stroke(end,0,Ground.Valley);brush.End();
+        var closed=(byte[])brush.Draft.Cells.Clone();
+        brush.Stroke(center+1,0,Ground.Valley);brush.End();
+        var open=(byte[])brush.Draft.Cells.Clone();
+        check(brush.Undo()&&brush.Draft.Cells.SequenceEqual(closed)&&brush.Undo(true)&&brush.Draft.Cells.SequenceEqual(open),
+            "单格山谷撤销和重做逐格一致");
+        brush.Stroke(map.Cells.Length-1,3,Ground.Valley);brush.End();
+        check(brush.Draft.Cells[^1]==valley&&brush.Undo()&&brush.Draft.Cells.SequenceEqual(open),"奇数边长边界笔刷可完整撤销");
+        w.Reshape(0,closed);
+        var p=w.SpawnAt(0,center);
+        check(!w.Maps[0].Connected(center,end)&&w.GuideWalk(p,0,end)!=""&&!p.Moving,"普通山峰封口时炼气修士无法出谷");
+        w.Reshape(0,open);
+        var painted=w.Maps[0];
+        check(painted.Connected(center,end)&&painted.Habitable==open.Count(Region.IsOpen)&&
+            w.GuideWalk(p,0,end)==""&&p.AirStep<0&&p.Footpath!.All(k=>open[k]==valley),
+            "同一地形开出一格宽山谷后全程步行");
+        w.Advance((p.Until-w.Tick)/2);
+        var copy=Storage.Decode(Storage.Encode(w),rules);
+        check(copy.Maps[0].Cells.SequenceEqual(open)&&Storage.Hash(copy)==Storage.Hash(w),"山谷行走途中存读一致");
+        long ticks=p.Until-w.Tick;
+        w.Advance(ticks);copy.Advance(ticks);
+        check(w.ActualCell(p)==end&&Storage.Hash(w)==Storage.Hash(copy),"修士沿谷底走到另一端，存读续推一致");
+        var pilot=new World(381907,0,rules,maps:[Region.Generate(381907,0,map.Width,map.Height,pixels:open)]);
+        var player=pilot.SpawnAt(0,center);
+        check(pilot.Possess(player)&&pilot.ControlStop()==""&&pilot.ControlStep(-1,-1)!=""&&pilot.ControlStep(1,1)=="",
+            "附身向山峰迈步受阻，向山谷迈步成功");
+        pilot.Advance(player.Until-pilot.Tick);
+        check(pilot.ActualCell(player)==center+1,"附身修士落脚在山谷格");
+    }
     public static void Run(Rules rules,Action<bool,string> check){
         var sizes=new List<int>();var layouts=new HashSet<int>();
         long ground=0,served=0;

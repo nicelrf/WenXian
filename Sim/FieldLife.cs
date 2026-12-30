@@ -5,7 +5,8 @@ namespace WenXian.Sim;
 
 public readonly record struct Sighting(int Map,int Cell,double Qi,long Seen);
 public record MineNews(int Site,int Mouth,int Grade,int Owner,long Seen,int[] Flags);
-public record FieldLetter(int To,long Due,Sighting? Land=null,MineNews? Mine=null,int Report=-1,int Market=-1,int Inviter=0,ProduceNews? Produce=null);
+public record FieldLetter(int To,long Due,Sighting? Land=null,MineNews? Mine=null,int Report=-1,int Market=-1,int Inviter=0,ProduceNews? Produce=null,
+    int From=0,bool InPerson=false);
 public sealed partial class Actor {
     public bool Settled,Hidden;
     public SightContacts Pierced=new();
@@ -134,7 +135,7 @@ public sealed partial class World {
         Sighting? sight=null;
         foreach(var o in p.Sights.Values)if(sight==null||o.Qi>sight.Value.Qi)sight=o;
         var f=Fairs.Find(f=>f.Informed.Contains(p.Id)&&!f.Informed.Contains(q.Id));
-        return new(q.Id,here?Tick:Tick+HelpDelay(p,q),sight,news,Market:f?.Site??-1,Produce:ShareProduce(p,q));
+        return new(q.Id,here?Tick:Tick+HelpDelay(p,q),sight,news,Market:f?.Site??-1,Produce:ShareProduce(p,q),From:p.Id,InPerson:here);
     }
     void ReadField(FieldLetter l){
         if(l.Report>=0){
@@ -142,9 +143,22 @@ public sealed partial class World {
             return;
         }
         if(Get(l.To) is not {} p)return;
+        if(l.From>0&&KnownId(l.From)&&l.From!=p.Id){
+            string report="";
+            if(l.Land is {} land&&!p.Sights.ContainsKey(((long)land.Map<<32)+Maps[land.Map].Zone(land.Cell)))
+                report=CellLabel(land.Map,land.Cell,GeoAt(land.Map,land.Cell)?.Name??"")+"一带的灵地";
+            if(l.Mine is {} mine&&!p.Prospects.ContainsKey(mine.Site))
+                report+=(report==""?"":"、")+Place(mine.Mouth)+"一带的矿脉";
+            if(report!=""){
+                string source=Who(l.From);
+                FactOf(p,Deed.Counsel,$"{(l.InPerson?"当面":"读传讯时")}从{source}处听闻{report}，尚待查证",
+                    l.From,personal:true,tag:FactTag.Routine);
+                Think(p,$"{source}提到{report}，有机会可以亲自去查一查。");
+            }
+        }
         if(l.Land is {} spot)Remember(p,spot);
         if(l.Mine!=null)LearnMine(p,l.Mine);
-        if(l.Produce is {} tip)RememberProduce(p,tip);
+        if(l.Produce is {} produceTip)RememberProduce(p,produceTip);
         if(l.Market>=0&&Fairs.Find(f=>f.Site==l.Market) is {} f){
             if(l.Inviter!=0&&(f.Host!=l.Inviter||Solitary(p)))return;
             f.Informed.Add(p.Id);

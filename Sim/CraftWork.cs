@@ -161,14 +161,22 @@ public sealed partial class World {
         var d=Armory.All[batch.WearKey!.Value];
         skill.Skill=Math.Min(100,skill.Skill+(batch.Succeeded?3:1));
         if(!batch.Succeeded){
-            skill.Failed++;p.Shop.Note(Tick,"打造"+d.Name+"失败，已投入的材料损耗");return true;
+            skill.Failed++;
+            string setback="打造"+d.Name+"失败，已投入的材料损耗";
+            p.Shop.Note(Tick,setback);
+            if(d.Rank>=3)LifeEvent(p,Deed.Craft,setback,$"{d.Name}打坏了，这些料已经用掉，须仔细想想是哪一步出了差错。");
+            return true;
         }
         skill.Made++;
         if(p.Shop.WearOrder==d.Key)p.Shop.WearOrder=null;
         var piece=CreateWear(p,d,WearSource.Crafted);
         if(!p.ManualWear)ConsiderPiece(p,piece);
         var note="亲手打造"+d.Name+(piece.Equipped?"，已穿戴":"，收入随身装备");
-        p.Shop.Note(Tick,note);FactOf(p,Deed.Craft,note,personal:true);
+        p.Shop.Note(Tick,note);
+        bool mastery=NewCraftMastery(p,CraftMastery.Forge,skill.Skill);
+        if(skill.Made==1||d.Rank>=3||mastery)
+            LifeEvent(p,Deed.Craft,note+(mastery?"，炼器手艺由此大成":""),$"{d.Name}亲手打成了，这回的手艺没有白费。");
+        else FactOf(p,Deed.Craft,note,personal:true);
         RecognizeCraftMastery(p,CraftMastery.Forge,skill.Skill);
         return true;
     }

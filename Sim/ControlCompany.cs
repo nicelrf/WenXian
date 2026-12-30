@@ -91,7 +91,6 @@ public sealed partial class World {
         Control.AwaitReply=until;
         sender.Invitation=player.Incoming=m with{Reply=until};
         sender.Until=until;
-        FactOf(player,Deed.Petition,sender.Name+(m.Purpose==Summon?"传讯相召":"邀我同探遗迹"),sender.Id,m.Art,personal:true);
         return true;
     }
     public string ControlAnswer(Actor sender,bool agree=true){
@@ -106,14 +105,12 @@ public sealed partial class World {
             if(agree&&o.Kind==OutingKind.Gift&&!MatchesOutingGift(sender,p,o))
                 return "所约的礼物已不可送";
             GatherOuting(o,sender,agree);
-            if(!agree)FactOf(p,Deed.Refusal,"婉拒"+sender.Name+o.Title+"的邀请",sender.Id,personal:true);
             return agree&&p.Party!=o?"同行已中止":"";
         }
         if(p.Incoming is not {Depart:0} m||m.Guest!=sender.Id||sender.Invitation!=m||Control!.AwaitReply<=Tick)
             return "尚未收到此人的召唤或探遗邀约";
         if(!agree){
             StopJoint(sender,m,p.Name+"婉拒此次相约");
-            FactOf(p,Deed.Refusal,"婉拒"+sender.Name+"的邀约",sender.Id,personal:true);
             return "";
         }
         if(Solitary(p)||!Free(p)||p.Alert!=null||InCampaign(p)||p.Mind.Interrupted||p.End<=Tick||Shuns(p,sender.Id)||

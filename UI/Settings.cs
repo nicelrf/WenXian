@@ -6,8 +6,16 @@ using System.IO;
 namespace WenXian.Game;
 public partial class Main
 {
-    // Local preferences are independent of the chosen world and its rules preset.
+    // Local preferences and new-world defaults are stored on this machine.
     string DisplaySettingsPath=>capture.Length==0?"user://display.cfg":Path.Combine(saveRoot,"display.cfg");
+    const int DefaultSpeedLimit=5;
+    static readonly int[] SpeedLimits=[DefaultSpeedLimit,10,20];
+    int speedLimit=DefaultSpeedLimit;
+    bool setupUnlimitedPopulation;
+    static readonly int[] FrameRateLimits=[30,60,120,144,240,0];
+    bool showFps;
+    int displayedFps=-1;
+    string fpsText="";
     Window.ModeEnum windowedMode=Window.ModeEnum.Windowed;
     bool Fullscreen=>GetWindow().Mode is Window.ModeEnum.Fullscreen or Window.ModeEnum.ExclusiveFullscreen;
     void SetFullscreen(bool enabled){
@@ -32,8 +40,22 @@ public partial class Main
     void LoadDisplaySettings(){
         using var config=new ConfigFile();
         if(config.Load(DisplaySettingsPath)!=Error.Ok)return;
+        var speedPreference=config.GetValue("gameplay","speed_limit",DefaultSpeedLimit);
+        if(speedPreference.VariantType==Variant.Type.Int){
+            long limit=speedPreference.AsInt64();
+            foreach(int allowed in SpeedLimits)if(limit==allowed)speedLimit=allowed;
+        }
+        var population=config.GetValue("world","unlimited_population",false);
+        setupUnlimitedPopulation=population.VariantType==Variant.Type.Bool&&population.AsBool();
         var life=config.GetValue("display","life",true);
         lifeEnabled=life.VariantType!=Variant.Type.Bool||life.AsBool();
+        var fpsDisplay=config.GetValue("display","show_fps",false);
+        showFps=fpsDisplay.VariantType==Variant.Type.Bool&&fpsDisplay.AsBool();
+        var fpsLimit=config.GetValue("display","max_fps",Engine.MaxFps);
+        if(fpsLimit.VariantType==Variant.Type.Int){
+            long limit=fpsLimit.AsInt64();
+            if(limit is >=0 and <=int.MaxValue&&FrameRateLimits.Contains((int)limit))Engine.MaxFps=(int)limit;
+        }
         if(DisplayServer.GetName()=="headless")return;
         var fullscreen=config.GetValue("display","fullscreen",false);
         if(fullscreen.VariantType==Variant.Type.Bool&&fullscreen.AsBool()&&!Fullscreen)SetFullscreen(true);
@@ -65,6 +87,51 @@ public partial class Main
         string status=enabled?"垂直同步已开启":"垂直同步已关闭";
         Notice(status+(config.Save(DisplaySettingsPath)==Error.Ok?"  ·  已保存到本机":"  ·  无法保存，仅本次生效"));
     }
+    void SaveFrameRateSetting(string key,Variant value){
+        using var config=new ConfigFile();
+        config.Load(DisplaySettingsPath);
+        config.SetValue("display",key,value);
+        if(config.Save(DisplaySettingsPath)!=Error.Ok)Notice("无法保存，仅本次生效");
+    }
+    void ToggleFpsDisplay(){
+        showFps=!showFps;
+        SaveFrameRateSetting("show_fps",showFps);
+    }
+    void SetFrameRateLimit(int limit){
+        if(Engine.MaxFps==limit)return;
+        Engine.MaxFps=limit;
+        SaveFrameRateSetting("max_fps",limit);
+    }
+    void SetSpeedLimit(int limit){
+        if(speedLimit==limit)return;
+        speedLimit=limit;
+        resume=Math.Min(resume,limit);
+        if(speed>limit)Speed(limit);
+        using var config=new ConfigFile();
+        config.Load(DisplaySettingsPath);
+        config.SetValue("gameplay","speed_limit",limit);
+        if(config.Save(DisplaySettingsPath)!=Error.Ok)Notice("无法保存，仅本次生效");
+    }
+    void TogglePopulationLimit(){
+        toastLife=0;
+        if(!setup){
+            world.UnlimitedPopulation=!world.UnlimitedPopulation;
+            return;
+        }
+        setupUnlimitedPopulation=!setupUnlimitedPopulation;
+        using var config=new ConfigFile();
+        config.Load(DisplaySettingsPath);
+        config.SetValue("world","unlimited_population",setupUnlimitedPopulation);
+        if(config.Save(DisplaySettingsPath)!=Error.Ok)Notice("无法保存，仅本次生效");
+    }
+    void DrawFrameRate(){
+        if(!showFps)return;
+        int fps=(int)Math.Round(Engine.GetFramesPerSecond());
+        if(fps!=displayedFps){displayedFps=fps;fpsText=$"{fps} FPS";}
+        float right=ViewRight-12,top=ViewTop;
+        SoftBox(right-79,top,79,18,new Color(dark,.94f),5);
+        T(right-39.5f,top+14,fpsText,14,white,71,1);
+    }
     enum SettingsTab { General, Music, Developer }
     SettingsTab settingsTab;
     void ShowSettingsTab(SettingsTab tab){
@@ -78,13 +145,13 @@ public partial class Main
             hits.Clear();SaveMusic();
             Open(settingsOrigin);index=originIndex;sub=originSub;filter=originFilter;
         }
-        if(HasChanges())Ask("放弃开发者设置中尚未应用的改动？画面和音乐偏好会保留。",Leave);
+        if(HasChanges())Ask("放弃开发者设置中尚未应用的改动？本机偏好会保留。",Leave);
         else Leave();
     }
     void DisplaySwitch(int y,string label,string detail,bool enabled,Action change){
-        if(Hit(344,y-43,752,86,change))SoftBox(347,y-41,746,82,new Color(celadon,.58f),14);
+        if(Hit(344,y-34,752,68,change))SoftBox(347,y-33,746,66,new Color(celadon,.58f),14);
         T(360,y-5,label,20,ink,-1,0,true);
-        T(360,y+24,detail,16,mute,567);
+        T(360,y+19,detail,16,mute,567);
         var track=enabled?jade:new Color("79847e");
         T(988,y+6,enabled?"开启":"关闭",17,enabled?jade:mute,72,2);
         Fill(1018,y-14,40,28,track);
@@ -93,22 +160,40 @@ public partial class Main
         DrawCircle(new(enabled?1058:1018,y),10,white,true,-1,true);
     }
     void GeneralSettings(){
-        Modal("游戏设置","画面和音乐自动保存到本机，所有世界共用。",310,126,820,710);
-        MusicVolumeControl(360,309,720);
-        if(Hit(344,354,752,80,()=>ShowSettingsTab(SettingsTab.Music)))
-            SoftBox(347,356,746,76,new Color(celadon,.58f),14);
-        T(360,401,"背景音乐",20,ink,-1,0,true);
-        T(488,401,$"《{Songs[musicTrack].Title}》  ·  {MusicModes[musicMode]}",17,mute,400);
-        T(1040,401,"选曲与播放",17,jade,131,2);
-        Emblem("前往",1063,394,22,jade);
-        Line(358,445,724,line);
-        DisplaySwitch(496,"天地生机","显示飞鸟、游鱼、花叶和灵光。",lifeEnabled,ToggleLife);
-        DisplaySwitch(585,"垂直同步",desktopSync?"窗口画面由系统同步，全屏时由显卡同步。":"减少画面撕裂。关闭后帧率可能提高。",VSyncEnabled,ToggleVSync);
-        DisplaySwitch(674,"全屏","铺满当前显示器。关闭后恢复窗口。",Fullscreen,ToggleFullscreen);
-        Line(358,730,724,line);
-        Btn(360,755,155,43,"开发者设置",()=>ShowSettingsTab(SettingsTab.Developer),0,17);
+        Modal("游戏设置","画面、音乐和倍速上限自动保存到本机，所有世界共用。",310,42,820,838);
+        MusicVolumeControl(360,194,720);
+        if(Hit(344,231,752,58,()=>ShowSettingsTab(SettingsTab.Music)))
+            SoftBox(347,232,746,56,new Color(celadon,.58f),14);
+        T(360,266,"背景音乐",20,ink,-1,0,true);
+        T(488,266,$"《{Songs[musicTrack].Title}》  ·  {MusicModes[musicMode]}",17,mute,400);
+        T(1040,266,"选曲与播放",17,jade,131,2);
+        Emblem("前往",1063,259,22,jade);
+        Line(358,302,724,line);
+        DisplaySwitch(345,"天地生机","显示飞鸟、游鱼、花叶和灵光。",lifeEnabled,ToggleLife);
+        DisplaySwitch(419,"全屏","铺满当前显示器。关闭后恢复窗口。",Fullscreen,ToggleFullscreen);
+        Line(358,458,724,line);
+        DisplaySwitch(501,"垂直同步",desktopSync?"窗口画面由系统同步，全屏时由显卡同步。":"减少画面撕裂。关闭后帧率可能提高。",VSyncEnabled,ToggleVSync);
+        DisplaySwitch(575,"显示帧数","在画面右上角显示实时 FPS。",showFps,ToggleFpsDisplay);
+        T(360,647,"帧率上限",20,ink,-1,0,true);
+        int currentLimit=Engine.MaxFps;
+        for(int i=0;i<FrameRateLimits.Length;i++){
+            int limit=FrameRateLimits[i];
+            Btn(529+i*93,617,87,46,limit==0?"不限":limit.ToString(),()=>SetFrameRateLimit(limit),currentLimit==limit?1:0,17);
+        }
+        T(360,680,"开启垂直同步时，实际帧率也受屏幕刷新率限制。",16,mute,720);
+        DisplaySwitch(721,"解除地图人数上限",setup?"适用于新建世界。人数过多可能影响流畅度。":
+            "适用于当前世界的所有地图，随存档保存。",setup?setupUnlimitedPopulation:world.UnlimitedPopulation,TogglePopulationLimit);
+        Line(358,761,724,line);
+        T(360,783,"倍速上限",20,ink,-1,0,true);
+        T(360,805,"旁观时点地图顶栏的倍速按钮切换。",16,mute,430);
+        for(int i=0;i<SpeedLimits.Length;i++){
+            int limit=SpeedLimits[i];
+            Btn(810+i*93,769,87,40,SpeedText(limit),()=>SetSpeedLimit(limit),speedLimit==limit?1:0,17);
+        }
+        Line(358,815,724,line);
+        Btn(360,823,155,43,"开发者设置",()=>ShowSettingsTab(SettingsTab.Developer),0,17);
         bool pending=HasChanges();
-        T(537,783,pending?"有尚未应用的规则草稿，点此继续编辑。":
+        T(537,851,pending?"有尚未应用的规则草稿，点此继续编辑。":
             setup?"修改新世界的规则可能影响平衡，建议保留默认值。":"修改当前世界的规则可能影响平衡，建议先存档。",
             16,pending?red:mute,545);
     }
@@ -129,23 +214,25 @@ public partial class Main
     // on the writer thread, and no large-world decode when the list opens.
     const int ThumbSize=64;
     static byte[] MapThumbnail(Region map){
-        var packed=new byte[ThumbSize*ThumbSize/4];
+        var packed=new byte[ThumbSize*ThumbSize/2];
         for(int i=0;i<ThumbSize*ThumbSize;i++){
             int x=(2*(i%ThumbSize)+1)*map.Width/(2*ThumbSize);
             int y=(2*(i/ThumbSize)+1)*map.Height/(2*ThumbSize);
-            packed[i/4]|=(byte)((map.Cells[x+y*map.Width]&3)<<((i%4)*2));
+            packed[i/2]|=(byte)(map.Cells[x+y*map.Width]<<((i%2)*4));
         }
         return packed;
     }
     readonly Dictionary<string,(SlotSummary Card,ImageTexture Image)> slotPreviews=new();
     void DrawSavedLand(string slot,SlotSummary card,int y){
-        if(card.Terrain is not {Length:ThumbSize*ThumbSize/4} terrain||card.Width<1||card.Height<1)return;
+        if(card.Terrain is not {Length:ThumbSize*ThumbSize/2} terrain||card.Width<1||card.Height<1)return;
         if(!slotPreviews.TryGetValue(slot,out var preview)||!ReferenceEquals(card,preview.Card)){
             preview.Image?.Dispose();
-            int[] colors=[0x38747a,0xb4c98e,0x538262,0x727e72];
+            int[] colors=[0x38747a,0xb4c98e,0x538262,0x727e72,0xa5a68e];
             byte[] rgb=new byte[ThumbSize*ThumbSize*3];
             for(int i=0;i<ThumbSize*ThumbSize;i++){
-                int c=colors[terrain[i/4]>>((i%4)*2)&3];
+                int tile=terrain[i/2]>>((i%2)*4)&15;
+                if(tile>=colors.Length)return;
+                int c=colors[tile];
                 rgb[3*i]=(byte)(c>>16);rgb[3*i+1]=(byte)(c>>8);rgb[3*i+2]=(byte)c;
             }
             using var image=Image.CreateFromData(ThumbSize,ThumbSize,false,Image.Format.Rgb8,rgb);

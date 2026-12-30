@@ -91,7 +91,7 @@ public partial class Main {
         // A live duel still has an opponent. Keep the decision to cast at
         // empty space separate from that simulation relationship.
         world.Control.FreeCast=p.Encounter!=null;
-        Notice("已取消目标，朝鼠标方向出招");
+        Notice("已取消目标");
     }
     void MarkTarget(Actor p,Actor other){
         EndRepeat();

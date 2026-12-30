@@ -44,9 +44,9 @@ public partial class Main {
         if(u.Out)return d.Challenger+(u.Escaped?"已遁地脱身":"已负伤败退")+"，其余修士仍在交手。";
         string intent=u.Order==0?"自主应战":"遵令"+(u.Support>0?"支援":"转攻")+world.Who(u.Order);
         string s=d.Challenger+"   ·   "+intent;
-        if(u.Order!=d.Second)s+="    /    当前目标 "+d.Opponent;
+        if(u.Order!=d.Second)s+="    /    当前对手 "+d.Opponent;
         if(live.A.Cast is {Resolved:0,AimedAt:>0} shot&&shot.AimedAt!=d.Second)
-            s+="    /    "+shot.Blow.Move+"仍朝"+world.Who(shot.AimedAt)+"原处";
+            s+="    /    "+shot.Blow.Move+"仍瞄向"+world.Who(shot.AimedAt)+"原先的位置";
         else if(u.Order==0&&u.Support>0)s+="    /    正在支援"+world.Who(u.Support);
         return s;
     }

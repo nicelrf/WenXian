@@ -173,7 +173,7 @@ public sealed partial class World {
         p.InjuryUntil=Tick+MemorySpan;p.Mind.Tended=false;
         int months=I("heal")*(p.SevereWound?2:1);
         string why="与"+Who(strikerId)+"交手"+(p.SevereWound?"受重伤":"负伤")+(scar?"，"+p.Disability!.Title+"，留下伤残":"");
-        FactOf(p,Deed.Injured,why,strikerId,personal:true);
+        FactOf(p,Deed.Injured,why,strikerId,personal:true,tag:p.SevereWound?FactTag.Milestone:FactTag.None);
         if(scar)InjuryVoice(p);
         else if(p.SevereWound)Think(p,VoiceTopic.Wound,Who(strikerId),strikerId);
         p.Focus=0;p.Target=-1;
@@ -318,8 +318,15 @@ public sealed partial class World {
         // A fatal exchange is already the victim's closing fact. The opponent has a separate account.
         var deed=spar?Deed.Spar:Deed.Duel;
         var outcome=!fatal?FactTag.None:motive==DuelMotive.Blood&&loser==b?FactTag.Avenged:FactTag.Kill;
-        if((motive!=DuelMotive.War||fatal)&&duel.Fallen!=a.Id)FactOf(a,deed,opening+(motive==DuelMotive.Attack?"主动攻击"+b.Name:motive==DuelMotive.Blood?"向"+b.Name+"寻仇":"与"+b.Name+duel.Title)+ending,b.Id,personal:true,tag:outcome);
-        if((motive!=DuelMotive.War||fatal)&&duel.Fallen!=b.Id)FactOf(b,deed,"在"+Place(b.Site)+(spar?"与"+a.Name+"切磋":"遭"+a.Name+(motive==DuelMotive.Attack?"攻击":duel.Title))+ending,a.Id,personal:true,tag:outcome);
+        if(!fatal&&departing==null&&!d.Stayed&&d.Chase is {Airborne:true,Caught:false}&&winner!=null){
+            LifeEvent(loser,Deed.Duel,$"遭{winner.Name}空中追击，{result}",
+                $"{winner.Name}已经追不上了。得先稳住眼下的伤势。",winner.Id);
+            LifeEvent(winner,Deed.Duel,$"在空中追击{loser.Name}，{result}",
+                $"{loser.Name}脱了身，这一程追不上了。",loser.Id);
+        }else{
+            if((motive!=DuelMotive.War||fatal)&&duel.Fallen!=a.Id)FactOf(a,deed,opening+(motive==DuelMotive.Attack?"主动攻击"+b.Name:motive==DuelMotive.Blood?"向"+b.Name+"寻仇":"与"+b.Name+duel.Title)+ending,b.Id,personal:true,tag:outcome);
+            if((motive!=DuelMotive.War||fatal)&&duel.Fallen!=b.Id)FactOf(b,deed,"在"+Place(b.Site)+(spar?"与"+a.Name+"切磋":"遭"+a.Name+(motive==DuelMotive.Attack?"攻击":duel.Title))+ending,a.Id,personal:true,tag:outcome);
+        }
         if(!guided&&!d.Stayed&&departing==null&&d.Rounds.Count>0){
             if(spar&&winner!=null){
                 if(a.Rank<=b.Rank&&winner==b)Shape(a,Experience.Contest,"好胜","向"+b.Name+"挑战未胜",other:b.Id);

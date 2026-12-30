@@ -20,7 +20,7 @@ public sealed partial class World {
         if(Get(owner.Id)!=owner||owner.Bag.AttireItems?.Contains(item)!=true||!Garment(item))
             return "须是本人持有的常规衣冠装备";
         if(price==0){item.ClearListing();return "";}
-        if(price<0)return "售价须为正整数灵石";
+        if(price<0)return "售价不可低于零";
         if(item.Equipped||item.Broken)return "仅可挂出已卸下且完好的装备";
         if(!HasKit(owner)||!OpenShop(owner)||WearActivityBlock(owner)!="")return "须成年、停步并得闲";
         if(owner.Withhold)return "请先在交易行恢复寄售";
@@ -60,7 +60,7 @@ public sealed partial class World {
         seller.Bag.AttireItems.Remove(item);item.ClearListing();
         (buyer.Bag.AttireItems??=[]).Add(item);
         if(!buyer.ManualWear&&!IsPossessed(buyer))ConsiderPiece(buyer,item);
-        SettleSale(seller,buyer,listing.Price,item.Info.Name,GarmentTradeCode);
+        SettleSale(seller,buyer,listing.Price,item.Info.Name,GarmentTradeCode,item.Info.Rank>=3);
         return true;
     }
 }

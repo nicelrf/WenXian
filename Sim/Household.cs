@@ -84,12 +84,14 @@ public sealed partial class World {
             }
         }
         if(!together)return;
+        if(DualPartner(a)==b){RecordDualStudy(a,b,"");RecordDualStudy(b,a,"");}
         k.LastTogether=l.LastTogether=Tick;
         if(alone||apart<6*Month||IsGreatWild(Area[a.Site]))return;
         PlanStay(a,b);
         void Reunion(Actor p,Actor q){
             string when=k.ReturnBy>0?"，约好下次在"+Date(k.ReturnBy)+"前归家":"";
-            FactOf(p,Deed.Meet,"分别"+apart/Month+"月，在"+Place(p.Site)+"与道侣"+q.Name+"重逢"+when,q.Id);
+            LifeEvent(p,Deed.Meet,"分别"+apart/Month+"月，在"+Place(p.Site)+"与道侣"+q.Name+"重逢"+when,
+                $"与{q.Name}分别这些日子，今日终于又能坐在一处说话。",q.Id);
         }
         Reunion(a,b);Reunion(b,a);
     }
@@ -106,7 +108,7 @@ public sealed partial class World {
             +BlendNature(0,(50-BehaviorNature(a).Independence)/160),.5,1.6);
         if(a.Site==k.SharedSite){
             // Leave room for ordinary life even if a partner is marooned indefinitely.
-            if(!Chance(PersonalChance(Math.Min(65,desire),a,expected?Keep:Work.Return)))return false;
+            if(!CanMeditateHere(a)||!Chance(PersonalChance(Math.Min(65,desire),a,expected?Keep:Work.Return)))return false;
             Set(a,Meditate,3*Month,"在共同住处修炼，等候道侣"+b.Name+"归来");
             return true;
         }

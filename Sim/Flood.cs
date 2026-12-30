@@ -44,7 +44,7 @@ public sealed partial class World {
         foreach(var s in Sects.Values.Where(s=>Area[s.Site]==map)){
             var old=s.Trail;s.Trail=[];s.Broken=false;
             if(s.WorkSteps is {} access){
-                access.RemoveWhere(k=>!s.Land.Contains(k)||m.Cells[k] is 1 or 2);
+                access.RemoveWhere(k=>!s.Land.Contains(k)||m.OpenGround(k));
                 foreach(int k in access){
                     old.Add(k);s.Trail.Add(k);m.Steps.Add(k);
                     if(m.Cells[k]==0)m.Bridges.Add(k);
@@ -282,7 +282,7 @@ public sealed partial class World {
                     positions.Remove(p);positions.Remove(helper);
                     if(p.Water is {} wet)wet.Shore=Cell(flight.Bank);
                 }else{
-                    ReleaseFlight(p,"地形变化，接应中止");
+                    ReleaseFlight(p,"地形变化，接应中止",true);
                     if(p.Water!=null){
                         int cell=positions[p];PlaceAt(p,Locate(map,cell));p.Water.Swam=0;
                     }
@@ -295,7 +295,7 @@ public sealed partial class World {
             m.OccupiedPlots=[..old.OccupiedPlots];
             m.MeetReserve=old.MeetReserve;
             MeetTerrainChanged(map,m);
-            RealmTerrainChanged(map);WildTerrainChanged(map);MountainTerrainChanged(map);
+            RealmTerrainChanged(map);
             CampaignTerrainChanged(map);
             foreach(var s in Sects.Values.Where(s=>Area[s.Site]==map))
                 {
@@ -305,7 +305,11 @@ public sealed partial class World {
                 }
             foreach(var c in Caves.Values.Where(c=>Area[c.Site]==map&&m.Cells[Cell(c.Site)]==0).ToArray()){
                 WithdrawCaveListing(c);
-                if(Get(c.Owner) is {} p){p.Cave=-1;p.CaveHome=false;SyncHome(p);FactOf(p,Deed.Move,"洞府遭水淹毁",tag:FactTag.Flooded);}
+                if(Get(c.Owner) is {} p){
+                    p.Cave=-1;p.CaveHome=false;SyncHome(p);
+                    FactOf(p,Deed.Move,Place(c.Site)+"的洞府遭水淹毁",tag:FactTag.Flooded);
+                    React(p,"旧洞府已经被水淹毁，修行和起居都得另作安排。",ThoughtKind.TurningPoint);
+                }
                 Caves.Remove(c.Site);m.OccupiedPlots.Remove(Cell(c.Site));
             }
             foreach(int k in LostBooks.Keys.Where(i=>Area[i]==map&&m.Cells[Cell(i)]==0).ToArray())LostBooks.Remove(k);
@@ -317,20 +321,20 @@ public sealed partial class World {
             foreach(var s in Sects.Values)if(Area[s.Site]==map&&s.Formation is {} array)
                 SiteArray(s,s.SquareRadius,array,terrainChanged:true);
             var local=Mines.Values.Where(v=>Area[v.Site]==map).ToArray();
-            var mouths=local.Where(v=>m.Cells[Cell(v.Site)]==3&&v.Mouth>=0&&m.Cells[Cell(v.Mouth)] is 1 or 2).Select(v=>Cell(v.Mouth)).ToHashSet();
+            var mouths=local.Where(v=>m.Cells[Cell(v.Site)]==3&&v.Mouth>=0&&m.OpenGround(Cell(v.Mouth))).Select(v=>Cell(v.Mouth)).ToHashSet();
             foreach(var v in local){
                 int peak=Cell(v.Site);bool gone=m.Cells[peak]!=3;
-                if(!gone&&v.Mouth>=0&&m.Cells[Cell(v.Mouth)] is 1 or 2)continue;
+                if(!gone&&v.Mouth>=0&&m.OpenGround(Cell(v.Mouth)))continue;
                 int entry=gone?-1:m.Entrance(peak,mouths);
                 foreach(int id in v.Queue)Get(id)!.QueueMine=-1;v.Queue.Clear();
                 v.Mouth=entry<0?-1:Locate(map,entry);if(entry>=0)mouths.Add(entry);
                 foreach(int id in v.Workers.ToArray()){
                     var p=Get(id)!;positions.Remove(p);p.CaveHelp=null;
-                    if(gone){FinishShift(p,v);PlaceAt(p,v.Site);if(m.Cells[peak]==0)Fall(p);continue;}
+                    if(gone){CompleteMineShift(p,v);PlaceAt(p,v.Site);if(m.Cells[peak]==0)Fall(p);continue;}
                     if(entry>=0){p.Trapped=false;PlaceAt(p,v.Mouth);continue;}
                     int landing=Shore(m,peak);
                     if(TryEscapeFlight(p,m,peak,landing)){
-                        FinishShift(p,v);PlaceAt(p,Locate(map,landing));FactOf(p,Deed.Reach,"矿口被淹，飞离矿山");
+                        CompleteMineShift(p,v);PlaceAt(p,Locate(map,landing));FactOf(p,Deed.Reach,"矿口被淹，飞离矿山");
                     }else{
                         p.Trapped=true;p.CaveHelp=CallHelp(p,landing,true);p.Why=Solitary(p)?"洞口淹没，独自寻找出路":"洞口淹没，留在洞中呼救";
                     }
@@ -406,7 +410,7 @@ public sealed partial class World {
             void Try(int x,int y){
                 if((uint)x>=m.Width||(uint)y>=m.Height)return;
                 int k=x+m.Width*y,d=m.DistanceSquared(c,k);
-                if(m.Cells[k] is 1 or 2&&d<distance){best=k;distance=d;}
+                if(m.OpenGround(k)&&d<distance){best=k;distance=d;}
             }
             for(int x=-r;x<=r;x++){Try(cx+x,cy-r);Try(cx+x,cy+r);}
             for(int y=1-r;y<r;y++){Try(cx-r,cy+y);Try(cx+r,cy+y);}
@@ -461,7 +465,9 @@ public sealed partial class World {
             if(p.Trapped&&LocalFlight(p)&&(p.Rescue==null||Tick<p.Rescue.Grip)){
                 int k=Shore(m,Cell(Mines[p.InMine].Site));
                 if(TryEscapeFlight(p,m,Cell(Mines[p.InMine].Site),k)){
-                    ReleaseFlight(p,"对方已自行飞离");FinishShift(p,Mines[p.InMine]);PlaceAt(p,Locate(Area[p.Site],k));p.CaveHelp=null;
+                    bool hadRescue=p.Rescue!=null;
+                    ReleaseFlight(p,"受困者已自行飞离矿洞",true,true);CompleteMineShift(p,Mines[p.InMine]);PlaceAt(p,Locate(Area[p.Site],k));p.CaveHelp=null;
+                    if(!hadRescue)LifeEvent(p,Deed.Reach,"困在矿洞后，自行飞离险地","终于找到了能飞出去的路，眼下已经脱困。");
                     FactOf(p,Deed.Reach,"取得飞行手段，飞离封闭矿洞");continue;
                 }
             }
@@ -477,7 +483,10 @@ public sealed partial class World {
             int here=Cell(p.Site);
             int next=SwimStep(m,here,w.Shore);
             PlaceAt(p,Locate(Area[p.Site],next));
-            if(m.Land(next)){ReleaseFlight(p,"对方已游上岸");p.Water=null;p.Why="奋力游上岸";FactOf(p,Deed.Reach,p.Why);
+            if(m.Land(next)){
+                bool hadRescue=p.Rescue!=null;
+                ReleaseFlight(p,"落水者已自行游上岸",true,true);p.Water=null;p.Why="奋力游上岸";
+                if(!hadRescue)FactOf(p,Deed.Reach,p.Why);
                 if(p.RestAfterEscape>0)ResumeCare(p,"游上岸，继续包扎养伤");}
         }
     }

@@ -37,9 +37,10 @@ static class MeetFightTests {
         World New(int hp=160,int force=1)=>new(418,0,rules,new(rules.Default){
             ["visitors"]=0,["insight"]=0,["shopChance"]=0,["sectChance"]=0,["artisanRate"]=0,
             ["health0"]=hp,["damage0"]=1,["duelForce"]=force,["strikeSpread"]=0,["evadeWill"]=0
-        });
+        },[Region.Generate(418,0,96,96,pixels:Enumerable.Repeat((byte)Ground.Grass,96*96).ToArray())]);
+        const int arenaCell=48*96+48;
         static Actor Add(World w,bool armed=false){
-            var p=w.SpawnOnLand(0,new BirthPlan{Roots=1});
+            var p=w.SpawnAt(0,arenaCell,new BirthPlan{Roots=1});
             p.Until=World.Year;
             if(!armed){
                 p.Stones=0;
@@ -63,7 +64,7 @@ static class MeetFightTests {
         }
         {
             var w=New();var a=Add(w);var b=Add(w);
-            check(w.Possess(a)&&w.StartMeetFight(a,b,0,b.Id)&&w.PossessedId==0&&
+            check(w.Possess(a)&&w.StartMeetFight(a,b,a.Site,b.Id)&&w.PossessedId==0&&
                 !w.Possess(b)&&!w.DodgeToward(a,a.X+25,a.Y)&&w.StayDuel(a.Encounter!)==null,
                 "arena ends possession and rejects player control, dodge and stay");
             var f=a.Encounter!.Live!;
@@ -83,7 +84,7 @@ static class MeetFightTests {
                 end.Rounds.All(r=>r.Miss||(r.SecondLeads?r.Reply:r.Attack).Loss*160>=1-1e-8)&&
                 EscapeKept(a)&&EscapeKept(b)&&!a.SevereWound&&!b.SevereWound&&w.Spars==0&&w.Duels.Count==0,
                 "palm hits cost at least one point, stop at ten and never spend an escape paper or settle a normal duel");
-            check(w.StartMeetFight(a,b,0,a.Id)&&a.Encounter!.Live!.A.Meet!.Health==160&&a.Encounter.Live.B.Meet!.Health==160,
+            check(w.StartMeetFight(a,b,a.Site,a.Id)&&a.Encounter!.Live!.A.Meet!.Health==160&&a.Encounter.Live.B.Meet!.Health==160,
                 "both fighters can immediately return to the stage at full health");
             w.AbortMeetFight(a.Encounter!);
             check(a.Encounter==null&&b.Encounter==null,"aborting an arena releases both fighters");
@@ -91,10 +92,10 @@ static class MeetFightTests {
         foreach(bool lead in new[]{true,false}){
             var w=New(11);var a=Add(w);var b=Add(w);int first=lead?a.Id:b.Id;
             foreach(var p in new[]{a,b}){p.Bag.AddPaper(Design.Bind,0,0);w.RefreshOffers(p);}
-            w.StartMeetFight(a,b,0,first);
+            w.StartMeetFight(a,b,a.Site,first);
             var f=a.Encounter!.Live!;
             f.A.Ready=f.B.Ready=w.Tick+1;
-            f.A.X=f.A.PrevX=w.Sites[0].X-15;f.B.X=f.B.PrevX=w.Sites[0].X+15;
+            f.A.X=f.A.PrevX=w.Sites[a.Site].X-15;f.B.X=f.B.PrevX=w.Sites[a.Site].X+15;
             w.Advance(1);
             check(f.A.Cast!=null&&f.B.Cast?.Release==f.A.Cast.Release,"both palms release simultaneously");
             var loaded=Round(w);
@@ -112,7 +113,7 @@ static class MeetFightTests {
             w.AcquireWear(keeper,Armory.Weapon(1,Armory.Staff),true);
             var staff=keeper.Wearing(BodySlot.Weapon)!;
             var wear=staff.Wear;var mana=keeper.Spirit;
-            w.StartMeetFight(keeper,other,0,keeper.Id);
+            w.StartMeetFight(keeper,other,keeper.Site,keeper.Id);
             var f=keeper.Encounter!.Live!;
             f.A.Ready=1;f.B.Ready=48;
             while(w.Tick<35&&f.A.LastHeal==0)w.Advance(1);
@@ -130,7 +131,7 @@ static class MeetFightTests {
             a.Bag.Papers.Clear();a.Bag.AddPaper(Design.Fire,0,0);a.Bag.AddPaper(Design.Escape,0,0);
             b.Bag.Gear.Clear();b.Bag.Papers.Clear();b.Bag.AddPaper(Design.Escape,0,0);
             w.RefreshOffers(a);w.RefreshOffers(b);
-            w.StartMeetFight(a,b,0,a.Id);
+            w.StartMeetFight(a,b,a.Site,a.Id);
             a.Encounter!.Live!.B.Ready=w.Tick+40;
             bool paidNeedle=false,paidSeal=false;
             for(int i=0;i<50&&a.Encounter!=null;i++){

@@ -110,17 +110,37 @@ public sealed partial class World {
         if(p.Studies.Count==0)p.Studies=null;
         Study(p,f,item.Kind,item.Source,item.Edition,item.Receipt,item.Spent);
         bool lesson=item.Kind==Succession.Lesson;
-        string from=lesson?"从"+Who(item.Source)+"受业，":"";
+        string from=item.Kind switch{
+            Succession.Lesson=>"从"+Who(item.Source)+"受业，",Succession.PersonalCopy=>"据抄本，",
+            Succession.SectLibrary=>"据宗门藏书，",Succession.Treasury=>"据宝阁所得卷册，",
+            Succession.Archive=>"据留存卷册，",Succession.Shared=>"与同道共参所得，",_=>""
+        };
         string how=instant?"受天道点拨，即刻":$"累计研习{Lore.CN(item.Receipt.Years)}年，";
         FactOf(p,Deed.Learn,$"{from}{how}学成《{f.Name}》",
-            item.Source,f.Id,tag:lesson?FactTag.Lesson:FactTag.None);
-        if(!lesson&&!instant)EncourageGoal(p,Aspiration.Study,"亲自参研数载，终有所悟",8);
+            item.Source,f.Id,tag:lesson?FactTag.Lesson:FactTag.Milestone,also:item.Receipt.Partner);
+        if(!lesson&&!instant)EncourageGoal(p,Aspiration.Study,"累积研习，终于学成",8);
         if(lesson){
             TurningPoint(p,VoiceTopic.Lesson,f.Name,item.Source);
             if(item.Voluntary)PupilLearned(p,f,item.Source);
             SettleLesson(p,f);
+            if(Get(item.Source) is {} teacher&&teacher.End>Tick&&
+               (p.Act!=Learn||teacher.Act!=Teach||p.Focus!=teacher.Id||teacher.Focus!=p.Id))
+                (p.LessonsToReport??=[]).Add(f.Id);
         }else if(item.Kind==Succession.Ruin)Think(p,VoiceTopic.Relic,f.Name);
+        else React(p,$"《{f.Name}》已经学成，接下来要在实处试一试所悟。",ThoughtKind.TurningPoint);
         RefreshOffers(p);
+    }
+    void ShareLessonResult(Actor pupil,Actor teacher){
+        if(pupil.LessonsToReport is not {} lessons)return;
+        for(int i=0;i<lessons.Count;){
+            var law=Laws[lessons[i]];
+            if(!law.Lineage.Any(t=>t is {Kind:Succession.Lesson}&&t.Person==pupil.Id&&t.Source==teacher.Id)){i++;continue;}
+            lessons.RemoveAt(i);
+            FactOf(teacher,Deed.Pass,$"与{pupil.Name}相见，亲闻其在面授后自行学成《{law.Name}》",
+                pupil.Id,law.Id,personal:true,tag:FactTag.Lesson);
+            TurningPoint(teacher,VoiceTopic.Taught,pupil.Name,pupil.Id);
+        }
+        if(lessons.Count==0)pupil.LessonsToReport=null;
     }
     void ReleaseRuins(Actor p){
         if(p.Studies==null)return;

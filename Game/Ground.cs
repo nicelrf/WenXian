@@ -26,7 +26,7 @@ public partial class Main
             MouseFilter=Control.MouseFilterEnum.Ignore,Visible=false};
         AddChild(floor);
         void Bind(string name,string asset){
-            bool high=asset is "Grass" or "Wood" or "Peak";
+            bool high=asset is "Grass" or "Wood" or "Peak" or "Valley";
             using var image=PixelArt.ReadArt((high?"Alpine":"Yun")+asset);
             if(high){
                 if(image.GetSize()!=new Vector2I(2048,1024))throw new InvalidDataException("山野底纹尺寸错误 "+asset);
@@ -34,7 +34,7 @@ public partial class Main
             }
             surface.SetShaderParameter(name,ImageTexture.CreateFromImage(image));
         }
-        Bind("lawn","Grass");Bind("woods","Wood");Bind("cliffs","Peak");Bind("lake","Sea");
+        Bind("lawn","Grass");Bind("woods","Wood");Bind("cliffs","Peak");Bind("valley","Valley");Bind("lake","Sea");
         Bind("soil","Silt");
     }
     const int FieldPadding=9;
@@ -46,7 +46,7 @@ public partial class Main
     readonly record struct FieldSource(int Width,int Height,byte[] Cells);
     static FieldSource CaptureField(Region m)=>new(m.Width,m.Height,m.Cells);
     static void EncodeField(FieldSource m,Span<byte> data){
-        // R land mask, G vegetation, B distance across water.
+        // R land mask, G vegetation and peaks, B distance across water, A valley.
         // Pad past the eight-cell colour ramp so water reaches deep sea before
         // clamp-to-edge sampling starts, even on an imported border of land.
         const int pad=FieldPadding;
@@ -60,6 +60,7 @@ public partial class Main
                 data[i]=255;
                 data[i+1]=tile switch{2=>210,3=>255,_=>0};
                 data[i+2]=0;
+                if(tile==(byte)Ground.Valley)data[i+3]=255;
             }
         }
         int row=4*stride;

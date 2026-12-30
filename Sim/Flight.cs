@@ -42,7 +42,7 @@ public sealed partial class World
     Gap Barrier(Actor a,int goal){
         var m=Maps[Area[a.Site]];
         int start=m.CellAt(a.X,a.Y);
-        if(!(m.Land(start)||m.Wild&&start>=0&&m.Cells[start]==3)||!(m.Land(goal)||m.Wild&&goal>=0&&m.Cells[goal]==3)||start==goal)return new(0,0,0,Way.Road,"请选择可落脚的草地或林地");
+        if(!(m.Land(start)||m.Wild&&start>=0&&m.Cells[start]==3)||!(m.Land(goal)||m.Wild&&goal>=0&&m.Cells[goal]==3)||start==goal)return new(0,0,0,Way.Road,"请选择可落脚的草地、林地或山谷");
         if(!LocalFlight(a))return new(0,0,0,Way.Road,"山水阻隔，需飞剑、飞舟或结丹遁术");
         if(CombatFlightBlocked(a))return new(0,0,0,Way.Road,CombatFlightHint);
         int dx=goal%m.Width-start%m.Width,dy=goal/m.Width-start/m.Width;
@@ -93,7 +93,14 @@ public sealed partial class World
         // A paved mountain stair or bridge is also a legal door, unlike
         // bare cliffs or water. Use the same footprint as a ground courier.
         if(!m.Land(from)||!m.Land(to)||from==to)return false;
-        var landing=m.Point(to);
+        (double X,double Y) landing=m.Point(to);
+        if(purpose==JourneyPurpose.Mining&&act!=Stroll&&MineForArrival(site) is {} mine&&
+            !CanTouchDown(a,map,landing.X,landing.Y)){
+            if(!MineExitFoot(a,mine,out var berth))return false;
+            landing=(berth.X,berth.Y);
+            to=m.CellAt(berth.X,berth.Y);
+            if(from==to)return false;
+        }
         if(ArrayWall(map,launch.X,launch.Y,landing.X,landing.Y,a))return false;
         double dx=launch.X-landing.X,dy=launch.Y-landing.Y;
         double span=Math.Sqrt((dx*dx+4*dy*dy)/2048);

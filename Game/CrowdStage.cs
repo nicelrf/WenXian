@@ -202,7 +202,7 @@ internal sealed partial class FlightStage {
             origin=group.Cell((CrowdCount++-wideCount)%cells,batch,foot,size);
             Triangles+=model.Triangles;
         }
-        var transform=new Transform3D(view.Scaled(P.One*model.Unit),origin);
+        var transform=new Transform3D(view.Scaled(P.One*model.Unit),origin+SeatOffset(model,view,pose));
         if(road.Amount>0){
             RoadBody(model,dye,gear,transform,pose,road,group);
             return;

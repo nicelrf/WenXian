@@ -177,7 +177,20 @@ public sealed partial class World {
     void CloseWar(Campaign c,string reason="",bool taken=false){
         if(!Campaigns.Contains(c))return;
         if(Control is {} orders&&orders.ArrayCampaign==c.Id)orders.ArrayCampaign=orders.ArrayCorner=0;
-        EndField(c,true);
+        bool negotiated=reason!="";
+        var atPost=ObserveMarch(c).Where(s=>s.Goal<=105&&(s.Fighting||c.Vanguard.ContainsKey(s.Person.Id)||
+            taken&&s.Red||!s.Red&&c.Bouts>0)).Select(s=>s.Person.Id).ToHashSet();
+        if(taken){
+            int map=Area[c.Site];
+            var post=Sites[c.Site];
+            foreach(int id in c.SideB){
+                if(!c.Spent.Contains(id)||Get(id) is not {} defender||defender.End<=Tick||OnMap(defender)!=map)continue;
+                var foot=MotionAt(defender);
+                if(!foot.Airborne&&LengthOf(foot.X-post.X,foot.Y-post.Y)<=150&&Sight(map,foot.X,foot.Y,post.X,post.Y))
+                    atPost.Add(id);
+            }
+        }
+        EndField(c,true,atPost:atPost);
         foreach(var d in ActiveDuels.Where(d=>d.CampaignId==c.Id).ToArray())Disengage(d,true);
         var a=CourtById(c.Attacker)!;var b=CourtById(c.Defender)!;
         var r=Relations(a.Site,b.Site);
@@ -218,6 +231,16 @@ public sealed partial class World {
                     Broadcast(a,note);Broadcast(b,note);
                 }
             }else reason=c.Bouts==0?"无人接战，撤军":"胜负未分，维持原界";
+        }
+        foreach(int id in c.SideA.Concat(c.SideB)){
+            if(!atPost.Contains(id)||Get(id) is not {} witness||witness.End<=Tick)continue;
+            bool attacker=c.SideA.Contains(id);
+            string result=negotiated?"在阵前得知撤兵，战事告一段落":taken?(attacker?"随军占住据点":"亲见据点失守"):
+                attacker?"随军撤离，未能占住据点":"留守至收兵，据点仍在守军手中";
+            string role=c.Spent.Contains(id)?"在"+Place(c.Site)+"一带参战":"到"+Place(c.Site)+(attacker?"随军进驻":"驻守");
+            LifeEvent(witness,Deed.Duel,role+"，"+result,
+                negotiated?"阵前总算传来撤兵的消息。":taken&&attacker?"这处据点总算站住了，回想一路的交锋，手心还是发紧。":
+                taken?"据点已经失守，先找安全的地方重整。":attacker?"这回得撤。先和身边的人一道退回去。":"打到收兵，脚下这处据点还在。");
         }
         SettleColumns(c,b);
         reason+=SiegeResult(c);

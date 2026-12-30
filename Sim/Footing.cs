@@ -140,7 +140,7 @@ public sealed partial class World {
     public (Gait Style,double Pixels) Footwork(Actor p,double fraction=0){
         if(p.Guardian!=0&&p.Playmate==0&&Get(p.Guardian) is {} escort)p=escort;
         if(DirectWalking(p))return (directGait,directPixels-directStride*(1-Math.Clamp(fraction,0,1)));
-        if(p.Step is {ClearRoad:true,Recoiling:false} aside&&aside.Matches(p,Tick))
+        if(p.Step is {Recoiling:false} aside&&(aside.ClearRoad||aside.MineAside)&&aside.Matches(p,Tick))
             return (Gait.Stroll,(aside.WalkedPixels??0)+aside.StridePixels*Math.Clamp(fraction,0,1));
         if(p.Leg is {} leg&&(p.OwnJourney||p.Encounter?.Chase!=null)){
             double ground=LegDistance(p,leg,Tick+(p.Step is {Wait:true} turn&&turn.Matches(p,Tick)?0:fraction));

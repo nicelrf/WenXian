@@ -50,12 +50,22 @@ public sealed partial class World {
         var host=entrant==a?b:a;
         CourtEvent(entrant,founding?$"{a.Name}与{b.Name}缔结{league.Name}，约定守望相助":$"{entrant.Name}加入{league.Name}，盟中已有{league.Members.Count}宗",
             entrant.Leader,host,founding?"结盟":"入盟",peers.Length>1?peers.Where(p=>p!=host).Select(p=>p.Id).ToArray():null);
+        if(Get(entrant.Leader) is {} signer)
+            LifeEvent(signer,Deed.Membership,founding?$"代表{entrant.Name}与{host.Name}缔结{league.Name}":$"代表{entrant.Name}加入{league.Name}",
+                "盟约既已立下，日后有事便要守约。",host.Leader);
+        if(Get(host.Leader) is {} counterpart)
+            LifeEvent(counterpart,Deed.Membership,founding?$"代表{host.Name}与{entrant.Name}缔结{league.Name}":
+                $"代表{host.Name}与{entrant.Name}结为盟友，同属{league.Name}",
+                $"盟约中有了{entrant.Name}，守望相助的事也要一同担起来。",entrant.Leader);
         return true;
     }
     public bool LeaveLeague(Sect s)=>Exists(s)&&Get(s.Leader)!=null&&WarOf(s)==null&&RemoveAlly(s);
     bool RemoveAlly(Sect s){
         if(LeagueOf(s) is not {} league)return false;
         league.Members.Remove(s.Id);s.LeagueId=0;
+        if(Get(s.Leader) is {} leaving&&leaving.End>Tick)
+            LifeEvent(leaving,Deed.Membership,$"代表{s.Name}退出{league.Name}，原有地契不变",
+                "盟约已解，从前由盟友分担的事，往后得自己多留意。");
         if(s.Debate?.Action==Policy.Leave)s.Debate=null;
         foreach(int id in league.Members.Keys){
             var peer=CourtById(id)!;
@@ -88,8 +98,12 @@ public sealed partial class World {
             double trust=peers.Where(p=>p!=s).Average(p=>Treaty(p,s)?.Trust??0);
             return Math.Log2(1+SectPower(s))*6+prestige+trust*.5+Math.Min(40,league.Members[s.Id]*6);
         }
+        int former=league.Head;
         var head=peers.Where(s=>Get(s.Leader) is {} p&&p.End>Tick).OrderByDescending(Score).ThenBy(s=>s.Id).FirstOrDefault();
         league.Head=head?.Id??0;
+        if(head!=null&&former!=head.Id&&Get(head.Leader) is {} chancellor)
+            LifeEvent(chancellor,Deed.Membership,$"受各宗推举，接掌{league.Name}",
+                "如今坐在盟主的位置上，各宗有难处，都得耐心听一听。");
         if(head!=null)CourtEvent(head,league.Name+"推举"+head.Name+"宗主"+Who(head.Leader)+"为盟主",head.Leader,
             category:"盟主",others:league.Members.Keys.Where(id=>id!=head.Id).ToArray());
     }

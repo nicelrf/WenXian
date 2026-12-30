@@ -95,7 +95,7 @@ public sealed partial class World {
                 case Ground.Sea:if(!m.Bridges.Contains(c))water=c;break;
                 case Ground.Wood:wood=c;break;
                 case Ground.Peak:peak=c;break;
-                case Ground.Grass:room++;break;
+                case Ground.Grass:case Ground.Valley:room++;break;
             }
         }
         return new(water,wood,peak,room);
@@ -144,7 +144,7 @@ public sealed partial class World {
                         (uint)(start%m.Width+dx)>=m.Width)continue;
                     c=start+dx+dy*m.Width;
                 }else c=m.Adjacent(start,i-42);
-                if(!AvailableClearing(o,m,start,c)||grid!=null&&!grid.HasWayOut(m,c))continue;
+                if(!AvailableClearing(o,map,start,c)||grid!=null&&!grid.HasWayOut(m,c))continue;
                 found=true;
                 var spot=SurveyRamble(map,c);
                 double qi=m.Qi(c,Tick);
@@ -189,15 +189,20 @@ public sealed partial class World {
         if(o.Route.Count==0)return false;
         o.Destination=o.Route[^1];return true;
     }
-    bool AvailableClearing(Outing o,Region m,int start,int cell)=>cell!=start&&(uint)cell<m.Cells.Length&&m.OpenGround(cell)&&
-        (!m.Addresses.TryGetValue(cell,out int id)||id!=o.Origin&&!o.Route.Contains(id))&&m.Connected(start,cell);
+    bool AvailableClearing(Outing o,int map,int start,int cell){
+        var m=Maps[map];
+        if(cell==start||!m.OpenGround(cell)||
+            m.Addresses.TryGetValue(cell,out int id)&&(id==o.Origin||o.Route.Contains(id)))return false;
+        var (x,y)=m.Point(cell);
+        return PartyLeisure(o,map,x,y)&&m.Connected(start,cell);
+    }
 
     bool FindRambleHost(Outing o,Region m,int start,int radius){
         int map=Area[o.Origin],reach=Math.Min(radius,Sense(Get(o.Leader)!));
         bool Near(int site)=>Area[site]==map&&m.DistanceSquared(start,Cell(site))<=reach*reach&&
-            AvailableClearing(o,m,start,Cell(site));
+            AvailableClearing(o,map,start,Cell(site));
         bool Host(int id){
-            if(Get(id) is not {} friend||MemberOf(friend) is not {} home||home==MemberOf(Get(o.Leader)!)||
+            if(Get(id) is not {} friend||MemberOf(friend) is not {} home||
                 !AtSect(friend,home)||!Near(friend.Site)||!CanHost(o,friend))return false;
             o.Host=id;return true;
         }

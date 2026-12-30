@@ -189,7 +189,12 @@ public sealed partial class World {
                 }
                 if(s.Target!=0){
                     foreach(var b in s.Crew)if(b!=null)b.Target=s.Target;
-                    FactOf(Get(s.Target)!,Deed.Expedition,"惊动了"+leader.Name+"所在的巡山小队",personal:true);
+                    var target=Get(s.Target)!;
+                    if(w.Visits.TryGetValue(s.Target,out var visit)&&!visit.MetPatrol){
+                        visit.MetPatrol=true;
+                        FactOf(target,Deed.Expedition,"惊动了"+leader.Name+"所在的巡山小队",personal:true);
+                        Think(target,"巡山的妖兽已循踪而来，眼下得先找退路。");
+                    }
                     continue;
                 }
             }

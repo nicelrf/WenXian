@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace WenXian.Sim;
 
-public enum Ground : byte { Sea, Grass, Wood, Peak }
+public enum Ground : byte { Sea, Grass, Wood, Peak, Valley }
 public enum Way { Road, RetiredShip, Gate, Flight, Field, Escape, Sword, Boat }
 public record Gate(int Id,int A,int B);
 public record Crossing(long Id,int Person,int From,int To,Way Mode,long Start,long Due,int GateId,int Distance)
@@ -53,7 +53,7 @@ public sealed partial class Region
         Dimensions(width,height);
         var m=new Region{Wild=true,Name=Titles[id],Width=width,Height=height,Seed=unchecked(seed+104729*id),Imported=pixels!=null};
         if(pixels!=null){
-            if(pixels.Length!=width*height||pixels.Any(x=>x>3))throw new InvalidDataException("地貌数据无效");
+            if(pixels.Length!=width*height||pixels.Any(x=>x>(byte)Ground.Valley))throw new InvalidDataException("地貌数据无效");
             m.Cells=(byte[])pixels.Clone();
         }else m.Sculpt(sea,roughness,forest,mountains);
         m.Settle();
@@ -64,7 +64,8 @@ public sealed partial class Region
         if(g>r+6&&g>b+5)return 2;
         return (byte)(Math.Max(r,Math.Max(g,b))-Math.Min(r,Math.Min(g,b))<24&&r>110?3:1);
     }
-    public bool Land(int cell)=>(uint)cell<Cells.Length&&(Cells[cell] is 1 or 2||Steps.Contains(cell));
+    public static bool IsOpen(byte tile)=>tile is (byte)Ground.Grass or (byte)Ground.Wood or (byte)Ground.Valley;
+    public bool Land(int cell)=>(uint)cell<Cells.Length&&(IsOpen(Cells[cell])||Steps.Contains(cell));
     // The few steps between a resting spot and the gate are a straight
     // interpolation. Only scatter within a clear patch around the gate.
     internal bool ClearPatch(int from,int to){
@@ -98,7 +99,7 @@ public sealed partial class Region
         return x*x+y*y;
     }
     public void Settle(){
-        Habitable=Cells.Count(b=>b is 1 or 2);
+        Habitable=Cells.Count(IsOpen);
         AuraBase=[];
     }
     public int CellAt(double x,double y){
@@ -111,8 +112,8 @@ public sealed partial class Region
         if(Cells.Length!=Width*Height)throw new InvalidDataException("地貌数据长度异常");
         Habitable=0;
         foreach(byte cell in Cells){
-            if(cell>3)throw new InvalidDataException("地貌数据无效");
-            if(cell is 1 or 2)Habitable++;
+            if(cell>(byte)Ground.Valley)throw new InvalidDataException("地貌数据无效");
+            if(IsOpen(cell))Habitable++;
         }
         PrepareWild();
     }

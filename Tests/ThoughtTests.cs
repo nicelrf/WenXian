@@ -52,7 +52,9 @@ static class ThoughtTests {
         var quiet=new Dictionary<string,double>(rules.Default){
             ["risk"]=0,["insight"]=0,["visitors"]=0,["shopChance"]=0,["sectChance"]=0
         };
-        var w=new World(418,0,rules,quiet);
+        const int side=128;
+        var meadow=Region.Generate(418,0,side,side,pixels:Enumerable.Repeat((byte)1,side*side).ToArray());
+        var w=new World(418,0,rules,quiet,[meadow]);
         var pupil=w.SpawnOnLand();
         var teacher=w.SpawnOnLand();
         check(w.Apprentice(teacher,pupil,true)&&pupil.Voice!.Kind==ThoughtKind.TurningPoint&&
@@ -61,9 +63,11 @@ static class ThoughtTests {
         var loss=pupil.Voice!;
         check(loss.Kind==ThoughtKind.TurningPoint&&loss.Text.Contains("师父")&&pupil.Testimony==0,
             "loss replaces the earlier thought even on the same tick, with no invented culprit");
-        check(w.Send(pupil,1,true),"mourning traveller has a valid route");
-        w.Advance(pupil.Until-w.Tick);
-        check(pupil.Site==1&&pupil.History.Any(e=>e.Type==Deed.Reach)&&pupil.Voice==loss,
+        int step=meadow.Step(w.ActualCell(pupil),0);
+        int destination=w.Locate(0,step);
+        check(w.Send(pupil,destination,true),"mourning traveller has a valid route");
+        for(int i=0;i<2*Month&&pupil.Site!=destination;i++)w.Advance(1);
+        check(pupil.Site==destination&&pupil.History.Any(e=>e.Type==Deed.Reach)&&pupil.Voice==loss,
             "ordinary departure and arrival remain in history without burying grief");
         w.Promote(pupil,true);
         check(pupil.Voice!.Text.Contains("筑基")&&pupil.History.Any(f=>f.Type==Deed.Grief&&f.Other==teacher.Id)&&

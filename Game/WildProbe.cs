@@ -55,7 +55,7 @@ public partial class Main
                     Expect(savedState==Storage.Hash(world)&&HoverCell()==wilderness,"hover preview is read-only");
                     var p=CellScreen(m,wilderness);
                     GetViewport().PushInput(new InputEventMouseButton{Position=p,GlobalPosition=p,ButtonIndex=MouseButton.Left,ButtonMask=MouseButtonMask.Left,Pressed=true},true);
-                    DragTo(other);
+                    for(int k=wilderness+1;k<=other;k++)DragTo(k);
                     DragTo(wilderness);
                     GetViewport().PushInput(new InputEventMouseButton{Position=p,GlobalPosition=p,ButtonIndex=MouseButton.Left,Pressed=false},true);
                     break;

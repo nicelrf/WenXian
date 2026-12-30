@@ -284,7 +284,9 @@ public sealed partial class World {
         if(p.Corresponding&&p.Invitation is {} visit)StudyWhileWaiting(p,visit);
         if(p.Act==Meditate)Practice(p,Rate(p)*ArrayCultivation(p)/12);
         if(p.OnDuty&&p.Plan is {} m){
-            if(p.Act==Keep||m.Depart>0&&m.Purpose==Invite)Practice(p,Rate(p)/12);
+            if(p.Act==Keep||m.Depart>0&&m.Purpose==Invite){
+                if(CanMeditateHere(p))Practice(p,Rate(p)/12);
+            }
             else StudyWhileWaiting(p,m);
         }
         if(p.Act==Rest&&Control!.Order=="百工"&&p.Shop.Next<=Tick&&OpenShop(p)){

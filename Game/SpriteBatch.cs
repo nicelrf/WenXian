@@ -62,6 +62,12 @@ internal sealed partial class SpriteBatch(int capacity=2048)
         people++;
         Quad(sprite,foot,1,Colors.White,true);
     }
+    public void ContactShade(in Sprite sprite,V foot,float scale,float opacity,bool clipToLand){
+        if(count==capacity||source!=atlas){Flush();source=atlas;}
+        var band=new V(0,clipToLand?8:6);
+        var tint=new Color((128+MathF.Round(Stride.X*4))/255f,(128+MathF.Round(Stride.Y*4))/255f,0,opacity);
+        Quad(sprite with{Uv=sprite.Uv+band,End=sprite.End+band},foot,scale,tint,false);
+    }
     void Quad(in Sprite s,V foot,float scale,Color color,bool stride){
         int n=count++*4;
         V start=foot-s.Pivot*scale,end=start+s.Size*scale;

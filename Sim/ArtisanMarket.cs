@@ -35,7 +35,7 @@ public sealed partial class World {
                 stock.AttireItems.Remove(item);(want.AttireItems??=[]).Add(item);
                 item.SaleLimit=item.SaleLimit==0?price:Math.Min(item.SaleLimit,price);
                 if(!manual)ConsiderPiece(buyer,item);
-                SettleSale(seller,buyer,price,info.Name+"（编号 "+item.Id+"）",code);return true;
+                SettleSale(seller,buyer,price,info.Name+"（编号 "+item.Id+"）",code,info.Rank>=3);return true;
             }
         }
         if(Formula.IsGear(exact/32))foreach(var g in stock.Gear){
@@ -46,7 +46,7 @@ public sealed partial class World {
             int price=prices.Quote((int)g.Kind,Exchange.GearPrice(g.Kind,g.Tier,g.Quality));
             if(price>coins)continue;
             stock.Gear.Remove(g);want.Gear.Add(g);if(!manual)FitBest(buyer,g);
-            SettleSale(seller,buyer,price,g.Title,(int)g.Kind);return true;
+            SettleSale(seller,buyer,price,g.Title,(int)g.Kind,g.Tier>=3||g.Info.Law!=null);return true;
         }
         if((manual||buyer.Shop.Job!=Vocation.None)&&exact/32>=Formula.All.Length&&exact/32<Exchange.Sword){
             int i=exact/32-Formula.All.Length;
@@ -89,7 +89,7 @@ public sealed partial class World {
     bool TradeManual(Actor seller,Actor buyer,Exchange prices,SecretArt art,int coins){
         int price=prices.ManualQuote(art,I("scrollPrice"));
         if(price>coins||Locked(seller,FirstCopy)||!TransferManual(seller,buyer,art))return false;
-        SettleSale(seller,buyer,price,"《"+BookOf(art).Name+"》卷册",FirstCopy);
+        SettleSale(seller,buyer,price,"《"+BookOf(art).Name+"》卷册",FirstCopy,true);
         return true;
     }
     (ShopEntry Sold,ShopEntry Bought) BookSale(Actor seller,Actor buyer,int price,string item,int code){
@@ -103,13 +103,18 @@ public sealed partial class World {
         seller.Shop.Note(sold);buyer.Shop.Note(bought);
         return (sold,bought);
     }
-    void SettleSale(Actor seller,Actor buyer,int price,string item,int code){
+    void SettleSale(Actor seller,Actor buyer,int price,string item,int code,bool important=false){
         var (sold,bought)=BookSale(seller,buyer,price,item,code);
         if(code!=GarmentTradeCode)RememberPurchase(buyer,code);
         buyer.Shop.LastPurchase=Tick;
         ShowMoment(Gesture.Trade,seller,buyer);
-        if(seller.Shop.Sales==1||IsPossessed(seller))FactOf(seller,Deed.Market,sold.Text,buyer.Id);
-        if(buyer.Shop.Bought==1||IsPossessed(buyer))FactOf(buyer,Deed.Market,bought.Text,seller.Id);
+        if(important){
+            LifeEvent(seller,Deed.Market,sold.Text,$"{item}已经交给{buyer.Name}，这笔买卖结清了。",buyer.Id);
+            LifeEvent(buyer,Deed.Market,bought.Text,$"已从{seller.Name}手里买到{item}，得好好用在正处。",seller.Id);
+        }else{
+            if(seller.Shop.Sales==1||IsPossessed(seller))FactOf(seller,Deed.Market,sold.Text,buyer.Id);
+            if(buyer.Shop.Bought==1||IsPossessed(buyer))FactOf(buyer,Deed.Market,bought.Text,seller.Id);
+        }
         Windfall(seller,price,"售予"+buyer.Name+item,buyer.Id);
         RefreshOffers(seller);RefreshOffers(buyer);
     }

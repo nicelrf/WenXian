@@ -7,11 +7,13 @@ namespace WenXian.Sim;
 public enum FactTag : byte {
     None, Attempt, Interrupted, Pill, Tended, Saved, Visit, Lesson, Forgiven,
     Crossed, Flooded, Cave, Kill, Avenged, TrialHurt, TrialWon, TrialLeft, ChildhoodFriend, FriendConflict, Airlift,
-    HeavenGrant, MeetingGift
+    HeavenGrant, MeetingGift, Milestone, Routine, LessonEnded, WildEntry, Covered, UrgentGift, FirstBrush, DualReady,
+    MeetOutcome, MissedDate, FirstStrongHunt
 }
 
 public sealed partial class Actor {
     [JsonIgnore] internal VoicePast? Recalled;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public List<int>? LessonsToReport;
 }
 
 // The biography is append-only. Fold only unseen facts, lazily, including
@@ -21,15 +23,15 @@ public sealed partial class Actor {
 internal sealed class VoicePast {
     internal struct Tie {
         public int Visits,Helped,SavedBy,Grudges,Repaid,Wounds,Lessons;
-        public long LastVisit,PreviousVisit;
-        public bool Forgiven,Ally,LetDown,Teacher,Pupil,Child;
+        public long LastVisit,PreviousVisit,LastCover;
+        public bool Forgiven,Ally,LetDown,Teacher,Pupil,Child,DualReady,Covered;
     }
     Dictionary<int,Tie>? ties;
     internal Tie With(int id)=>id>0&&ties!=null?ties.GetValueOrDefault(id):default;
     public int Read,Failures,Overcame,Setbacks,Lessons,FirstLesson=-1,LastLesson=-1,LastTaught=-1,Passed,Created,Relics;
     public int Children,LostChildren,LostKin,LostPupils,LastLostPupil,LastMate,LostMate,Grief,LastGrief;
     public int Injuries,RoadInjuries,Rescued,Helped,Kills,Demons,Clean,Crossings,Caves,TrialWins,TrialMisses,TrialRecovered;
-    public bool Flooded,MasterLost,Gift;
+    public bool Flooded,MasterLost,Gift,StrongHunt;
     public FactTag Promotion,LastKill,LastTrial;
     public HashSet<int>? FromMaster;
 
@@ -74,6 +76,7 @@ internal sealed class VoicePast {
                 case Deed.Clean:Clean++;break;
             }
             switch(f.Tag){
+                case FactTag.FirstStrongHunt:StrongHunt=true;break;
                 case FactTag.Tended:case FactTag.Airlift:Helped++;break;
                 case FactTag.Saved:Rescued++;break;
                 case FactTag.Kill:case FactTag.Avenged:Kills++;LastKill=f.Tag;break;
@@ -88,6 +91,8 @@ internal sealed class VoicePast {
             if(f.Other<=0)continue;
             var b=With(f.Other);
             switch(f.Type){
+                case Deed.Expedition when f.Tag==FactTag.Covered:b.Covered=true;b.LastCover=f.Tick;break;
+                case Deed.Learn when f.Tag==FactTag.DualReady:b.DualReady=true;break;
                 case Deed.Pupil:b.Pupil=true;break;
                 case Deed.Teacher:b.Teacher=true;break;
                 case Deed.Child:b.Child=true;break;

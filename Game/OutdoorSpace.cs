@@ -68,6 +68,8 @@ public partial class Main {
     V FindFoot(Actor a,V origin,bool flying){
         var m=world.Maps[current];
         bool wet=Swimmer(a)!=null,waiting=!a.Moving&&!formation.ContainsKey(a.Id);
+        bool leisure=waiting&&(a.Act==Work.Meditate||a.Pastime is Pastime.Play or Pastime.Chat or Pastime.Breathe||
+            a.Party is {Kind:OutingKind.Ramble,Stage:OutingStage.Pause});
         int cell=m.CellAt(origin.X,origin.Y);
         if(world.Wild&&!flying&&!wet&&!m.Land(cell))return origin;
         // Identical destinations resume their search at the first untried
@@ -84,6 +86,7 @@ public partial class Main {
                 int c=m.CellAt(p.X,p.Y);
                 if(wet){if((uint)c>=m.Cells.Length||m.Cells[c]!=0)continue;}
                 else if(!m.Land(c)||ObstructsMarket(p,waiting)||!OpenExchange(origin,p))continue;
+                else if(leisure&&!world.AllowsLeisure(a,current,p.X,p.Y))continue;
                 else if(waiting&&agents.Count<1200&&UnderCanopy(m,c,p)){shaded??=p;continue;}
             }
             nextFoot[key]=k+1;

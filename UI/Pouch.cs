@@ -188,7 +188,7 @@ public partial class Main {
         }else if(row.Volume is {} v){
             if(world.MemberOf(p) is {} court&&world.CanDonateArray(p,court,v))
                 ActionButton("献书",()=>Notice(world.DonateArray(p,court,v)?"阵法书已入阁，酬金见公账":"暂不可献书"));
-            else if(!v.Copied)ActionButton("誊抄",()=>Notice(world.CopyArray(p,v)?"誊抄一卷，已收入行囊":"当前无法誊抄"));
+            else if(!v.Copied)ActionButton("誊抄",()=>Notice(world.CopyArray(p,v)?"誊抄一卷，已收入储物袋":"当前无法誊抄"));
             else State(v.Copy?"抄本":"已誊抄");
         }else if(row.Drug>=0){
             ActionButton(row.Group==1?"查药服用":"查药材",()=>OpenMedicine(p,2,drug:row.Drug));
@@ -237,7 +237,7 @@ public partial class Main {
                 GatherPouch(p);
                 int slot=pouchRows.FindIndex(r=>r.Copy is {} c&&c.Law==id&&c.Source==p.Id);
                 if(slot>=0){index=slot/PouchPerPage;pouchSelection=pouchRows[slot];}
-                Notice("抄本已收入行囊");
+                Notice("抄本已收入储物袋");
             },1,16);
             Line(x,top+66,DetailWidth,line);
         }

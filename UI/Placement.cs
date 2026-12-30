@@ -6,14 +6,17 @@ namespace WenXian.Game;
 
 public partial class Main
 {
+    const int PlacementStrokeLimit=100;
+    const float PlacementSpacing=24;
     bool placing,stroking;
-    int dropSize=1,lastCell=-1,lastArrival;
+    int dropSize=1,lastArrival,strokeCount;
+    V? lastDropPointer;
     readonly HashSet<int> touched=new();
     readonly List<int> landingCells=new(100);
     readonly HashSet<int> searched=new();
     readonly V[] diamond=new V[4],outline=new V[5];
     void EndStroke(){
-        stroking=false;lastCell=-1;touched.Clear();
+        stroking=false;strokeCount=0;lastDropPointer=null;touched.Clear();
     }
     void EndPlacement(){
         EndStroke();placing=false;lastArrival=0;pendingBirth=null;
@@ -22,7 +25,7 @@ public partial class Main
         if(world.IsGreatWild(current)){EndPlacement();Notice("山中不生修士，请从人界遁空入山");return;}
         if(placing){EndPlacement();return;}
         selected=following=0;compassOpen=panning=false;toastLife=0;
-        placing=true;EndStroke();
+        placing=true;dropSize=1;EndStroke();
     }
     bool OnGround(){
         if(compassOpen||pointer.X<ViewLeft||pointer.X>=ViewRight||pointer.Y<86||pointer.Y>=747)return false;
@@ -42,48 +45,48 @@ public partial class Main
     // no invisible scatter and no simulation RNG in the hover path.
     void Footprint(Region m,int cell){
         landingCells.Clear();searched.Clear();
-        int count=Math.Min(dropSize,world.I("population")-world.People.Count);
+        int count=Math.Min(pendingBirth==null?dropSize:1,world.PopulationSlots);
+        if(stroking)count=Math.Min(count,PlacementStrokeLimit-strokeCount);
         if(count<=0||!m.OpenGround(cell))return;
+        if(stroking&&(touched.Contains(cell)||lastDropPointer is {} last&&
+            pointer.DistanceSquaredTo(last)<PlacementSpacing*PlacementSpacing))return;
         landingCells.Add(cell);searched.Add(cell);
         for(int head=0;head<landingCells.Count&&landingCells.Count<count;head++)
             for(int d=0;d<4&&landingCells.Count<count;d++){
                 int next=m.Adjacent(landingCells[head],d);
                 if(m.OpenGround(next)&&searched.Add(next))landingCells.Add(next);
             }
+        if(stroking)landingCells.RemoveAll(touched.Contains);
     }
-    string Obstacle(Region m,int cell)=>world.People.Count>=world.I("population")?"已达世界人口上限":
+    string Obstacle(Region m,int cell)=>world.PopulationFull?"已达世界人口上限":
         cell<0?"地图之外":m.Cells[cell] switch{
             0=>"水面无法落脚",3=>"山峰无法落脚",_=>"请选择可落脚的陆地"};
-    void PaintPeople(){
-        if(!OnGround()){lastCell=-1;return;}
+    void PaintPeople(bool first=false){
+        if(!OnGround()||strokeCount>=PlacementStrokeLimit)return;
         int cell=HoverCell();
-        if(cell<0||cell==lastCell){lastCell=cell;return;}
         var m=world.Maps[current];
-        // Fill gaps between mouse events even when the cursor crosses many
-        // small tiles per frame. Once per cell until the mouse is released.
         if(pendingBirth is {} plan){
-            if(!m.OpenGround(cell)||world.People.Count>=world.I("population")){Notice(Obstacle(m,cell));EndStroke();return;}
+            if(!m.OpenGround(cell)||world.PopulationFull){Notice(Obstacle(m,cell));EndStroke();return;}
             string error=world.CheckPlan(plan);
             if(error!=""){Open(Page.Custom);Notice(error);return;}
             int id=world.SpawnAt(current,cell,plan).Id;
             EndPlacement();Select(id);toastLife=0;return;
         }
-        int from=lastCell<0?cell:lastCell;
-        int dx=cell%m.Width-from%m.Width,dy=cell/m.Width-from/m.Width;
-        int steps=Math.Max(1,Math.Max(Math.Abs(dx),Math.Abs(dy)));
-        for(int i=1;i<=steps;i++){
-            int center=from+(int)Math.Round(i*dx/(double)steps)+m.Width*(int)Math.Round(i*dy/(double)steps);
-            if(touched.Contains(center))continue;
-            Footprint(m,center);
-            if(landingCells.Count==0){
-                if(lastCell<0)Notice(Obstacle(m,center));
-                continue;
-            }
-            foreach(int c in landingCells)if(touched.Add(c))lastArrival=world.SpawnAt(current,c).Id;
-            toastLife=0;
+        // Stamp only at the cursor. A single mouse event may cross hundreds of tiles.
+        Footprint(m,cell);
+        if(landingCells.Count==0){
+            if(first)Notice(Obstacle(m,cell));
+            return;
         }
-        lastCell=cell;
+        foreach(int c in landingCells){
+            lastArrival=world.SpawnAt(current,c).Id;
+            touched.Add(c);
+        }
+        strokeCount+=landingCells.Count;
+        lastDropPointer=pointer;toastLife=0;
     }
+    string WorldPopulationText()=>world.UnlimitedPopulation?$"{world.People.Count:N0}  ·  不限":
+        $"{world.People.Count:N0}  /  {world.PopulationLimit:N0}";
     void PlacementHud(){
         var m=world.Maps[current];
         Panel(18,748,1404,65,true);
@@ -100,20 +103,26 @@ public partial class Main
             birth=pendingBirth??new();Open(Page.Custom);
         },pendingBirth==null?5:4);
         string name=pendingBirth?.Name.Trim()??"";
-        T(957,787,pendingBirth==null?"点放或拖动  ·  随机炼气":name==""?"定制一人  ·  点选草地或林地":Short(name,8)+"  ·  选点",16,mute,247);
+        string hint=pendingBirth!=null?(name==""?"定制一人  ·  点选草地、林地或山谷":Short(name,8)+"  ·  选点"):
+            !stroking?$"点放或拖放  ·  每笔限 {PlacementStrokeLimit} 人":
+            strokeCount>=PlacementStrokeLimit?$"本笔已满 {PlacementStrokeLimit} 人  ·  松开再投":$"本笔已投 {strokeCount} / {PlacementStrokeLimit} 人";
+        T(957,787,hint,16,strokeCount>=PlacementStrokeLimit?jade:mute,247);
         Btn(1210,762,93,37,"看上一位",()=>{
             if(world.Get(lastArrival) is {} a)Select(a.Id);else Notice("本次还没有在世的新修士");
         },5);
         Btn(1313,762,89,37,"完成",EndPlacement,4);
         Panel(992,824,430,60,true);
-        int limit=world.I("population"),total=world.People.Count;
+        bool full=world.PopulationFull;
         T(1018,856,"世界人口",16,mute,101);
-        T(1394,857,$"{total:N0}  /  {limit:N0}",21,total>=limit?red:jade,250,2,true);
-        Fill(1018,868,376,4,new Color(mute,.21f));
-        if(total>0)Fill(1018,868,Math.Clamp(376f*total/Math.Max(1,limit),2f,376f),4,total>=limit?red:jade);
-        if(!OnGround())return;
+        T(1394,857,WorldPopulationText(),21,full?red:jade,250,2,true);
+        if(!world.UnlimitedPopulation){
+            Fill(1018,868,376,4,new Color(mute,.21f));
+            if(world.People.Count>0)Fill(1018,868,Math.Clamp(376f*world.People.Count/world.PopulationLimit,2f,376f),4,full?red:jade);
+        }
+        if(!OnGround()||panning)return;
         int cell=HoverCell();Footprint(m,cell);
         bool ok=landingCells.Count>0;
+        if(stroking&&!ok&&m.OpenGround(cell)&&!full)return;
         string caption=ok?$"{toolNames[m.Cells[cell]]}  {cell%m.Width},{cell/m.Width}   ·   灵气 {m.Qi(cell,world.Tick):F2}   ·   +{landingCells.Count} 人":Obstacle(m,cell);
         Color tone=ok?new Color("fff4a9"):new Color("ff9981");
         if(ok){

@@ -64,18 +64,18 @@ internal static class SavedHistory
         using var reader=new BinaryReader(buffer,Utf8,leaveOpen:true);
         var histories=ReadFacts(reader);
         var world=JsonSerializer.Deserialize<World>(buffer,Body)??throw new InvalidDataException("卷宗为空");
-        if(histories.Length!=world.People.Count)throw new InvalidDataException("生平人数不符");
-        for(int i=0;i<histories.Length;i++){
+        if(histories.Count!=world.People.Count)throw new InvalidDataException("生平人数不符");
+        for(int i=0;i<histories.Count;i++){
             var p=world.People[i];
             if(histories[i].Id!=p.Id)throw new InvalidDataException("生平归属不符");
             p.History=histories[i].Facts;
         }
         return world;
     }
-    internal static (int Id,List<Fact> Facts)[] ReadFacts(BinaryReader reader){
+    internal static List<(int Id,List<Fact> Facts)> ReadFacts(BinaryReader reader){
         int count=reader.Read7BitEncodedInt();
-        if(count is <0 or >10000)throw new InvalidDataException("生平人数异常");
-        var histories=new (int,List<Fact>)[count];
+        if(count<0)throw new InvalidDataException("生平人数异常");
+        var histories=new List<(int Id,List<Fact> Facts)>(Math.Min(count,10000));
         var texts=new List<string>();
         for(int i=0;i<count;i++){
             int owner=reader.Read7BitEncodedInt(),n=reader.Read7BitEncodedInt();
@@ -83,7 +83,7 @@ internal static class SavedHistory
             // Reserve a few upcoming arrivals. Never allocate an unbounded
             // array from a count supplied by the file.
             var facts=new List<Fact>(Math.Min(n,4096)+8);
-            histories[i]=(owner,facts);
+            histories.Add((owner,facts));
             long id=0,tick=0;
             for(int j=0;j<n;j++){
                 id+=reader.Read7BitEncodedInt64();

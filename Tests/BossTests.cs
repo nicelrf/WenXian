@@ -2,7 +2,7 @@ namespace WenXian.Sim;
 public sealed partial class World {
     static void BossChecks(Rules rules,Action<bool,string> check){
         World Make(int seed,int cap=48)=>new(seed,0,rules,new(rules.Default){
-            ["wildsRenew"]=1,["wildsRoam"]=100,["visitors"]=0,["wildsLimit"]=cap,["escape2"]=400,["risk"]=0},
+            ["wildsRenew"]=1,["visitors"]=0,["wildsLimit"]=cap,["escape2"]=400,["risk"]=0},
             [Region.Generate(seed,0,64,64,pixels:Enumerable.Repeat((byte)1,4096).ToArray())],greatWild:true);
         World Read(World w)=>Storage.Decode(Storage.Encode(w),rules);
         bool Unique(World w){

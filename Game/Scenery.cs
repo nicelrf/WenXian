@@ -10,8 +10,9 @@ public partial class Main
     // Dense crowds are sorted by projected foot position (quarter pixels)
     // without moving the actors or allocating a new instance buffer per frame.
     readonly int[] depthOffsets=new int[4800];
-    readonly (V v,Actor a,Facing facing,bool flying)[] orderedAgents=new (V,Actor,Facing,bool)[10000];
+    (V v,Actor a,Facing facing,bool flying)[] orderedAgents=new (V,Actor,Facing,bool)[10000];
     void OrderCrowd(){
+        if(agents.Count>orderedAgents.Length)Array.Resize(ref orderedAgents,agents.Capacity);
         Array.Clear(depthOffsets);
         static int Bucket(V v)=>(int)((v.Y+41)*4); // Includes partially visible hats at max zoom.
         foreach(var pair in agents)depthOffsets[Bucket(pair.v)]++;
@@ -279,6 +280,21 @@ public partial class Main
             Material=mapWardrobe.Material;
         }
     }
+    bool HasMeetMat(Actor a)=>meetCast.Count!=0&&meetCast.TryGetValue(a.Id,out var attendee)&&attendee.Mat>0;
+    bool HasGroundMat(Actor a)=>agents.Count<400&&zoom>=.63f&&a.Party is {Stage:OutingStage.Pause} party&&
+        RestingTogether(party.Activity)&&socialParts.ContainsKey(a.Id);
+    void DrawContactShade(V foot,Actor a,float size){
+        if(Swimmer(a)!=null||a.Rescuing!=0||HasMeetMat(a)||HasGroundMat(a))return;
+        bool clipToLand=floor.Visible&&!Arena&&!WatchingInside(a);
+        if(clipToLand){
+            var map=world.Maps[current];
+            var at=(foot-new V(720,450))/zoom+camera;
+            clipToLand=!map.Bridges.Contains(map.CellAt(at.X,at.Y));
+        }
+        bool seated=!a.Moving&&(Sitting(a)||WatchingInside(a)&&a.Act==Work.Rest);
+        float width=seated?(a.Child?.26f:.34f):(a.Child?.19f:.25f);
+        batch.ContactShade(art.Shade,foot,size*width,footShadow.A,clipToLand);
+    }
     void DrawScene(){
         EnsureWardrobe();
         sceneFrame++;
@@ -342,8 +358,7 @@ public partial class Main
                 batch.Draw(art.Shade,at+new V(.5f,.5f)*size,size*(.35f+.11f*attendee.Seat),new Color(footShadow,.61f));
                 continue;
             }
-            if(!airborne&&agents.Count<400&&zoom>=.63f&&a.Party is {Stage:OutingStage.Pause} party&&
-               RestingTogether(party.Activity)&&socialParts.ContainsKey(a.Id)){
+            if(!airborne&&HasGroundMat(a)&&a.Party is {} party){
                 var front=gatheringSpots.TryGetValue(party,out var spot)?
                     ((Screen(spot.X,spot.Y)-v)*new V(1,2)).Normalized():V.Zero;
                 var mat=contact+new V(front.X*2.3f,front.Y*1.25f-1.08f)*size;
@@ -351,6 +366,7 @@ public partial class Main
                 batch.Prop(TourPiece.Rush,mat,size*.86f,opacity:.75f);
                 continue;
             }
+            if(!airborne)continue;
             if(airborne&&a.Mode is Way.Sword or Way.Boat or Way.Escape or Way.Flight){
                 var pose=world.DisplayMotion(a,Math.Min(carry,1));
                 contact.Y+=FlightHeight(a,pose,size);lift=pose.Lift;
@@ -405,6 +421,9 @@ public partial class Main
             if(depth>v.Y)FootRing(v,a,true);
             batch.Stride=FootDelta(a);
             bool distant=Distant(a);
+            // The contact shadow and the body use the same depth and the
+            // same committed step, including frames rendered by the shader.
+            if(!dense&&!distant&&!flying)DrawContactShade(v,a,size);
             if(batch.Mask!=null){
                 float height=distant?marker.Size.Y:PersonHeight(a)*size;
                 if(!distant&&Sitting(a)&&!a.Moving)height*=.74f;
@@ -473,22 +492,37 @@ public partial class Main
         DrawBattleEffects(false);
         DrawRoofPins();
         foreach(var (v,a,_,flying) in agents)if((a.Id==selected||a.Star)&&!Swings(a)&&!roofPins.ContainsKey(a.Id)){
-            if(HideMeetMark(a))continue;
+            if(HideMeetMark(a)||!a.Star&&world.HostileToControl(a))continue;
             var pos=flightMarks.GetValueOrDefault(a.Id,v);
             var mark=pos-new V(0,(PersonHeight(a)+4)*size);
             if(a.Guardian!=0&&mark.Y<192)mark=pos-new V(0,(a.Child?32:44)*size);
             DrawCircle(mark,3*size,a.Id==selected?new Color("fff7ba"):sun);
         }
-        if(world.PossessedId!=0)DrawHostileNames(size);
     }
-    void DrawHostileNames(float size){
+    void DrawHostileNames(List<Rect2> taken){
+        if(world.PossessedId==0)return;
+        const int fontSize=16;
+        var topBar=new Rect2(16,16,904,74);
+        float ascent=serif.GetAscent(fontSize),height=Mathf.Ceil(serif.GetHeight(fontSize))+4;
         foreach(var (foot,id,tiny) in rendered){
             if(world.Get(id) is not {} person||!world.HostileToControl(person)||roofPins.ContainsKey(id))continue;
-            int fontSize=(int)Math.Clamp(14+size*2,15,21);
-            var point=flightMarks.GetValueOrDefault(id,foot)-V.Down*(tiny?10:PersonHeight(person)*size+12);
-            point.X-=Measure(person.Name,fontSize)*.5f;
-            DrawStringOutline(body,point,person.Name,HorizontalAlignment.Left,-1,fontSize,5,new Color("321315f4"));
-            DrawString(body,point,person.Name,HorizontalAlignment.Left,-1,fontSize,new Color("ff7775"));
+            float lift=PersonHeight(person)*PersonSize;
+            var anchor=flightMarks.GetValueOrDefault(id,foot)-V.Down*(tiny?9:
+                person.Star?lift+7*PersonSize+4:lift*.9f+6);
+            float width=Mathf.Ceil(TextWidth(serif,person.Name,fontSize))+6;
+            float left=ViewLeft+4,right=ViewRight-4-width;
+            if(!displayBounds.Grow(8).HasPoint(anchor)||left>right)continue;
+            float x=Mathf.Round(Math.Clamp(anchor.X-width*.5f,left,right));
+            var bounds=new Rect2(x,Mathf.Round(anchor.Y-ascent-2),width,height);
+            for(int row=0;row<2;row++,bounds.Position-=V.Down*(height+2)){
+                if(!displayBounds.Encloses(bounds))break;
+                if(topBar.Intersects(bounds)||OverlapsLabel(taken,bounds.Grow(2)))continue;
+                var point=new V(x,bounds.Position.Y+ascent+2).Round();
+                DrawStringOutline(serif,point,person.Name,HorizontalAlignment.Center,width,fontSize,3,new Color("301b1af2"));
+                DrawString(serif,point,person.Name,HorizontalAlignment.Center,width,fontSize,new Color("ff9d86"));
+                taken.Add(bounds);
+                break;
+            }
         }
     }
     // A roof hides people behind solid pixels only. Never select someone through it.

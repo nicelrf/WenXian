@@ -44,6 +44,11 @@ public partial class Main {
             for(int n=0;n<count&&free;n++){
                 var start=feet[n];
                 if(!OpenExchange(start,start+step)){free=false;break;}
+                var runner=agents[lanes[n]].a;
+                for(int i=1;i<=4;i++){
+                    var foot=start+step*(i*.25f);
+                    if(!world.AllowsLeisure(runner,current,foot.X,foot.Y)){free=false;break;}
+                }
                 for(int j=0;j<count;j++)if(n!=j&&EntersRun(start,step,feet[j])){free=false;break;}
             }
             if(free){offset=step;break;}

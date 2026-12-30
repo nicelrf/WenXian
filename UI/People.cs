@@ -368,7 +368,7 @@ public partial class Main
     void Places(){
         var m=world.Maps[browse];var actor=world.Get(selected);
         string guide=world.Maps.Length==1?"选择要前往的地点。":"切换下方地图选择目的地。结丹起可在遁术范围内跨界，飞剑与飞舟只在本界使用。";
-        Modal(sub==1?"引路":"山川志",sub==1?guide:$"投放成年炼气修士。全世界共 {world.People.Count:N0} / {world.I("population"):N0} 人，含跨界在途者。");
+        Modal(sub==1?"引路":"山川志",sub==1?guide:$"投放成年炼气修士。全世界人口 {WorldPopulationText()}，含跨界在途者。");
         MapTabs();
         if(world.IsGreatWild(browse)&&sub!=1){
             T(720,397,"此界只栖妖兽，修士须经人界遁空往返。",22,ink,780,1);
@@ -428,7 +428,7 @@ public partial class Main
             else{
                 Btn(x+256,y+16,76,37,"定位",()=>{selected=0;Open(Page.Game);Locate(j);});
                 Btn(x+343,y+16,81,37,"选点投放",()=>{
-                    if(world.People.Count>=world.I("population")){Notice("已达全世界人口上限");return;}
+                    if(world.PopulationFull){Notice("已达全世界人口上限");return;}
                     Open(Page.Game);TogglePlacement();Locate(j);
                 },1);
             }

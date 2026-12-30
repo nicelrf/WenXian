@@ -2,9 +2,9 @@ namespace WenXian.Sim;
 
 public sealed partial class TerrainBrush
 {
-    // Four terrain values fit in two bits. Keep only touched tiles and share
+    // Pack two terrain values in each byte. Keep only touched tiles and share
     // their storage between undo and redo. Pages belong to this edit session.
-    const int HistoryLimit=24,Side=32,TileBytes=Side*Side/4,PageTiles=16;
+    const int HistoryLimit=24,Side=32,TileBytes=Side*Side/2,PageTiles=8;
     readonly int columns;
     readonly bool[] touched;
     sealed class Snapshot {
@@ -59,21 +59,17 @@ public sealed partial class TerrainBrush
         int w=Math.Min(Side,Draft.Width-x),h=Math.Min(Side,Draft.Height-y);
         for(int j=0;j<h;j++){
             var row=Draft.Cells.AsSpan((y+j)*Draft.Width+x,w);
-            int b=j*(Side/4),i=0;
-            for(;i<=w-4;i+=4,b++){
+            int b=j*(Side/2),i=0;
+            for(;i<=w-2;i+=2,b++){
                 byte old=block[b];
-                block[b]=(byte)(row[i]|row[i+1]<<2|row[i+2]<<4|row[i+3]<<6);
+                block[b]=(byte)(row[i]|row[i+1]<<4);
                 if(!swap)continue;
-                row[i]=(byte)(old&3);row[i+1]=(byte)((old>>2)&3);
-                row[i+2]=(byte)((old>>4)&3);row[i+3]=(byte)(old>>6);
+                row[i]=(byte)(old&15);row[i+1]=(byte)(old>>4);
             }
             if(i==w)continue;
-            int tail=block[b],bits=0;
-            for(int shift=0;i<w;i++,shift+=2){
-                bits|=row[i]<<shift;
-                if(swap)row[i]=(byte)((tail>>shift)&3);
-            }
-            block[b]=(byte)bits;
+            byte tail=block[b];
+            block[b]=row[i];
+            if(swap)row[i]=tail;
         }
     }
 

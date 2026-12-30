@@ -20,11 +20,18 @@ public sealed partial class World {
         var p=f.Person;
         p.Encounter=null;p.Since=Tick;p.Until=Tick+Month;p.Why="收兵，暂歇调息";
     }
-    void SaveSortie(FieldRow row,Duel record,bool pending,Actor? departed){
+    void SaveSortie(FieldRow row,Duel record,bool pending,Actor? departed,bool closingAtPost=false){
         var p=row.Person;
         CountSortie(record);CountWarDuel(record);
         DuelResolved?.Invoke(record);
         if(p==departed||pending||p.End<=Tick)return;
+        if(!closingAtPost){
+            string outcome=row.State.Escaped?"施术脱身":row.State.Out&&row.State.Loss>0?"负伤撤出":
+                row.Body.Withdrawing?"主动离开战圈":"随队收兵";
+            string opposition=record.Second>0?$"，与{Who(record.Second)}交锋":"";
+            LifeEvent(p,Deed.Duel,$"在{Place(record.Site)}参加宗战{opposition}，此番{outcome}",
+                row.State.Out?"这一阵已打不下去，先想办法保住性命。":"这一阵已收兵，方才的攻守还得回想一遍。",record.Second);
+        }
         p.DuelReady=Tick+Month*I("duelWait");
         if(row.State.Loss>0){
             Wound(p,row.State.LastHit,row.State.Loss);
@@ -46,7 +53,7 @@ public sealed partial class World {
             Winner=!stopped&&u.Out?opponent:0,
             Result=note};
     }
-    void EndField(Campaign war,bool stopped,Actor? departed=null,int site=-1){
+    void EndField(Campaign war,bool stopped,Actor? departed=null,int site=-1,HashSet<int>? atPost=null){
         var field=FieldOf(war,site);
         if(field.Count==0)return;
         foreach(var r in field)LeaveLine(r);
@@ -78,13 +85,16 @@ public sealed partial class World {
                 report=report with{Result=report.Result.Replace("守至收兵",r.Person.Why)};
             }
             if(hunters.Contains(r.Id))report=report with{Result=report.Result.Replace("守至收兵","乘胜追击")};
-            SaveSortie(r,report,onward||hunters.Contains(r.Id),departed);
+            SaveSortie(r,report,onward||hunters.Contains(r.Id),departed,atPost?.Contains(r.Id)==true);
         }
     }
     void RemoveFromLine(Duel d,Actor leaving,bool terrain){
         if(Campaigns.Find(w=>w.Id==d.CampaignId) is not {} c)return;
         var field=FieldOf(c,d.Site);
         var row=field.Find(r=>r.Id==leaving.Id)!;
+        if(terrain&&leaving.End>Tick)
+            LifeEvent(leaving,Deed.Duel,$"在{Place(d.Site)}与{Who(row.Focus)}交战时，因地形变化退出战场",
+                "脚下的战场已不能立足，先退到能站稳的地方。",row.Focus);
         if(!field.Exists(r=>r!=row&&r.State.Red==row.State.Red&&r.Up)){
             EndField(c,true,leaving,d.Site);return;
         }

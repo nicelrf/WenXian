@@ -128,6 +128,7 @@ public sealed partial class Region
         float rock=Level(stone.AsSpan(0,n),100-mountains),wood=Level(wet.AsSpan(0,n),100-forest);
         for(int i=0;i<n;i++)if(Cells[i]!=0)
             Cells[i]=(byte)(stone[i]>=rock?3:wet[i]>=wood?2:1);
+        if(mountains>0)CarveValleys();
     }
 
     void EnsureIslands(int span,Random rng){

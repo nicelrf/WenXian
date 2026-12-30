@@ -113,20 +113,26 @@ public sealed partial class World {
             return;
         }
     }
-    void ReleaseFlight(Actor passenger,string reason){
+    void ReleaseFlight(Actor passenger,string reason,bool interrupted=false,bool selfEscape=false){
         if(passenger.Rescue is not {} f)return;
         passenger.Rescue=null;
         if(Get(f.Helper) is {} a&&a.Rescuing==passenger.Id){
             a.Rescuing=0;a.Why=reason;a.Until=Tick+1;
+            if(interrupted&&f.Store==null&&a.End>Tick)
+                LifeEvent(a,Deed.Aid,$"飞往接应{passenger.Name}，{reason}","这一趟接应没有按原先的打算收场。",passenger.Id);
         }
+        if(interrupted&&f.Store==null&&passenger.End>Tick&&Get(passenger.Id)==passenger)
+            LifeEvent(passenger,Deed.Aid,$"受困时获{Who(f.Helper)}飞来接应，{reason}",
+                selfEscape?"总算自己脱了险，有机会得向前来接应的人报一声平安。":
+                "接应中途变了，我得照眼下的情形设法脱困。",f.Helper);
     }
     void LostRescuer(Actor a){
-        if(a.Rescue!=null)ReleaseFlight(a,"未能救下"+a.Name);
+        if(a.Rescue!=null)ReleaseFlight(a,"未能救下"+a.Name,true);
         if(a.Rescuing>0&&Get(a.Rescuing) is {} p){
             var pos=MotionAt(p);
             bool ore=p.Rescue?.Store!=null;
             bool held=p.Rescue is {} f&&Tick>=f.Grip;
-            ReleaseFlight(p,"接应中断");
+            ReleaseFlight(p,"接应中断",true);
             if(ore){p.Why="接应中断，保管矿款";p.Until=Tick+1;}
             var map=Area[p.Site];var m=Maps[map];
             if(held&&!p.Trapped){
@@ -148,7 +154,7 @@ public sealed partial class World {
     bool AdvanceFlight(Actor p){
         if(p.Rescue is not {} f)return false;
         if(Get(f.Helper) is not {} a||!f.Equipped(a)){
-            ReleaseFlight(p,"失去飞行手段");return false;
+            ReleaseFlight(p,"施救者失去飞行手段，接应中断",true);return false;
         }
         SpendFlight(a,f.Mode,f.Left(Tick-1)-f.Left(Tick),f.Capacity);
         if(Tick<=f.Reach&&f.OutWater is {} outward)
@@ -171,7 +177,8 @@ public sealed partial class World {
             return true;
         }
         if(Tick>=f.Land){
-            if(p.Trapped)FinishShift(p,Mines[p.InMine]);
+            bool trapped=p.Trapped;
+            if(trapped)CompleteMineShift(p,Mines[p.InMine]);
             // Set down side by side inside the same walkable cell.
             var (bx,by)=Maps[Area[f.Bank]].Point(Cell(f.Bank));
             int shift=MotionAt(a).Facing is Facing.East or Facing.NorthEast or Facing.SouthEast?-9:9;
@@ -182,9 +189,12 @@ public sealed partial class World {
             ReleaseFlight(p,"带"+p.Name+"同乘返岸");
             p.Why="获"+a.Name+"救助，同乘平安返岸";
             if(MemberOf(p) is {WildCourt:true} sect&&MemberOf(a)==sect)Attach(p,5);
-            FactOf(p,Deed.Aid,p.Why,a.Id,tag:FactTag.Saved);
-            FactOf(a,Deed.Aid,"救下"+p.Name+"，同乘平安返岸",p.Id,tag:FactTag.Airlift);
+            FactOf(p,Deed.Aid,trapped?$"困在矿洞时获{a.Name}飞行接应，平安脱险":p.Why,a.Id,tag:FactTag.Saved);
+            FactOf(a,Deed.Aid,trapped?$"飞行接出矿洞里受困的{p.Name}":"救下"+p.Name+"，同乘平安返岸",p.Id,tag:FactTag.Airlift);
             RescueOutcome(a,p,true,KnownBeforeRescue(a,p));
+            React(p,trapped?$"{a.Name}赶来把我接出了矿洞，这下总算能喘口气。":
+                $"脚下终于踩到了岸。多亏{a.Name}赶来接应。",ThoughtKind.TurningPoint);
+            React(a,trapped?$"已经把{p.Name}带出了矿洞。":$"终于把{p.Name}带回岸上，两个人都落了地。",ThoughtKind.TurningPoint);
             if(p.RestAfterEscape>0)ResumeCare(p,"获救上岸，继续养伤");
             ShowMoment(Gesture.Rescue,a,p);
             return true;

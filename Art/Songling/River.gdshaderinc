@@ -1,6 +1,7 @@
 uniform sampler2D lawn : filter_linear_mipmap, repeat_enable;
 uniform sampler2D woods : filter_linear_mipmap, repeat_enable;
 uniform sampler2D cliffs : filter_linear_mipmap, repeat_enable;
+uniform sampler2D valley : filter_linear_mipmap, repeat_enable;
 uniform sampler2D lake : filter_linear, repeat_enable;
 uniform sampler2D soil : filter_linear, repeat_enable;
 uniform vec2 view_size=vec2(1440.,900.);
@@ -61,7 +62,7 @@ void fragment(){
     float detail=smoothstep(.085,.54,scale);
     vec2 bend=meander(world)*detail;
     vec2 at_bank=grid+bend;
-    vec3 land=texture(field,at_bank/dim).rgb;
+    vec4 land=texture(field,at_bank/dim);
     // Field B rises by 32/255 per cell. If any of the 3x3 contour taps
     // touches land, the bilinear distance is at most three cells. Beyond
     // four, skip the four contour fetches and the unbent tile lookup.
@@ -110,8 +111,22 @@ void fragment(){
         }
     }else{
         float grove=smoothstep(.19,.84,land.g+.13*m);
-        float rock=smoothstep(.84,.98,land.g);
+        ivec2 tile=ivec2(clamp(floor(grid),vec2(0.),dim-vec2(1.)));
+        float valley_tile=texelFetch(field,tile,0).a;
+        float bed_edge=texture(field,(grid+.36*bend)/dim).a;
+        float bed=mix(land.a,mix(smoothstep(.16,.84,bed_edge),valley_tile,.12),detail);
+        float peak=smoothstep(.84,.98,land.g);
+        float rock=max(peak,bed);
         vec3 cliff=texture(cliffs,tex).rgb;
+        // Raised rock shoulders catch the light. The damp foot and the
+        // lower part of the slope deepen towards the centre of the pass.
+        if(bed>0.){
+            float shoulder=texture(field,(grid-vec2(.62,.34))/dim).g;
+            float shade=smoothstep(.73,1.,shoulder);
+            vec3 floor_stone=texture(valley,tex).rgb;
+            floor_stone*=vec3(.99,1.02,1.05)*(1.-.19*shade);
+            cliff=mix(cliff,floor_stone,bed);
+        }
         vec3 sungrass=mix(vec3(.332,.506,.291),vec3(.713,.77,.383),smoothstep(.46,.91,grass.g));
         vec3 base=mix(grass*vec3(.89,.9,.875),sungrass,.3);
         base=mix(base,mix(texture(woods,tex).rgb,vec3(.164,.34,.249),.22),grove);
@@ -125,12 +140,13 @@ void fragment(){
             float sun=texture(field,(grid+lightstep)/dim).g;
             float shade=texture(field,(grid-lightstep)/dim).g;
             float canopy=smoothstep(.16,.77,land.g);
-            float stone=smoothstep(.84,.99,land.g);
+            float stone=max(smoothstep(.84,.99,land.g),bed);
             float tint=flecks(plane/295.).a+.58*sky;
             vec3 hills=mix(vec3(.517,.641,.361),vec3(.169,.399,.306),canopy);
             hills+=vec3(.175,.13,.034)*tint;
             vec3 ridge=mix(vec3(.327,.42,.409),vec3(.722,.732,.64),
                            smoothstep(-.56,.49,sky+tint*.43));
+            ridge=mix(ridge,vec3(.57,.60,.53)+tint*.082,bed);
             vec3 distant=mix(hills,ridge,stone)+.108*(sun-shade);
             color=mix(distant,base,detail);
         }

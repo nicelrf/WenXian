@@ -98,7 +98,9 @@ public partial class Main {
                 // slot that the traffic solver may assign on the opposite rim.
                 var d=(anchors[i]-to)*new V(1,2);
                 var approach=(starts[i]-at)*new V(1,2);
+                var member=world.Get(o.Members[(lead+i)%n])!;
                 if(d.LengthSquared()>92*92||approach.LengthSquared()>144*144||!Vacant(to)||ObstructsMarket(to,true)||
+                    !world.AllowsLeisure(member,current,at.X,at.Y)||!world.AllowsLeisure(member,current,to.X,to.Y)||
                     !OpenExchange(at,to)||!OpenExchange(starts[i],to)){open=false;break;}
             }
             if(!open)continue;

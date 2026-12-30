@@ -162,7 +162,11 @@ public sealed partial class World {
         item.Wear=capacity;
         UpdateBonus(p,item,before);
         if(p.TradingAt>=0&&item.Info.Slot==BodySlot.Weapon)RefreshOffers(p);
-        GearNote(p,$"{item.Info.Name}（编号 {item.Id}）在交战中破损，待维修"+(before.Months>0?"，延寿仍在":""));
+        string note=$"{item.Info.Name}（编号 {item.Id}）在交战中破损，待维修"+(before.Months>0?"，延寿仍在":"");
+        if(item.Equipped&&before.Months>0&&p.End-(long)before.Months*Month<=Tick){
+            p.Shop.Note(Tick,note);
+            LifeEvent(p,Deed.Equipment,note+"，当前仍靠此物续命","好在损的是装备的耐久，续命的效力还在。得尽早修好。");
+        }else GearNote(p,note);
     }
     void WearOnStrike(Actor p,string move){
         if(p.Wearing(BodySlot.Weapon) is {} item&&item.Info.Name==move)

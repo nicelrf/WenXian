@@ -127,11 +127,14 @@ public sealed partial class World {
     }
     void Harvest(Actor p,HerbSpot h){
         var m=Maps[h.Map];
+        int source=p.SearchHerb is {} trail&&trail.Map==h.Map&&trail.Kind==h.Kind&&trail.Cell==h.Cell&&
+            trail.Result is HerbResult.Following or HerbResult.Seen?trail.Source:0;
+        bool shared=MountainParty(p);
         Regrowth[PlotKey(h.Map,h.Cell%m.Width/HerbBlock,h.Cell/m.Width/HerbBlock)]=Tick+h.Months*Month;
         RememberHerb(p,h with{Ripe=Tick+h.Months*Month});
         if(p.SearchHerb is {Result:HerbResult.Seen} track&&track.Kind==h.Kind)
             p.SearchHerb=new(h.Map,h.Cell,h.Kind,Tick,0,HerbResult.Collected);
-        if(MountainParty(p)){
+        if(shared){
             for(int i=0;i<h.Yield;i++){
                 var recipient=MountainLootRecipient(p);
                 MakeDrug(recipient,h.Kind,h.Map,h.Cell,1,maker:p.Id);
@@ -140,8 +143,11 @@ public sealed partial class World {
             }
         }else MakeDrug(p,h.Kind,h.Map,h.Cell,h.Yield);
         if(p.Shop.Project is {} d&&ForgeNeed(p,h.Kind)>0)TraceForge(p,d,"采集"+Medicine.Names[h.Kind]);
-        string log=$"在{m.Name}{h.Habitat}采得{Medicine.Names[h.Kind]} × {h.Yield}";
-        FactOf(p,Deed.Craft,log,personal:true);
+        string log=$"在{m.Name}{h.Habitat}采得{Medicine.Names[h.Kind]} × {h.Yield}"+(shared?"，按队伍轮分":"");
+        if(source>0&&(h.Kind==WildLotus||NeedsRestoring(p)||p.InjuryUntil>Tick))
+            LifeEvent(p,Deed.Craft,$"循{Who(source)}所告药点，"+log,
+                $"{Who(source)}给的线索果然靠得住，总算采到了{Medicine.Names[h.Kind]}。",source);
+        else FactOf(p,Deed.Craft,log,personal:true);
         p.Shop.Note(Tick,log);
         RefreshOffers(p);
     }

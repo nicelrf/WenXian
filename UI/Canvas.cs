@@ -135,8 +135,10 @@ public partial class Main
         }
         (V v,int id,bool tiny) which=default;
         if(selected!=0)foreach(var item in rendered)if(item.id==selected){which=item;break;}
-        var nameAt=which.v-new V(0,PersonSize*PersonHeight(world.Get(selected))+26);
-        bool showName=which.id!=0&&which.id!=world.PossessedId&&which.v.X>=ViewLeft&&which.v.X<ProfileLeft&&which.v.Y is >=84 and <822;
+        var person=world.Get(which.id);
+        var nameAt=which.v-new V(0,PersonSize*PersonHeight(person)+26);
+        bool showName=person!=null&&which.id!=world.PossessedId&&!world.HostileToControl(person)&&
+            which.v.X>=ViewLeft&&which.v.X<ProfileLeft&&which.v.Y is >=84 and <822;
         string captionName=showName?world.Who(selected):"";
         bool tracking=following==selected;
         float nameWidth=showName?Math.Clamp(TextWidth(serif,captionName,17)+(tracking?56:30),110,202):0;
@@ -170,7 +172,8 @@ public partial class Main
                 if(!barMenu&&!rateMenu&&(!AtlasShown||!world.IsGreatWild(current)))
                     taken.Add(new Rect2(AtlasShown?328:188+region.Name.Length*17,AtlasShown?189:104,134,39));
             }
-            if(showWild)DrawWildCaptions(taken);
+            DrawHostileNames(taken);
+            if(showWild)DrawWildStatus(taken);
             ResourcePins(region,taken);
             if(world.Mountains!=null)MountainGateLabels(taken);
             FieldLabels(region,taken);
@@ -210,6 +213,8 @@ public partial class Main
                     MapGlimpse(a);
                 }
             }
+            if(showWild&&OverMap&&!GuidingDodge&&!compassOpen&&!InToolStrip(pointer)&&WildAtPointer() is {} beast)
+                WildHoverHint(beast);
         }
     }
 }

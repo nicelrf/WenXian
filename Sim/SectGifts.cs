@@ -92,7 +92,7 @@ public sealed partial class World {
         if(site<0||p.Site==site)return "暂时无法前往对方库房";
         var gift=quote with{Envoy=p.Id,Destination=site};
         string purpose=gift.SeeksPeace?"送礼求和":"送礼";
-        issue=BeginGiftTrip(s,trip,site,$"奉{s.Name}之命，{trip.Travel}携{gift.Amount}灵石前往{peer.Name}库房{purpose}");
+        issue=BeginGiftTrip(s,trip,site,$"奉{s.Name}之命，携{gift.Amount}枚灵石前往{peer.Name}库房{purpose}（{trip.Travel}）");
         if(issue!="")return issue;
         p.Journey=1;p.Depth=0;p.Focus=site;
         Local[p.Site].Remove(p);
@@ -100,12 +100,13 @@ public sealed partial class World {
         s.Stones-=gift.Amount;
         PostVault(s,-gift.Amount,"送礼予"+peer.Name,p.Id);
         string origin=mandate?"天道命":"宗主议定，";
-        string text=$"{origin}{s.Name}遣{p.Name}携{gift.Title}{gift.Amount}灵石往{peer.Name}";
-        if(gift.SeeksPeace)text+="送礼求和";
+        string text=$"{origin}{s.Name}遣{p.Name}前往{peer.Name}";
+        text+=gift.SeeksPeace?"送礼求和":"送礼";
+        text+=$"，以{gift.Amount}枚灵石为{gift.Title}";
         if(trip.Mode!=Way.Field)text+="（"+trip.Travel+"）";
         CourtEvent(s,text,p.Id,peer,"送礼");
-        FactOf(p,Deed.Membership,text,personal:true);
-        if(s.Leader!=p.Id&&Get(s.Leader) is {} chief)FactOf(chief,Deed.Membership,text,p.Id,personal:true);
+        FactOf(p,Deed.Membership,text,personal:true,tag:FactTag.Routine);
+        if(s.Leader!=p.Id&&Get(s.Leader) is {} chief)FactOf(chief,Deed.Membership,text,p.Id,personal:true,tag:FactTag.Routine);
         if(!mandate)GiftDissent(s,vote);
         return "";
     }
@@ -172,7 +173,7 @@ public sealed partial class World {
                 outcome+=$"，化解一桩旧怨，尚余{edge.Disputes}桩";
             }
         }
-        string text=ChangeStanding(edge,$"{p.Name}奉{s.Name}之命登门，{peer.Name}"+(gift.Answer>0?"遵天命":"")+$"收下{gift.Amount}灵石"+outcome,gift.Gain);
+        string text=ChangeStanding(edge,$"{p.Name}奉{s.Name}之命登门送礼，{peer.Name}"+(gift.Answer>0?"遵天命":"")+$"收下{gift.Amount}枚灵石"+outcome,gift.Gain);
         GiftRecord(s,peer,p,text,"收礼");
         if(gift.Answer==0)GiftDissent(peer,vote);
         Halt(p,"已向"+peer.Name+"交礼，稍作歇息");
@@ -180,9 +181,14 @@ public sealed partial class World {
     void GiftRecord(Sect s,Sect peer,Actor p,string text,string kind){
         bool answered=kind!="退还";
         RememberEvent(answered?peer.Site:s.Site,text,"两宗",p.Id,s.Id,peer.Id,answered?peer.Leader:0,category:kind);
-        FactOf(p,Deed.Membership,text,personal:true);
-        if(s.Leader!=p.Id&&Get(s.Leader) is {} chief)FactOf(chief,Deed.Membership,text,personal:true);
-        if(answered&&Get(peer.Leader) is {} recipient)FactOf(recipient,Deed.Membership,text,personal:true);
+        if(p.End>Tick)LifeEvent(p,Deed.Membership,text,kind=="收礼"?$"{peer.Name}已收下礼，宗门交托的事办妥了。":
+            kind=="辞礼"?$"{peer.Name}不肯收，我得把原委带回门中。":"礼未送到，先安顿好返程。",answered?peer.Leader:0);
+        if(s.Leader!=p.Id&&Get(s.Leader) is {} chief&&chief.End>Tick)
+            LifeEvent(chief,Deed.Membership,text,kind=="收礼"?"交礼有了回音，两宗往后还有话可谈。":
+                "送礼未成，下次议及此宗，还得把这件事算进去。",p.Id);
+        if(answered&&Get(peer.Leader) is {} recipient&&recipient.End>Tick)
+            LifeEvent(recipient,Deed.Membership,text,kind=="收礼"?$"既已收下{s.Name}的礼，往来便多了一分情面。":
+                $"今日辞了{s.Name}的礼，接下来还得留意两宗的往来。",p.Id);
     }
     void ReturnGift(Sect s,string why,bool declined=false){
         if(s.Gift is not {} gift)return;
@@ -190,7 +196,7 @@ public sealed partial class World {
         s.Gift=null;p.GiftFrom=null;
         if(p.Moving)p.Why="礼金已退回公库，待此程落地";
         s.Stones+=gift.Amount;PostVault(s,gift.Amount,"退回送礼款 · "+why,p.Id);
-        GiftRecord(s,peer,p,$"{s.Name}遣{p.Name}往{peer.Name}送礼{(gift.SeeksPeace?"求和":"")}，因{why}退回公库{gift.Amount}灵石",declined?"辞礼":"退还");
+        GiftRecord(s,peer,p,$"{s.Name}遣{p.Name}往{peer.Name}送礼{(gift.SeeksPeace?"求和":"")}。{why}，{gift.Amount}枚灵石已退回{s.Name}公库",declined?"辞礼":"退还");
     }
     void RecallGifts(Sect affected,string why){
         foreach(var s in Sects.Values){

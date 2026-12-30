@@ -48,7 +48,12 @@ public sealed partial class World {
         check(HasNature(determined,"执着")&&Said(determined).EndsWith(VoiceBook.ResolveGate[4][5])&&
             determined.History.Any(f=>f.Change?.To==HeartId("执着")&&f.Change.Trace!.Events>=2),
             "at the default weight, perseverance learned from repeated setbacks colors the next failure");
-        var live=New();live.Config["loss"]=0;live.SetOffer(PillKey,new(250,0));
+        // An imported meadow lets the scheduled retreat finish without mountain predators.
+        const int side=128;
+        var meadow=Region.Generate(418,0,side,side,pixels:Enumerable.Repeat((byte)1,side*side).ToArray());
+        var live=new World(418,0,rules,new(rules.Default){["chance0"]=0,["chance1"]=0,["visitors"]=0,
+            ["insight"]=0,["risk"]=0,["loss"]=0},[meadow]);
+        live.SetOffer(PillKey,new(250,0));
         var hero=live.SpawnOnLand(0,new BirthPlan{Type=2,Goal=0,Roots=1});
         hero.Xp=live.Need(hero);
         for(int i=1;i<=8;i++){

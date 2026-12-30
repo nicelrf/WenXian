@@ -5,34 +5,12 @@ namespace WenXian.Sim;
 
 public sealed partial class Region {
     const int FoothillRadius=8;
-    internal const int MountainChaseMargin=8;
-    readonly Dictionary<int,bool> mountainChaseCells=[];
-
     internal bool NearMountainPeak(int cell,int radius=FoothillRadius){
         int x=cell%Width,y=cell/Width;
         for(int row=Math.Max(0,y-radius);row<Height&&row<=y+radius;row++){
             int dy=row-y,dx=(int)Math.Sqrt(radius*radius-dy*dy);
             int left=Math.Max(0,x-dx),right=Math.Min(Width-1,x+dx);
             if(Cells.AsSpan(row*Width+left,right-left+1).Contains((byte)Ground.Peak))return true;
-        }
-        return false;
-    }
-    internal bool MountainChaseGround(int cell){
-        if(!OpenGround(cell))return false;
-        if(mountainChaseCells.TryGetValue(cell,out bool allowed))return allowed;
-        allowed=NearMountainPeak(cell)||NearMountainPeak(cell,FoothillRadius+MountainChaseMargin)&&NearFoothill(cell);
-        if(mountainChaseCells.Count>=16384)mountainChaseCells.Clear();
-        return mountainChaseCells[cell]=allowed;
-    }
-    bool NearFoothill(int cell){
-        int x=cell%Width,y=cell/Width;
-        for(int row=Math.Max(0,y-MountainChaseMargin);row<Height&&row<=y+MountainChaseMargin;row++){
-            int dy=row-y,dx=(int)Math.Sqrt(MountainChaseMargin*MountainChaseMargin-dy*dy);
-            int right=Math.Min(Width-1,x+dx);
-            for(int col=Math.Max(0,x-dx);col<=right;col++){
-                int near=row*Width+col;
-                if(OpenGround(near)&&NearMountainPeak(near))return true;
-            }
         }
         return false;
     }
@@ -87,13 +65,16 @@ public sealed partial class World {
     int[] MountainBlocks(int map,bool peaks=true){
         var m=Maps[map];
         if(mountainBlocks.TryGetValue(map,out var cached)&&cached.Terrain==m)return peaks?cached.Peaks:cached.Foothills;
+        if(!IsGreatWild(map))return [];
         List<int> ridges=[],land=[];
         for(int y=0;y<m.Height;y+=HabitatSize)
         for(int x=0;x<m.Width;x+=HabitatSize){
             bool ridge=false,open=false;
             for(int j=y;j<Math.Min(y+HabitatSize,m.Height)&&!(ridge&&open);j++){
-                var row=m.Cells.AsSpan(j*m.Width+x,Math.Min(m.Width-x,HabitatSize));
-                ridge|=row.Contains((byte)3);open|=row.ContainsAny((byte)1,(byte)2);
+                int start=j*m.Width+x,width=Math.Min(m.Width-x,HabitatSize);
+                var row=m.Cells.AsSpan(start,width);
+                ridge|=row.Contains((byte)Ground.Peak);
+                open|=row.ContainsAny((byte)Ground.Grass,(byte)Ground.Wood,(byte)Ground.Valley);
             }
             if(ridge)ridges.Add(y*m.Width+x);
             if(open)land.Add(y*m.Width+x);
@@ -117,6 +98,7 @@ public sealed partial class World {
         return GroundClear(map,p.X,p.Y,p.X,p.Y);
     }
     bool MountainChiefSpawn(int map,int block,out WildBeast b,int approach=-1){
+        if(!IsGreatWild(map)){b=null!;return false;}
         var life=MountainLife!;var m=Maps[map];
         int x0=block%m.Width,y0=block/m.Width,w=Math.Min(HabitatSize,m.Width-x0),h=Math.Min(HabitatSize,m.Height-y0);
         int start=life.Roll(w*h),kind=new[]{1,4,6}[life.Roll(3)];
@@ -130,7 +112,8 @@ public sealed partial class World {
                 for(int step=1;step<=8;step++){
                     cell=m.Adjacent(cell,side);
                     if(cell<0||m.Cells[cell]==0)break;
-                    if(step<3||!MountainGround(map,cell)||!MountainBeastGround(map,kind,3,cell)||AtMineMouth(map,cell)||
+                    if(step<3||!WildlifeSpawnGround(map,cell)||!MountainGround(map,cell)||
+                       !MountainBeastGround(map,kind,3,cell)||AtMineMouth(map,cell)||
                        approach>=0&&(!m.Connected(approach,cell)||m.DistanceSquared(approach,cell)>100*100))continue;
                     if(life.Beasts.Any(other=>other.Map==map&&other.Dead<0&&
                        m.DistanceSquared(cell,other.Cell)<36))continue;
@@ -157,6 +140,7 @@ public sealed partial class World {
         for(int map=0;map<Maps.Length;map++){
             if(life.Brood[map]>Tick)continue;
             life.Brood[map]=Tick+Month*(1+life.Roll(I("mountainBroodMonths")));
+            if(!IsGreatWild(map))continue;
             var blocks=MountainBlocks(map,peaks:false);
             if(blocks.Length==0)continue;
             int limit=Math.Clamp(10+blocks.Length/3,12,36);
@@ -207,9 +191,9 @@ public sealed partial class World {
         var life=MountainLife!;
         if(Tick<life.NextChief)return;
         life.NextChief+=100*Year;
-        if(life.Roll(100)>=I("mountainChiefChance")||life.Beasts.Any(b=>b.Boss))return;
+        if(Mountains==null||life.Roll(100)>=I("mountainChiefChance")||life.Beasts.Any(b=>b.Boss))return;
         // Try a reachable group of slopes near real practitioners first.
-        var possible=People.Where(p=>p.Rank>=1&&p.End>Tick&&p.CrossingId==0&&OnMap(p)>=0).ToArray();
+        var possible=People.Where(p=>p.Rank>=1&&p.End>Tick&&p.CrossingId==0&&IsGreatWild(OnMap(p))).ToArray();
         if(possible.Length>0){
             int start=life.Roll(possible.Length);
             for(int i=0;i<Math.Min(36,possible.Length);i++){
@@ -222,16 +206,12 @@ public sealed partial class World {
                 AnnounceMountainChief(chief);return;
             }
         }
-        var maps=Enumerable.Range(0,Maps.Length).Where(map=>MountainBlocks(map).Length!=0).ToArray();
-        if(maps.Length==0)return;
-        int first=life.Roll(maps.Length);
-        for(int i=0;i<maps.Length;i++){
-            int map=maps[(first+i)%maps.Length];
-            var blocks=MountainBlocks(map);int start=life.Roll(blocks.Length);
-            for(int j=0;j<Math.Min(12,blocks.Length);j++){
-                if(!MountainChiefSpawn(map,blocks[(start+j)%blocks.Length],out var chief))continue;
-                AnnounceMountainChief(chief);return;
-            }
+        var peaks=MountainBlocks(GreatWildMap);
+        if(peaks.Length==0)return;
+        int offset=life.Roll(peaks.Length);
+        for(int j=0;j<Math.Min(12,peaks.Length);j++){
+            if(!MountainChiefSpawn(GreatWildMap,peaks[(offset+j)%peaks.Length],out var chief))continue;
+            AnnounceMountainChief(chief);return;
         }
     }
     void AnnounceMountainChief(WildBeast chief){
@@ -261,7 +241,7 @@ public sealed partial class World {
         p.Alert==null&&p.Cargo.Count==0&&p.TaskMine<0&&p.Wards is not {Count:>0}&&
         !p.Mind.Guided&&!p.Mind.Interrupted&&!InCampaign(p)&&p.End>Tick+Month;
     bool MountainChoice(Actor p){
-        if(MountainLife is not {} life||p.MountainQuarry==0&&(life.Beasts.Count==0||p.NextHunt>Tick)||!CanHunt(p))return false;
+        if(!IsGreatWild(OnMap(p))||MountainLife is not {} life||p.MountainQuarry==0&&(life.Beasts.Count==0||p.NextHunt>Tick)||!CanHunt(p))return false;
         int map=OnMap(p),cell=ActualCell(p);
         if(cell<0)return false;
         var m=Maps[map];
@@ -454,7 +434,7 @@ public sealed partial class World {
         }
         return "战利品按队伍顺序分配";
     }
-    void ChiefSpoils(WildBeast b,string killer){
+    void ChiefSpoils(WildBeast b,string killer,int killerId=0){
         var winners=b.Contribution!.OrderByDescending(kv=>kv.Value).ThenBy(kv=>kv.Key).Take(3).ToArray();
         if(winners.Length==0)return;
         int site=Locate(b.Map,b.Cell);
@@ -482,7 +462,9 @@ public sealed partial class World {
             if(Get(id) is {} p){
                 string loot=AwardBeastGoods(p,goods,Portion(coins),"百年首领");
                 shares.Add(rank+p.Name+"得"+loot);
-                FactOf(p,Deed.Loot,$"围猎百年小首领{b.Name}，{rank}，得{loot}",personal:true);
+                string role=id==killerId?"亲手击杀":"参与围猎";
+                LifeEvent(p,Deed.Loot,$"{role}百年小首领{b.Name}，{rank}，得{loot}",
+                    id==killerId?$"最后一击终于得手，{b.Name}倒下了。":$"对付{b.Name}时，我也出了一份力。");
             }else if(Past.TryGetValue(id,out var fallen)){
                 if(!Estates.TryGetValue(fallen.Site,out var drops))Estates[fallen.Site]=drops=[];
                 int at=drops.FindIndex(e=>e.Owner==id);
@@ -494,6 +476,9 @@ public sealed partial class World {
                 shares.Add(rank+fallen.Name+"的遗物获"+loot);
             }
         }
+        if(killerId>0&&!winners.Any(w=>w.Key==killerId)&&Get(killerId) is {} finisher)
+            LifeEvent(finisher,Deed.Loot,$"亲手击杀百年小首领{b.Name}，此次未列入伤害前三",
+                $"最后一击落在我手里，先前的交锋也记得分明。");
         string finish=$"{Place(site)}的百年小首领{b.Name}被{killer}击杀。"+string.Join("。",shares)+"。";
         RememberEvent(site,finish,"山野",winners[0].Key,second:winners.Length>1?winners[1].Key:0,category:"小首领奖励");
         b.Contribution=null;
@@ -503,26 +488,6 @@ public sealed partial class World {
         if(MountainLife is not {} life)return;
         foreach(var b in life.Beasts)if(b.Target==actor.Id)DropTarget(b);
     }
-    void MountainTerrainChanged(int map){
-        mountainBlocks.Remove(map);
-        if(MountainLife is not {} life)return;
-        var m=Maps[map];
-        for(int i=life.Beasts.Count-1;i>=0;i--){
-            var b=life.Beasts[i];
-            if(b.Map!=map)continue;
-            if(!m.OpenGround(b.MountainHome)||!m.NearMountainPeak(b.MountainHome)||!m.Land(b.Cell)||!m.Land(b.From)||
-               !BeastTerritory(b,b.Cell)||!BeastTerritory(b,b.From)||
-               b.Boss&&!MountainBossTerrain(b,b.From,b.Cell)){
-                if(b==mountainChief)mountainChief=null;
-                life.Beasts.RemoveAt(i);continue;
-            }
-            if(b.Cast is {} cast&&(!m.Land(cast.Origin)||!m.Land(cast.Focus)||!BeastTerritory(b,cast.Focus))||
-               b.Strike>0&&(!m.Land(b.Aim)||!BeastTerritory(b,b.Aim))){
-                DropTarget(b);b.Cast=null;
-            }
-            if(b.Scout is {} scout&&!m.Land(scout.Focus))scout.Focus=-1;
-        }
-    }
     internal void ValidateMountainLife(){
         PrepareMountainLife();
         if(MountainLife is not {} life)return;
@@ -531,6 +496,7 @@ public sealed partial class World {
            life.Serial is <0 or >=MountainIdStart||life.Beasts==null||life.Beasts.Count>36*Maps.Length+1||
            life.Fighters==null||Mountains!=null&&life.Fighters.Count!=0)
             throw new InvalidDataException("山野妖兽时序异常");
+        life.Beasts.RemoveAll(b=>b!=null&&(uint)b.Map<Maps.Length&&!IsGreatWild(b.Map));
         HashSet<int> ids=[];
         foreach(var b in life.Beasts){
             if(b==null||!b.Mountain||b.Id<=MountainIdStart||b.Id>MountainIdStart+life.Serial||!ids.Add(b.Id)||
@@ -561,17 +527,5 @@ public sealed partial class World {
            p.MountainQuarry!=0&&(p.MountainQuarry<=MountainIdStart||p.MountainQuarry>MountainIdStart+life.Serial)))
             throw new InvalidDataException("围猎行程异常");
         if(Mountains==null)ValidateWildFighters(life.Fighters,0);
-        for(int i=life.Beasts.Count-1;i>=0;i--){
-            var b=life.Beasts[i];
-            if(IsGreatWild(b.Map))continue;
-            if(!BeastPatrolGround(b,b.MountainHome)){
-                if(b==mountainChief)mountainChief=null;
-                life.Beasts.RemoveAt(i);
-            }else if(!BeastTerritory(b,b.From)||!BeastTerritory(b,b.Cell)){
-                MoveWildMap(b,b.Map,b.MountainHome);
-            }else if(b.Strike>0&&!BeastTerritory(b,b.Aim)){
-                DropTarget(b);b.Cast=null;
-            }
-        }
     }
 }

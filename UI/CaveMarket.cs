@@ -23,7 +23,7 @@ public partial class Main {
         }
         void Post(string raw){
             if(!int.TryParse(raw.Trim(),NumberStyles.None,CultureInfo.InvariantCulture,out int price)||price<=0){
-                Notice("挂牌价须为正整数灵石");return;
+                Notice("请输入大于零的整数挂牌价");return;
             }
             bool ok=world.SetCaveListing(p,c.Site,price);
             if(ok){index=0;exchangeDirty=true;}

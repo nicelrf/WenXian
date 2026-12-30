@@ -318,7 +318,7 @@ public sealed partial class World
                 if(start!=end)end=houses.WalkLink(m,end,x,y);
             }
             if(start<0)return TryDirectFlight(a,destination,end,act,why,purpose);
-            if(outing!=null)OutingFoot(a,outing,m,houses,start,ref end,ref x,ref y);
+            if(outing!=null&&!OutingFoot(a,outing,m,houses,start,ref end,ref x,ref y))return false;
             if(start==end){
                 if(!m.ClearPatch(m.CellAt(a.X,a.Y),m.CellAt(x,y))||!GroundClear(Area[a.Site],a.X,a.Y,x,y))
                     return TryDirectFlight(a,destination,m.CellAt(x,y),act,why,purpose);
@@ -401,7 +401,8 @@ public sealed partial class World
         return NearbyWalk(m,m.CellAt(a.X,a.Y),I("radius"))>=0;
     }
     bool TryStroll(Actor a){
-        var m=Maps[Area[a.Site]];
+        int map=Area[a.Site];
+        var m=Maps[map];
         int start=m.CellAt(a.X,a.Y),radius=I("radius");
         if(!m.Land(start))return false;
         var houses=Houses(Area[a.Site]);
@@ -416,12 +417,13 @@ public sealed partial class World
                 goal=start+dx+dy*m.Width;
             }
             if(!m.Land(goal))continue;
+            var (x,y)=m.Point(goal);
+            if(!AllowsLeisure(a,map,x,y))continue;
             var path=LandSearch.ClearWalk(m,start,goal);
             if(path==null||houses!=null&&!houses.Clear(m,path,a.X,a.Y))path=landSearch.Find(m,start,goal,WalkingStyle(a),64,houses);
             if(path==null||path.Length>radius*3)continue;
             string why=a.Mood<0?"心有郁结，去山间走走":
                 m.Cells[goal]==(byte)Ground.Wood?"见远处林深，想去听一听风声":"趁天色尚好，到近郊散步";
-            var (x,y)=m.Point(goal);
             FollowField(a,a.Site,x,y,path,Stroll,why);
             Passing(a,a.Mood<0?"走一走，心里或许会松快些。":"今日不赶路，听凭脚步去吧。");
             return true;

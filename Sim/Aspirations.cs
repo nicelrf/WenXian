@@ -77,9 +77,11 @@ public sealed partial class World {
         ReconsiderGoal(p);
     }
 
+    bool NewCraftMastery(Actor p,CraftMastery craft,int skill)=>
+        skill>=CraftMasterySkill&&(p.CraftMasteries&(byte)craft)==0&&!IsPossessed(p);
     void RecognizeCraftMastery(Actor p,CraftMastery craft,int skill){
         byte mark=(byte)craft;
-        if(skill<CraftMasterySkill||(p.CraftMasteries&mark)!=0||IsPossessed(p))return;
+        if(!NewCraftMastery(p,craft,skill))return;
         p.CraftMasteries|=mark;
         string reason=craft switch{
             CraftMastery.Forge=>"炼器技艺大成，亲手炼成一件器物",

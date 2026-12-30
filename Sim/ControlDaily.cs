@@ -38,7 +38,7 @@ public sealed partial class World {
         if(Get(PossessedId) is not {} p)return "尚未附身";
         if(DailyBlock(p) is {Length:>0} error)return error;
         if(!Wild)return "须在山野地图上行动";
-        if(Control!.DirectFlight)return "请先按 G 取消待起飞";
+        if(Control!.DirectFlight)return "请先取消起飞指令";
         int map=Area[p.Site];
         var s=MemberOf(p);
         switch(task){
@@ -153,7 +153,7 @@ public sealed partial class World {
             if(letter.Land==null&&letter.Mine==null&&letter.Market<0)return "尚无灵地、矿脉或集市见闻";
             if(!here&&FieldMail.Contains(letter))return "这份见闻已在传递中";
             if(here)ReadField(letter);else FieldMail.Add(letter);
-            FactOf(p,here?Deed.Meet:Deed.Counsel,(here?"当面":"传讯")+"告知"+other.Name+"山野见闻",other.Id);
+            FactOf(p,here?Deed.Meet:Deed.Counsel,(here?"当面":"传讯")+"告知"+other.Name+"山野见闻",other.Id,tag:FactTag.Routine);
             return "";
         }
         if(p.Site!=other.Site||other.Moving)return "须先抵达同一地点并停步";

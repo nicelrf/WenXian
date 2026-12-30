@@ -14,10 +14,10 @@ public sealed partial class Region {
     [JsonIgnore] public int Columns=>(Width+15)/16;
     public int Center(int site)=>Coordinates[site];
     public int Zone(int c)=>c%Width/16+c/Width/16*Columns;
-    public bool OpenGround(int c)=>(uint)c<Cells.Length&&Cells[c] is 1 or 2;
+    public bool OpenGround(int c)=>(uint)c<Cells.Length&&IsOpen(Cells[c]);
     public int FindLand(int start){
-        for(int c=start;c<Cells.Length;c++)if(Cells[c] is 1 or 2)return c;
-        for(int c=0;c<start;c++)if(Cells[c] is 1 or 2)return c;
+        for(int c=start;c<Cells.Length;c++)if(IsOpen(Cells[c]))return c;
+        for(int c=0;c<start;c++)if(IsOpen(Cells[c]))return c;
         return -1;
     }
     int transferVersion=-1,transferCell;
@@ -86,7 +86,7 @@ public sealed partial class Region {
         int n=Columns*((Height+15)/16);
         if(AuraBase.Length==n)return;
         var weights=new int[n];
-        for(int i=0;i<Cells.Length;i++)if(Cells[i] is 1 or 2)weights[Zone(i)]++;
+        for(int i=0;i<Cells.Length;i++)if(IsOpen(Cells[i]))weights[Zone(i)]++;
         if(Habitable==0)Array.Fill(weights,1);
         double total=weights.Sum(),sum=0;
         AuraBase=new double[n];

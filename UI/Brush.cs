@@ -11,9 +11,9 @@ public partial class Main
     byte[]? brushPixels;
     int toolIndex=1,sizeIndex=2;
     static readonly int[] diameters=[1,3,5,9,17,33,65,129];
-    static readonly string[] toolNames=["水域","草地","林地","山峰","还原"];
-    static readonly string[] toolHints=["开河挖湖，阻断陆路","铺设可通行的草地","种下可通行的山林","堆起阻断陆路的山峰","刷回开笔前的地貌"];
-    static readonly Color[] toolColors=[new("60dfe7"),new("bbdf72"),new("57c698"),new("aab9ad"),new("ffdb94")];
+    static readonly string[] toolNames=["水域","草地","林地","山峰","山谷","还原"];
+    static readonly string[] toolHints=["开河挖湖，阻断陆路","铺设可通行的草地","种下可通行的山林","堆起阻断陆路的山峰","开出可步行的山谷","刷回开笔前的地貌"];
+    static readonly Color[] toolColors=[new("60dfe7"),new("bbdf72"),new("57c698"),new("aab9ad"),new("c0b997"),new("ffdb94")];
     int oreGrade=-1,oreSize=-1;bool placeMine;
     static readonly string[] diameterLabels=Array.ConvertAll(diameters,x=>x.ToString());
     static readonly string[] brushHints=diameters.SelectMany(d=>toolHints.Select(h=>$"笔径 {d} 格   ·   {h}")).ToArray();
@@ -32,7 +32,7 @@ public partial class Main
         brushCancel=CancelBrush;brushApply=ApplyBrush;brushOre=()=>placeMine=!placeMine;
         brushPoint=k=>CellScreen(terrainBrush!.Draft,k);
     }
-    Ground? BrushTool=>toolIndex==4?null:(Ground)toolIndex;
+    Ground? BrushTool=>toolIndex==toolNames.Length-1?null:(Ground)toolIndex;
     int BrushRadius=>placeMine?0:diameters[sizeIndex]/2;
     bool OnCanvas=>view==Page.Brush&&pointer.X>=ViewLeft&&pointer.X<ViewRight&&pointer.Y>=88&&pointer.Y<760;
     void BeginBrush(){
@@ -97,7 +97,7 @@ public partial class Main
         else if(k.CtrlPressed&&k.Keycode==Key.Y)UndoBrush(true);
         else if(k.Keycode is Key.B or Key.Enter or Key.KpEnter)ApplyBrush();
         else if(k.Keycode==Key.Home){terrainBrush!.End();SwitchMap(current);}
-        else if(k.Keycode>=Key.Key1&&k.Keycode<=Key.Key5){
+        else if(k.Keycode>=Key.Key1&&k.Keycode<=Key.Key6){
             terrainBrush!.End();placeMine=false;toolIndex=(int)k.Keycode-(int)Key.Key1;
         }else if(k.Keycode is Key.F5 or Key.F9)Notice("请先完成或取消地形修改，再存档或读档");
     }
@@ -165,8 +165,13 @@ public partial class Main
             case 2:Sprite(art.Trees[3],-6,29);Sprite(art.Trees[1],7,22);break;
             case 3:Sprite(art.Peaks[2],0,32);break;
             case 4:
+                Sprite(art.Peaks[1],-11,18);
+                Sprite(art.Peaks[4],11,22);
+                Sprite(art.ShoreRocks[3],-3,5);
+                break;
+            case 5:
                 V p=v-new V(0,8);
-                var arrow=toolIndex==4?dark:white;
+                var arrow=toolIndex==5?dark:white;
                 DrawArc(p,10,-Mathf.Pi*.86f,Mathf.Pi*.65f,24,arrow,3,true);
                 DrawPolyline(stackalloc V[]{p+new V(-10,-12),p+new V(-10,-3),p+new V(-1,-3)},arrow,3,true);
                 break;
@@ -216,13 +221,13 @@ public partial class Main
         Panel(18,763,1404,121,true);
         string hint=placeMine?"单击放置，白圈为洞口":brushHints[sizeIndex*toolHints.Length+toolIndex];
         for(int i=0;i<toolNames.Length;i++){
-            int x=40+i*154;
-            bool hot=Hit(x,779,144,56,brushTools![i]),active=!placeMine&&i==toolIndex;
+            int x=38+i*129;
+            bool hot=Hit(x,779,122,56,brushTools![i]),active=!placeMine&&i==toolIndex;
             if(hot)hint=hoverHints[i];
-            SoftBox(x,779,144,55,active?celadon:new Color(mute,hot?.14f:.035f),16);
-            Swatch(new V(x+34,814),i);
-            T(x+67,814,toolNames[i],20,active?jade:ink,54,0,true);
-            T(x+126,802,(i+1).ToString(),14,active?jade:mute);
+            SoftBox(x,779,122,55,active?celadon:new Color(mute,hot?.14f:.035f),16);
+            Swatch(new V(x+29,814),i);
+            T(x+56,814,toolNames[i],20,active?jade:ink,54,0,true);
+            T(x+105,802,(i+1).ToString(),14,active?jade:mute);
         }
         Fill(815,780,1,54,new Color(mute,.34f));
         if(!placeMine){

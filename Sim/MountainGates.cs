@@ -22,19 +22,9 @@ public sealed partial class World {
         kind>=8&&Scouts[kind-8].Rank==0&&grade==0;
     bool MountainBeastGround(WildBeast beast,int cell)=>
         MountainBeastGround(beast.Map,beast.Kind,beast.Grade,cell)&&
-        BeastTerritory(beast,cell)&&
-        (!beast.Mountain&&beast.RoamUntil==0||Maps[beast.Map].OpenGround(cell)&&!AtMineMouth(beast.Map,cell));
-    bool BeastPatrolGround(WildBeast beast,int cell){
-        if(IsGreatWild(beast.Map))return true;
-        var m=Maps[beast.Map];
-        return m.OpenGround(cell)&&m.NearMountainPeak(cell);
-    }
-    bool BeastTerritory(WildBeast beast,int cell){
-        if(IsGreatWild(beast.Map))return true;
-        var m=Maps[beast.Map];
-        const int limit=12+Region.MountainChaseMargin;
-        return m.OpenGround(cell)&&m.DistanceSquared(beast.MountainHome,cell)<=limit*limit&&m.MountainChaseGround(cell);
-    }
+        (!beast.Mountain||Maps[beast.Map].OpenGround(cell)&&!AtMineMouth(beast.Map,cell));
+    bool WildlifeSpawnGround(int map,int cell)=>IsGreatWild(map)&&
+        Maps[map].OpenGround(cell)&&Maps[map].NearMountainPeak(cell);
     public int MountainGateSide(int site){
         var m=Maps[Area[site]];int c=Cell(site),x=c%m.Width,y=c/m.Width;
         return x==0?0:y==0?1:x==m.Width-1?2:3;
@@ -73,7 +63,7 @@ public sealed partial class World {
             for(int k=desired-12;k<=desired+12;k++){
                 int inland=side switch{0=>k*m.Width+12,1=>12*m.Width+k,
                     2=>k*m.Width+m.Width-13,_=>(m.Height-13)*m.Width+k};
-                int score=(m.Cells[inland] is 1 or 2?24:0)-Math.Abs(k-desired);
+                int score=(m.OpenGround(inland)?24:0)-Math.Abs(k-desired);
                 if(score>best){best=score;along=k;}
             }
             int cell=side switch{0=>along*m.Width,1=>along,2=>along*m.Width+m.Width-1,

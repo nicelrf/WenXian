@@ -9,10 +9,12 @@ public sealed partial class World {
     public string ControlWork(Work work){
         if(Get(PossessedId) is not {} p)return "尚未附身";
         if(p.Child){
-            if(work!=Rest&&Get(p.Guardian) is not {Moving:false})return "需监护人在身旁";
+            var guardian=Get(p.Guardian);
+            if(work!=Rest&&guardian is not {Moving:false,Pilot:null})return "需监护人在身旁";
             if(work==Meditate&&p.Age(Tick)<I("tutorAge"))return "尚未到启蒙年龄";
             if(work==Talk&&p.Age(Tick)<I("playAge"))return "年幼，尚不能出门玩耍";
             if(work is not (Rest or Meditate or Talk))return "成年后方可自行安排";
+            if(work==Meditate&&!CanMeditateHere(p)||work==Talk&&!CanPlayHere(p,guardian!))return PrivateLeisure;
             EndPastime(p);
             p.Pastime=work switch{Meditate=>Pastime.Breathe,Talk=>Pastime.Play,_=>Pastime.None};
             return "";
@@ -34,6 +36,7 @@ public sealed partial class World {
             case Rest:
                 Set(p,Rest,Year,"天道附身，原地歇息");Control!.Order="休息";break;
             case Meditate:
+                if(!CanMeditateHere(p))return PrivateLeisure;
                 Set(p,Meditate,I("rest")*Month,"天道附身，静坐吐纳");
                 Control!.Order="打坐";break;
             case Calm:

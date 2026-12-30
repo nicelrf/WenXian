@@ -7,9 +7,9 @@ public sealed partial class World
 {
     public Actor Spawn(int site,BirthPlan? plan=null)=>Spawn(site,-1,plan:plan);
     public Actor SpawnAt(int map,int cell,BirthPlan? plan=null){
-        if(IsGreatWild(map))throw new InvalidOperationException("大山不接纳投放，请从人界遁空入山");
+        if(IsGreatWild(map))throw new InvalidOperationException("十万大山无法投放修士。请在人界投放，再经界门或遁空入山");
         if((uint)map>=Maps.Length||!Maps[map].OpenGround(cell))
-            throw new InvalidOperationException("请选择草地或林地");
+            throw new InvalidOperationException("请选择草地、林地或山谷");
         if(Houses(map) is {} houses){
             var foot=Maps[map].Point(cell);
             cell=houses.Approach(Maps[map],cell,foot.X,foot.Y,false);
@@ -19,7 +19,7 @@ public sealed partial class World
     }
     Actor Spawn(int site,int cell,string? surname=null,BirthPlan? plan=null,bool visitor=false){
         if(plan!=null&&CheckPlan(plan) is {Length:>0} error)throw new InvalidOperationException(error);
-        if(!ValidSite(site)||IsGreatWild(Area[site])||People.Count>=I("population"))throw new InvalidOperationException("无效投放地点或已达世界人口上限");
+        if(!ValidSite(site)||IsGreatWild(Area[site])||PopulationFull)throw new InvalidOperationException("无效投放地点或已达世界人口上限");
         var a=new Actor{Settled=!Wild,Birthplace=site,Id=++Seq,Type=Pick(16),Home=site,Site=site,Start=Tick,Born=Tick-I("adult")*Year,
              NextYear=Tick+Year,Until=Tick+Month,PreferBoat=Pick(2)==1,Why="初到此地，暂歇一月，熟悉四周山水"};
         a.Origin=surname!=null?Origin.Native:visitor?Origin.Visitor:Origin.Heaven;
@@ -58,7 +58,7 @@ public sealed partial class World
         if(Wild)ObserveField(a);
         a.History.EnsureCapacity(16);
         BeginCraft(a);
-        FactOf(a,Deed.Start,$"{a.OriginTrait}，年{CN(I("adult"))}，初时心性为{a.Temper.Name}，以炼气修士之身入世于{Place(site)}，志在{Goals[a.Goal]}");
+        FactOf(a,Deed.Start,$"{a.OriginTrait}，年{CN(I("adult"))}，以炼气修士的身份在{Place(site)}入世，心性为{a.Temper.Name}，志在{Goals[a.Goal]}");
         Think(a,VoiceTopic.Entry);
         if(!initialPopulation&&OpenShop(a))RefreshOffers(a);
         return a;
@@ -81,6 +81,7 @@ public sealed partial class World
         int past=a.Goal;a.Goal=target;a.Intent=reason;a.GoalChangedAt=Tick;
         string turn=$"由{Goals[past]}转而{Goals[target]}";
         FactOf(a,Deed.Vow,reason=="天道改志"?$"{reason}，{turn}":$"{turn}，缘于{reason}");
+        if(!divine)React(a,$"从前想的是{Goals[past]}。经了这件事，往后的心力该用在{Goals[target]}上。",ThoughtKind.TurningPoint);
     }
     public void Star(Actor a){a.Star=!a.Star;}
     static readonly string[] costKeys=["cost0","cost1","cost2","cost3"];
@@ -259,10 +260,12 @@ public sealed partial class World
                 if(p.Moment.Lead==p.Id&&!TryMoment(p,out _))EndMoment(p);
                 if(p.ToolSpent>0||p.EscapeSpent>0||p.Leg is {Flight:>0})StepFlightBalance(p);
                 if(p.Pilot!=null&&p.Encounter==null)StepPilot(p);
+                if(Wild&&p.Leg is {Flight:>0})HoldMineLanding(p);
                 if(p.Leg!=null||p.Fatigue>0)StepStamina(p);
                 if(p.Furnace is {} job&&p.End>Tick)CheckFurnace(p,job);
                 if(p.ProduceWork is {} production&&p.End>Tick)CheckProduce(p,production);
                 if(p.End<=Tick){Die(p,"寿元已尽");continue;}
+                if(p.NaturalEnd==Tick&&p.Benefits.Months>0)RecordBorrowedYears(p);
                 if(p.Studies!=null)StudyTick(p);
                 if(p.Manuals is {} lib)StudyBooks(p,lib);
                 if(p.Until<=Tick&&!p.BusyField&&!p.Passenger&&p.Encounter==null){
@@ -307,7 +310,10 @@ public sealed partial class World
             if(Meets.Count!=0)AdvanceMeets();
             if(ActiveDuels.Count>0)AdvancePursuitWolves();
             StepGreeting();
-            if(Wild)PlanWalks();
+            if(Wild){
+                WorkMineExits();
+                PlanWalks();
+            }
         }
     }
     void Annual(Actor a){
@@ -330,6 +336,10 @@ public sealed partial class World
     void Monthly(Actor a){
         RelationsMonth(a);
         if(a.Encounter!=null||a.BusyField)return;
+        if(a.Act==Meditate&&!CanMeditateHere(a)){
+            if(IsPossessed(a))ControlIdle(a);else SeekMeditationGround(a);
+            return;
+        }
         if(a.Bag.AttireItems is {Count:>0}&&a.Id%12==Tick/Month%12)ConsiderCare(a);
         else if(a.BrokenSlots!=0&&a.Id%3==Tick/Month%3&&I("wearRepairAt")>0)ConsiderCare(a,retry:true);
         if(a.Disability is {} wound)Rehabilitate(a,wound);
@@ -348,7 +358,7 @@ public sealed partial class World
         if(a.Corresponding&&a.Invitation is {} plan)StudyWhileWaiting(a,plan);
         if(a.OnDuty&&a.Plan is {} order){
             if(a.Act==Keep||order.Depart>0&&order.Purpose==Invite){
-                Practice(a,Rate(a)/12);
+                if(CanMeditateHere(a))Practice(a,Rate(a)/12);
             }else StudyWhileWaiting(a,order);
         }
         if(a.Arts.Count>0||a.Stress>0||a.DarkPath)ResolveStress(a);
@@ -525,13 +535,21 @@ public sealed partial class World
         }
         if(a.Mind.Interrupted&&a.TalkWith!=0)LeaveTalk(a);
         if(!a.Mind.Interrupted)switch(a.Act){
-            case Heal:
-                if(a.SevereWound&&!a.Mind.Tended)Survived(a);
-                a.SevereWound=false;Dismiss(a,false);a.Mind.Tended=false;FactOf(a,Deed.Recover,a.DisabledByWound?"伤势已愈，"+a.Disability!.Title+"的旧患仍在":"伤势痊愈");Reward(a,Heal);break;
+            case Heal:{
+                bool severe=a.SevereWound,lasting=a.DisabledByWound;
+                if(severe&&!a.Mind.Tended)Survived(a);
+                a.SevereWound=false;Dismiss(a,false);a.Mind.Tended=false;
+                string outcome=lasting?"新伤已愈，旧患仍在（"+a.Disability!.Title+"）":"伤势痊愈";
+                if(severe)LifeEvent(a,Deed.Recover,"重伤调养至今，"+outcome,lasting?"新伤已经养好，旧患往后仍得留意。":
+                    "这场重伤总算熬过去了，可以一点点恢复往日的修行。");
+                else FactOf(a,Deed.Recover,outcome);
+                Reward(a,Heal);break;
+            }
             case Retreat:Breakthrough(a);break;
             case Teach:case Learn:CompleteLesson(a);break;
             case Talk:if(!FinishTalk(a))return;break;
             case Meditate:
+                if(!CanMeditateHere(a))break;
                 if(!IsPossessed(a)&&a.Ties?.Secrets!=null)Demonstrate(a);
                 Reward(a,Meditate);break;
             case Calm:case Aid:Reward(a,a.Act);break;

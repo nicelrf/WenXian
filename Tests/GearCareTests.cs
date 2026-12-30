@@ -226,7 +226,7 @@ public sealed partial class World {
             string scene=beast?"兽战收招":"开辟洞府";
             const int camp=32*64+32;
             var terrain=Enumerable.Repeat((byte)1,4096).ToArray();
-            if(beast)terrain[camp-5*64]=(byte)Ground.Peak;
+            if(beast)for(int x=-1;x<=0;x++)terrain[camp+x-5*64]=terrain[camp+x+5*64]=(byte)Ground.Peak;
             var region=Region.Generate(418,0,64,64,pixels:terrain);
             var w=new World(418,0,rules,new(rules.Default){["visitors"]=0,["wearLoss"]=13,["wearRisk"]=0},[region],greatWild:beast);
             var p=w.SpawnAt(0,camp);
@@ -238,7 +238,13 @@ public sealed partial class World {
             check(offers.All(q=>q.Block==""),"限制前备件可以整备 · "+scene);
             if(beast){
                 var b=w.Mountains!.Beasts.First(b=>b.Scout is {Team:-1});
-                b.Map=0;b.MountainHome=b.Cell=b.From=w.Cell(p.Site)-1;b.RoamUntil=6*Month;b.NextStep=1;
+                var field=w.Maps[b.Map];
+                int where=Enumerable.Range(0,field.Cells.Length).First(c=>c%field.Width>10&&field.ClearPatch(c-1,c)&&
+                    w.GroundClear(b.Map,field.Point(c).X,field.Point(c).Y,field.Point(c-1).X,field.Point(c-1).Y));
+                w.Mountains.Visits.Add(p.Id,new(){Origin=p.Site});
+                p.Site=w.Locate(b.Map,where);
+                (p.X,p.Y)=field.Point(where);
+                b.Cell=b.From=where-1;b.NextStep=1;
                 check(w.StrikeBeast(p,b)==""&&sword.Wear==13&&w.StrikeBeast(p,b)!=""&&sword.Wear==13&&
                     !Run(w,p,sword,CareAction.Repair),"兽战按配置扣耐久，收招期重复出手与维修被阻止");
             }else check(w.BuildCave(p),"开始开辟洞府");

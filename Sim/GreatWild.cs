@@ -10,7 +10,6 @@ public sealed class WildDen {
 }
 public sealed class WildBeast {
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool Mountain;
-    // Also anchors a native beast during its visit to a human map.
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int MountainHome;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int ChiefRank;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public Dictionary<int,double>? Contribution;
@@ -32,6 +31,8 @@ public sealed class WildVisit {
     public int Origin,Collected,Slain;
     public long Arrived;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool Withdrawing;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public List<int>? ReturningWith;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool MetPatrol;
 }
 public sealed class WildFighter {
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public HuntPack? Pack;
@@ -158,6 +159,7 @@ public sealed partial class World {
         foreach(var d in w.Dens){
             m.Cells[d.Cell]=m.Cells[d.View]=m.Cells[d.Detail]=(byte)Ground.Grass;
         }
+        m.CarveValleys();
         CarveMountainGates(m,w);
         m.Settle();Maps=[..Maps,m];
     }
@@ -218,12 +220,19 @@ public sealed partial class World {
                 if(Maps[map].Land(foot))origin=Locate(map,foot);
             }
             w.Visits[p.Id]=new(){Origin=origin,Arrived=Tick};
+            if(!p.History.Exists(f=>f.Tag==FactTag.WildEntry)){
+                FactOf(p,Deed.Expedition,"初入十万大山，自"+Place(origin)+"抵达山中",personal:true,tag:FactTag.WildEntry);
+                React(p,"这便是十万大山了。先记清来路，再看山里有什么。",ThoughtKind.TurningPoint);
+            }
         }
         if(IsGreatWild(Area[trip.From])&&w.Visits.Remove(p.Id,out var visit)){
             p.MountainExit=0;
             p.NextWild=Tick+Year*2;w.Returned++;
-            if(visit.Collected>0||visit.Slain>0)
-                FactOf(p,Deed.Expedition,$"自十万大山还界，此行斩妖{visit.Slain}只，收得妖材{visit.Collected}份",personal:true);
+            string gains=visit.Collected>0||visit.Slain>0?$"，此行亲手斩妖{visit.Slain}只，实收妖材{visit.Collected}份":"";
+            if(visit.ReturningWith is {Count:>0} companions&&(gains!=""||Tick-visit.Arrived>=6*Month))
+                LifeEvent(p,Deed.Expedition,"与"+string.Join("、",companions.Select(Who))+"同历山中，各自启程后回到人界"+gains,
+                    "同伴各走各的归路，也不知这会儿到了哪里。",companions:companions);
+            else if(gains!="")FactOf(p,Deed.Expedition,"自十万大山还界"+gains,personal:true);
         }
     }
     void LeaveWilds(Actor p){

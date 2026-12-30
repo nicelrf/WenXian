@@ -43,7 +43,7 @@ public partial class Main
         JadeFrame(ProfileLeft,ProfileTop,width,height,true);
         var portrait=PortraitFor(p,true,out bool loading);
         IllustratedIdentity(p,portrait,portrait==null&&!loading);
-        ProfileTabs(p);
+        ProfileTabs();
         switch(part){
             case 0:ProfileNow(p);break;
             case 1:History(p);break;
@@ -91,7 +91,7 @@ public partial class Main
 
 
     static readonly string[] profileSymbols=["近况","hud-book","关系","卷宗","天道"];
-    void ProfileTabs(Actor p){
+    void ProfileTabs(){
         const int y=ProfileTabsY+4,step=92,left=ProfileLeft+11,h=57;
         int active=part switch{5 or 6=>2,GrantPart=>HeavenPart,_=>part};
 
@@ -106,13 +106,8 @@ public partial class Main
             if(hot)SoftBox(x+5,y+2,step-10,h-5,celadon);
             if(on)Fill(x+12,y+h-2,step-24,3,jade);
             var tone=on||hot?jade:ink;
-            if(i==0&&part!=0&&world.Passage(p)!=null){
-                T(center,y+24,profileTabs[i],18,tone,step,1,true);
-                T(center,y+44,$"跨界 {world.Progress(p):0%}",14,mute,step,1);
-            }else{
-                Emblem(profileSymbols[i],center,y+16,24,tone);
-                T(center,y+48,profileTabs[i],18,tone,step,1,true);
-            }
+            Emblem(profileSymbols[i],center,y+16,24,tone);
+            T(center,y+48,profileTabs[i],18,tone,step,1,true);
         }
     }
 
@@ -137,9 +132,9 @@ public partial class Main
         string location=inside is {} place?place.Room switch{
             {Beds:>0} room=>CN(room.Number)+"号"+Sect.Title(room.Kind)+"内",
             {} room=>room.Title+"内",_=>place.Site==p.Cave?"个人洞府内":"洞府内"
-        }:Location(p);
+        }:world.Here(p);
         string why=p.Passenger?"已成年，随"+world.Who(p.Guardian)+"抵达后独自行事":escort?"随监护人"+world.Who(p.Guardian)+"同行":
-            p.Child?world.ChildhoodDetail(p):order!=null?$"为宗门制作{order.Name}，已完成 {order.Done}/{order.Total}":p.Why;
+            p.Child?world.ChildhoodDetail(p):order!=null?"为宗门制作"+order.Name:p.Refining?"炼化筑基丹":p.Why;
         string symbol=peril?"战争":showGesture?"关系":p.OwnJourney||crossing?"飞行":p.Act==Work.Rest?"小憩":p.Act==Work.Meditate?"识海":order!=null?"百工":"近况";
         Emblem(symbol,x+22,440,37,peril?red:jade);
         const int titleSize=21;
@@ -152,34 +147,14 @@ public partial class Main
             title+=61;
         }
         int availableWidth=end-x-title-10;
-        if(p.OwnJourney){
-            string seconds=$"{Math.Max(0,p.Until-world.Tick)/10d:0.#}";
-            int units=(int)TextWidth(serif,seconds,23);
-            if(availableWidth>units+102){
-                T(end-72-units,435,"约",16,mute,25,2);
-                T(end-64,435,seconds,23,red,units+4,2,true);
-                T(end,435,"秒后抵达",15,mute,64,2);
-            }else T(end,435,seconds+" 秒后抵达",16,red,availableWidth,2);
-        }else if(inside!=null||!p.Settled||p.Site!=p.Home||sect!=null||p.Act==Work.Retreat)
+        if(!p.Moving&&!escort&&(inside!=null||!p.Settled||p.Site!=p.Home||sect!=null||p.Act==Work.Retreat))
             T(end,435,location,17,mute,availableWidth,2);
-        if(p.Party is {} tour){
-            why=world.OutingInfo(tour);
-            if(tour is {Kind:OutingKind.Ramble,Stage:OutingStage.Pause})
-                why=world.RambleDetail(tour);
-        }
+        if(p.Party is {Kind:OutingKind.Ramble,Stage:OutingStage.Pause} tour)why=world.RambleDetail(tour);
         string motion=meeting?(showGesture?SocialResponse(p,exchange):SocialDetail(exchange)):"";
         T(x+53,462,motion.Length==0?why:motion,16,mute,w-53);
         if(ProfileHover(x,412,w,50))ProfileNote(originalDuty+(alert.Length>0?"  ·  "+alert:""),motion.Length==0?why:motion+"\n"+why,location);
         if(p.Party is {} outing)OutingParty(p,outing,x,end);
-        else if(p.OwnJourney)JadeJourney(p,x,end);
-        else if(p.Act==Work.Retreat){
-            float progress=Math.Clamp((float)(world.Tick-p.Since)/Math.Max(1,p.Until-p.Since),0,1);
-            JadeScene(art.Retreats[Math.Min(p.Rank,3)],x+35,544,69,77);
-            T(x+90,493,p.Refining?"筑基丹炼化":"闭关冲境",20,ink,180,0,true);
-            T(end,493,$"{progress:0%}",18,jade,110,2);
-            JadeRail(x+90,end,509,progress);
-            T(x+90,540,$"尚需 {(p.Until-world.Tick)/(double)World.Year:0.###} 年  ·  {Date(p.Until)} 出关",16,mute,w-89);
-        }else{
+        else{
             string goal=p.Child?"成年后立志":Goals[p.Goal];
             bool focus=Hit(x,480,w,35,SeeTraits);
             T(x,503,"志向",16,mute);
@@ -197,34 +172,13 @@ public partial class Main
         ProfileLoadout(p);
         JadeFooter(p);
     }
-    void JadeRail(int start,int end,int y,float fraction){
-        int at=start+(int)((end-start)*Math.Clamp(fraction,0,1));
-        Line(start,y,end-start,jade);
-        if(at>start)Fill(start,y-1,at-start,3,jade);
-        for(int n=1;n<=6;n++)Rhombus(start+(end-start)*n/7,y,2.7f,jade);
-        Fill(at,y-12,1,24,jade);Rhombus(at,y,7,red);Rhombus(at,y,2,ink);
-    }
     void OutingParty(Actor p,Outing o,int x,int end){
         int n=o.Members.Count+o.Asked.Count;
         bool pending=o.Stage==OutingStage.Letters;
-        bool ramble=o.Kind==OutingKind.Ramble&&o.Stop>0&&o.Stop<=o.Route.Count;
         string status=pending?"相邀 "+(n-1)+" 人":$"同行 {n} 人";
         T(x,486,status,17,jade,110,0,true);
-        string detail=pending?World.MonthsLeft(o.Deadline,world.Tick)+"后听回音":
-            p.Moving?$"{world.TravelLabel(p)}  ·  {world.Progress(p):0%}":
-            o.Stage==OutingStage.Pause?World.MonthsLeft(o.Deadline,world.Tick)+"后结束":"等候同伴";
-        if(ramble){
-            bool settled=o.Stage==OutingStage.Pause;
-            bool over=ProfileHover(x,460,end-x,31);
-            string stage=$"第 {o.Stop}/{o.Route.Count} 站";
-            string activity=settled?o.ActivityText:World.RambleName(o.Activity);
-            detail=stage+"  ·  "+(settled?detail:"拟"+activity+(p.Moving?$"  {world.Progress(p):0%}":""));
-            if(over){
-                var prior=o.Memories is {Count:>0} list?string.Join("\n",list.Select((s,j)=>$"{j+1}  {s}")):"刚刚启程";
-                ProfileNote("同行见闻  ·  "+stage,prior,(settled?"此刻":"在途")+"  ·  "+activity+"  ·  "+world.Place(o.Target));
-            }
-            T(end,486,detail,16,over?jade:mute,293,2);
-        }else T(end,486,detail,16,mute,280,2);
+        if(ProfileHover(x,468,110,24)&&o.Memories is {Count:>0} memories)
+            ProfileNote("同行见闻",string.Join("\n",memories));
         int cols=n>4?(n+1)/2:n,width=(end-x)/cols;
         for(int i=0;i<n;i++){
             int id=i<o.Members.Count?o.Members[i]:o.Asked[i-o.Members.Count];
@@ -235,31 +189,6 @@ public partial class Main
             if(hot)ProfileNote(world.Who(id)+(i==0?"  ·  发起人":pending?"  ·  待回音":"  ·  同行"),
                 world.Get(id)!.Why,"点击查看并跟随");
         }
-        if(p.Moving)JadeRail(x,end,555,(float)Math.Clamp(world.Progress(p),0,1));
-        else if(ramble&&o.Stage==OutingStage.Pause&&o.Deadline>o.PauseStart)
-            JadeRail(x,end,555,Math.Clamp((float)(world.Tick-o.PauseStart)/(o.Deadline-o.PauseStart),0f,1f));
-    }
-    void JadeJourney(Actor p,int x,int end){
-        string dest=p.Act==Work.Lodge?world.Lodging(p):p.Act==Work.Stroll?"野外落脚处":p.Target>=0?world.Place(p.Target):"山野";
-        string origin=world.Place(p.Site);
-        if(world.Passage(p) is {Route:not null} flight){
-            origin=world.Maps[world.Area[flight.From]].Name;
-            dest=world.Maps[world.Area[flight.To]].Name;
-        }
-        float progress=Math.Clamp((float)world.Progress(p),0,1);
-        JadeScene(art.Trees[19],x+23,517,37,48);
-        JadeScene(art.Peaks[11],x+50,521,55,52);
-        JadeScene(art.ShoreRocks[2],x+24,522,29,16);
-        JadeScene(art.Trees[0],end-72,511,40,38);
-        JadeScene(art.Trees[16],end-14,516,35,47);
-        JadeScene(art.Courts[10].Arch,end-43,522,58,49);
-        JadeRail(x+83,end-101,497,progress);
-        DrawPolyline([new(end-107,492),new(end-99,497),new(end-107,502)],jade,1.6f,true);
-        T(x,548,origin,16,ink,138);
-        T(DetailCenter,548,$"{world.TravelLabel(p)} · {progress:0%}",15,jade,133,1);
-        T(end,548,dest,16,ink,138,2);
-        if(ProfileHover(x,462,end-x,96))ProfileNote(world.TravelLabel(p),world.Passage(p) is {Route:not null}?
-            world.Place(p.Site)+" → "+world.Place(p.Target):origin+" → "+dest,$"进度 {progress:0%}  ·  以一倍速估计抵达时间");
     }
     // Only the selected person's latest quote needs a layout, even while the map is moving.
     string? quoteSource;
@@ -302,10 +231,10 @@ public partial class Main
         string burden=p.Devil?"已入魔":p.Demon>0?$"心魔 {p.Demon} 层":p.DarkPath?"清醒":p.Scar?"曾入魔":"";
         string mood=p.Mood switch{>=30=>"欣喜",>0=>"愉快",0=>"平静",>-30=>"低落",_=>"苦闷"};
         T(x,684,"心情 · "+mood,15,p.Mood<0?red:mute,152);
-        bool travelling=p.Party!=null||p.OwnJourney||p.Act==Work.Retreat;
-        string status=travelling&&!p.Child?"志向 · "+Goals[p.Goal]:affiliated?"归属感 "+p.Belonging:"";
+        bool showGoal=p.Party!=null&&!p.Child;
+        string status=showGoal?"志向 · "+Goals[p.Goal]:affiliated?"归属感 "+p.Belonging:"";
         T(end,684,status,15,mute,148,2);
-        if(!p.Child&&travelling&&ProfileHover(end-148,668,148,22))
+        if(showGoal&&ProfileHover(end-148,668,148,22))
             ProfileNote("当前志向 · "+Goals[p.Goal],p.Intent,p.GoalChangedAt>0?Date(p.GoalChangedAt):"入世志向");
         if(burden!=""||p.Stress>70)
             T(DetailCenter,684,burden!=""?burden:"心魔压力过高",15,red,145,1);
@@ -374,14 +303,7 @@ public partial class Main
     WeakReference<List<Fact>>? milestoneOwner;
     int historyLength;
     long newestFact;
-    static bool IsMilestone(Fact e)=>e.Change!=null||e.Type switch{
-        Deed.Leave or Deed.Roam or Deed.Reach or Deed.Return or Deed.Blocked or Deed.Recover
-            or Deed.Spar or Deed.Market or Deed.Craft or Deed.Ease=>false,
-        Deed.Meet=>e.Tag==FactTag.Visit,
-        Deed.Treasure when e.Tag==FactTag.HeavenGrant=>true,
-        Deed.Equipment or Deed.Treasure or Deed.Membership=>e.Other>0,
-        _=>true
-    };
+    static bool IsMilestone(Fact e)=>LifeMilestones.Includes(e);
     void IndexMilestones(List<Fact> facts){
         // Keep source positions, so links from temperament still target the original entry.
         long last=facts.Count==0?0:facts[^1].Id;
@@ -392,10 +314,7 @@ public partial class Main
         for(int i=0;i<facts.Count;i++){
             var entry=facts[i];
             if(!IsMilestone(entry))continue;
-            // A run of changes in demon strength reads as a single outcome.
-            if(entry is {Type:Deed.Obsession,Change:null}&&milestones.Count>0&&facts[milestones[^1]] is {Type:Deed.Obsession,Change:null})
-                milestones[^1]=i;
-            else milestones.Add(i);
+            milestones.Add(i);
         }
         historyLength=facts.Count;newestFact=last;
     }
@@ -458,6 +377,13 @@ public partial class Main
     }
 
     static string LifeEvent(Fact e)=>e.Type switch{
+        Deed.Spar or Deed.Contest when e.Tag==FactTag.MeetOutcome=>"大会",
+        Deed.Meet when e.Tag==FactTag.Milestone=>"重逢",
+        Deed.Meet when e.Tag==FactTag.MissedDate=>"失约",
+        Deed.Recover when e.Tag==FactTag.Milestone=>"康复",
+        Deed.Expedition when IsMilestone(e)=>"历练",
+        Deed.Aid when IsMilestone(e)=>"救援",
+        Deed.Pass when e.Tag==FactTag.LessonEnded=>"面授",
         Deed.Rename=>"更名",Deed.Evidence=>"证言",Deed.Gift when !e.Text.Contains("晋入")=>"天道干预",
         Deed.Treasure when e.Tag==FactTag.HeavenGrant=>"天赐",
         Deed.Tempered=>"心性",

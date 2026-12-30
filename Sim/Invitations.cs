@@ -81,7 +81,7 @@ public sealed partial class World {
     // Monthly settlement is shared with all other activities. A partial practice session
     // grants neither a completed meditation nor a phantom visit.
     void StudyWhileWaiting(Actor a,Invitation m){
-        Practice(a,Rate(a)/12*(m.Study=="凝神吐纳"?1:.75),m.Study=="调息养神"?2:1);
+        if(CanMeditateHere(a))Practice(a,Rate(a)/12*(m.Study=="凝神吐纳"?1:.75),m.Study=="调息养神"?2:1);
         if(m.Study=="调息养神")a.Stress=Math.Max(0,a.Stress-1);
         if(m.Study=="整理见闻")Change(a,1);
     }

@@ -96,9 +96,7 @@ public sealed partial class World {
         }
         {
             var (w,o,a,b)=Stop(R.Talk,true);
-            int before=a.Affinity(o.Host);
-            w.Advance(o.Deadline);
-            check(o.Memories?[0].Contains("登门拜访")==true&&a.Affinity(o.Host)>before,"登门拜访时确与异宗主人相识");
+            check(o.Memories==null&&a.Party==null&&b.Party==null,"游山队伍不进外宗领地借地论道");
         }
         {
             var (w,o,a,b)=Stop(R.Tea);

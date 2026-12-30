@@ -7,8 +7,8 @@ public sealed partial class World {
             Region Field(int i){
                 var cells=Enumerable.Repeat((byte)1,width*width).ToArray();
                 if(hunting){
-                    cells[mid-6*width]=(byte)Ground.Peak;
-                    cells[mid+80-6*width]=(byte)Ground.Peak;
+                    foreach(int n in new[]{0,1,2,79,80})
+                        cells[mid+n-6*width]=cells[mid+n+6*width]=(byte)Ground.Peak;
                 }
                 var land=Region.Generate(418,i,width,width,pixels:cells);
                 for(int k=0;k<land.Cells.Length;k++)land.SuppressedTrees.Add(k);

@@ -120,6 +120,9 @@ public sealed partial class World {
         }
         for(int i=1;i<removed.Count;i++)Record(removed[i],null);
         Record(removed.Count==0?null:removed[0],id);
+        if(p.Voice?.Tick!=Tick)
+            React(p,other>0?$"经了与{Who(other)}这一番往来，才发觉自己对这类事的看法已经变了。":
+                "如今再碰上同样的事，我大概会作出不同的选择。",ThoughtKind.TurningPoint);
         if(NatureWeight>0)ReconsiderGoal(p,"经历"+cause+"，心性养成「"+name+"」");
         RefreshOffers(p);
     }

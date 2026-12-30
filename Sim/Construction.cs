@@ -253,14 +253,18 @@ public sealed partial class World {
             job.Done++;
             if(coin>0){job.Received+=coin;job.Paid+=coin;s.ConstructionPaid+=coin;p.Stones+=coin;}
             if(job.Done<job.Duration)continue;
-            if(!job.Funded)FactOf(p,Deed.Craft,"亲自主持营建"+job.Plot.Title+"，落成后交付"+s.Name,personal:true);
+            if(job.Plot.Kind==Hall.Main&&p.Id!=s.Leader)
+                LifeEvent(p,Deed.Craft,$"负责营建{s.Name}复宗大殿，做完最后一道工序",
+                    "重建大殿的活总算做完了，门中又有了议事的地方。");
+            else if(!job.Funded&&job.Plot.Kind!=Hall.Main)
+                FactOf(p,Deed.Craft,"亲自主持营建"+job.Plot.Title+"，落成后交付"+s.Name,personal:true);
             StandDown(s,p);HandOverWorks(s,job);
         }
     }
     void RestoreSite(Sect s,Region m){
         if(s.ConstructionPaid<0||s.SiteWork is {} site&&site.Paid>s.ConstructionPaid)
             throw new InvalidDataException("宗门营建工钱累计异常");
-        if(s.WorkSteps?.Any(k=>(uint)k>=m.Cells.Length||!m.Steps.Contains(k)||m.Cells[k] is 1 or 2||
+        if(s.WorkSteps?.Any(k=>(uint)k>=m.Cells.Length||!m.Steps.Contains(k)||m.OpenGround(k)||
             m.Cells[k]==0&&!m.Bridges.Contains(k))==true)throw new InvalidDataException("工地通路异常");
         if(s.SiteWork is not {} job)return;
         var b=job.Plot;

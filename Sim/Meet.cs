@@ -115,9 +115,14 @@ public sealed partial class World {
         if(p.Rank!=e.Rank)return "破境";
         return MeetEligible(p,s,e.Rank)?"":"已不具资格";
     }
-    void DropMeetSeat(MeetEntry e,string why){
+    void DropMeetSeat(MeetWorld m,MeetEntry e,string why){
         if(e.Out)return;
-        e.Out=true;e.Reason=why;EndMeetTrip(e);
+        e.Out=true;e.Reason=why;
+        if(Get(e.Person) is {} p&&p.End>Tick&&(e.Departed>=0||e.Arrived>=0||why=="破境"))
+            LifeEvent(p,Deed.Contest,$"退出第{CN(m.Number)}届斗法大会{MeetRank(e.Rank)}（{why}）",
+                why=="破境"?"修为既已迈过这道门槛，这一组便该让给同境的人。":
+                $"这回因{why}没能打完大会。平日所练，还得另找机会印证。",tag:FactTag.MeetOutcome);
+        EndMeetTrip(e);
     }
     void ReviewMeetSeats(MeetWorld m){
         bool vacancy=false;
@@ -130,7 +135,7 @@ public sealed partial class World {
                 AbortMeetFight(d);
                 if(m.Running is {} match)match.Started=-1;
             }
-            DropMeetSeat(e,reason);
+            DropMeetSeat(m,e,reason);
             if(!m.Drawn&&e.Departed<0){m.Entries.RemoveAt(i);vacancy=true;}
         }
         if(!m.Drawn&&Tick<m.OpenAt&&(vacancy||Tick%Month==0))FillMeetSeats(m);

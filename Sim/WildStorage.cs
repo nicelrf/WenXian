@@ -1,18 +1,5 @@
 namespace WenXian.Sim;
 public sealed partial class World {
-    void WildTerrainChanged(int map){
-        if(Mountains is not {} w)return;
-        var m=Maps[map];
-        foreach(var b in w.Beasts)if(b.Map==map){
-            if(!m.Land(b.From)||!m.Land(b.Cell)||!BeastPatrolGround(b,b.MountainHome)||
-               !BeastTerritory(b,b.From)||!BeastTerritory(b,b.Cell)){
-                ReturnWildRoamer(b);
-            }else{
-                if(b.Strike>0&&(!m.Land(b.Aim)||!BeastTerritory(b,b.Aim)))DropTarget(b);
-                if(b.Scout is {Focus:>=0} scout&&!m.Land(scout.Focus))ClearWildImpact(scout);
-            }
-        }
-    }
     // A complete former roster identifies the last shipped map. Preserve
     // its terrain, player trip, loot timers, bosses and actual patrols.
     static void RetireOldWildlife(WildCountry w){
@@ -43,7 +30,9 @@ public sealed partial class World {
             IsGreatWild(Area[p.Site])!=w.Visits.ContainsKey(p.Id)||p.NextWild<0)
             throw new InvalidDataException("十万大山访客身世或归期异常");
         foreach(var (id,v) in w.Visits)if(Get(id)==null||v==null||!ValidSite(v.Origin)||IsGreatWild(Area[v.Origin])||
-            v.Arrived<0||v.Arrived>Tick||v.Collected<0||v.Slain<0)
+            v.Arrived<0||v.Arrived>Tick||v.Collected<0||v.Slain<0||
+            v.ReturningWith is {} group&&(group.Count>7||group.Distinct().Count()!=group.Count||
+                group.Any(peer=>peer==id||!KnownId(peer))))
             throw new InvalidDataException("入山行程异常");
         if(w.Scars==null||w.Scars.Count>64||w.Scars.Any(s=>s==null||s.At>Tick||s.At<0||s.At+65<=Tick||
             !Enum.IsDefined(s.Move)||!double.IsFinite(s.X+s.Y+s.Angle+s.Radius)||s.Radius is <=0 or >60||
@@ -80,8 +69,7 @@ public sealed partial class World {
             if(b.Boss&&(m.DistanceSquared(b.Cell,b.From)>2||!BossTerrain(b.Den,b.Size,b.From,b.Cell)))
                 throw new InvalidDataException("小首领体型与据点地形冲突");
         }
-        foreach(int map in w.Beasts.Where(b=>!IsGreatWild(b.Map)).Select(b=>b.Map).Distinct().ToArray())
-            WildTerrainChanged(map);
+        foreach(var b in w.Beasts)if(!IsGreatWild(b.Map))ReturnWildRoamer(b);
     }
     void ValidateWildFighters(SortedDictionary<int,WildFighter> fighters,int nativeSerial){
         bool InvalidBeast(int id)=>id<0||id>nativeSerial&&(id<=MountainIdStart||id>MountainIdStart+(MountainLife?.Serial??0));

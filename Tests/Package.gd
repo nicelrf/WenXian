@@ -48,7 +48,7 @@ func _initialize():
             assert(DirAccess.copy_absolute(ProjectSettings.globalize_path(source),target+"Font-"+name)==OK)
     # Package only the live map art. A restored atlas must never reenter a build.
     var song := "res://Art/Songling/"
-    var layers := ["Alpine","AlpineGrass","AlpinePeak","AlpineWood","CompassRose","Construction",
+    var layers := ["Alpine","AlpineGrass","AlpinePeak","AlpineValley","AlpineWood","CompassRose","Construction",
                    "Dynasty","ProduceGrass","ProduceTracks","ProduceWild","Riparian","Shuttlecock","SpiritHerbs","TalkMark","TourCraft","WildBreath",
                    "YunMossSteps","YunSilt","YunSea"]
     var courts: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(song+"YunCourt.json"))

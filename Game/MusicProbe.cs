@@ -50,7 +50,7 @@ public partial class Main {
                     ClickHome(2);break;
                 case 2:
                     Expect(view==Page.Settings&&setup,"home settings");
-                    Snapshot("settings");Click(983,394);break;
+                    Snapshot("settings");Click(983,259);break;
                 case 3:Expect(settingsTab==SettingsTab.Music,"open music");Snapshot("music");break;
                 case 12:Snapshot("alternate");break;
                 case 13:Click(890,420);break;
@@ -75,7 +75,7 @@ public partial class Main {
                 case 25:if(AtRuleTopic("修炼"))Click(1186,241);break;
                 case 26:Expect(HasChanges(),"edited draft");Click(184,742);break;
                 case 27:
-                    if(settingsTab==SettingsTab.General){Click(983,394);probeStep--;break;}
+                    if(settingsTab==SettingsTab.General){Click(983,259);probeStep--;break;}
                     Expect(settingsTab==SettingsTab.Music&&!setup,"game settings");Click(790,425);break;
                 case 28:player.Seek((float)player.Stream.GetLength()-.97f);break;
                 case 30:Expect(musicTrack==3&&musicMode==1,"automatic wrap within style");Click(770,647);break;
@@ -88,8 +88,8 @@ public partial class Main {
                 case 44:Click(770,647);break;
                 case 45:Press(Key.Escape);break;
                 case 46:
-                    Expect(view==Page.Settings&&HasChanges(),"rule draft retained");Click(1010,309);break;
-                case 47:Expect(musicMuted,"mute in ordinary settings");Click(1010,309);break;
+                    Expect(view==Page.Settings&&HasChanges(),"rule draft retained");Click(1010,194);break;
+                case 47:Expect(musicMuted,"mute in ordinary settings");Click(1010,194);break;
                 case 48:Expect(!musicMuted&&musicVolume==37,"restore level from ordinary settings");Press(Key.Escape);break;
                 case 49:Expect(view==Page.Confirm&&HasChanges(),"prompt before losing developer draft");Press(Key.Escape);break;
                 case 50:if(!AtRuleEditor())break;

@@ -30,7 +30,7 @@ public partial class Main
     bool AtRuleEditor(){
         if(view==Page.Settings&&settingsTab==SettingsTab.Developer)return true;
         Expect(view==Page.Settings&&settingsTab==SettingsTab.General&&fieldKeys.Count==0,"ordinary settings have no editable rule fields");
-        Click(437,777);
+        Click(437,844);
         Expect(view==Page.Settings&&settingsTab==SettingsTab.Developer,"enter developer settings");
         probeStep--;return false;
     }
@@ -102,7 +102,7 @@ public partial class Main
                     if(OS.GetCmdlineUserArgs().Contains("--check-only")){running=false;GetTree().Quit();return;}
                     Snapshot("home");ClickHome(2);break;
                 case 2:
-                    Expect(view==Page.Settings&&setup&&rows.Count==0,"home settings");Click(1037,585);break;
+                    Expect(view==Page.Settings&&setup&&rows.Count==0,"home settings");Click(1037,501);break;
                 case 3:
                     CheckMode(!initial,"home toggle");
                     Expect(!HasChanges(),"display preference does not dirty rules");
@@ -119,7 +119,7 @@ public partial class Main
                 case 8:Expect(HasChanges(),"rules draft");Click(184,742);break;
                 case 9:
                     Expect(settingsTab==SettingsTab.General&&fieldKeys.Count==0,"back to ordinary settings");
-                    Click(1036,585);break;
+                    Click(1036,501);break;
                 case 10:
                     CheckMode(initial,"map toggle");Expect(HasChanges(),"rules draft retained");
                     if(!AtRuleEditor())break;
@@ -127,7 +127,7 @@ public partial class Main
                 case 11:
                     CheckMode(initial,"discard rules draft");Expect(!HasChanges(),"rules discarded");
                     Click(184,742);break;
-                case 12:Click(1037,585);break;
+                case 12:Click(1037,501);break;
                 case 13:CheckMode(!initial,"toggle again");Press(Key.Escape);break;
                 case 14:Expect(view==Page.Game,"return to map");Press(Key.F3);break;
                 case 15:

@@ -61,7 +61,7 @@ public partial class Main {
                     Notice(clue);
                 });
             }
-            if(beasts.Length==0)Empty("本界山野暂未见妖兽。");
+            if(beasts.Length==0)Empty(world.IsGreatWild(fieldMap)?"山中暂未见妖兽。":"妖兽只在十万大山出没。");
             T(260,796,"悬停看栖地、踪迹与取材线索",16,mute,300);
             Pager(beasts.Length,6,720,771);return;
         }

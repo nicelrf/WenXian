@@ -3,8 +3,8 @@ namespace WenXian.Sim;
 public sealed partial class World {
     public static void TestWilds(Rules rules,Action<bool,string> check,string output){
         Region[] Lands(int count)=>Enumerable.Range(0,count).Select(i=>Region.Generate(418,i,64,64,pixels:Enumerable.Repeat((byte)(i==0?1:0),4096).ToArray())).ToArray();
-        World Make(int n=1,int maps=1,int visitor=0,int pop=30,int roam=0)=>new(418,n,rules,
-            new(rules.Default){["visitors"]=visitor,["population"]=pop,["visitorLine"]=pop,["wildsRoam"]=roam,
+        World Make(int n=1,int maps=1,int visitor=0,int pop=30)=>new(418,n,rules,
+            new(rules.Default){["visitors"]=visitor,["population"]=pop,["visitorLine"]=pop,
                 ["risk"]=0,["crossChance"]=100,["wildsVisit"]=100,["wildsRenew"]=1},Lands(maps),greatWild:true);
         void Ok(string reason){if(reason!="")throw new Exception(reason);}
         World Reload(World a)=>Storage.Decode(Storage.Encode(a),rules);
@@ -24,7 +24,7 @@ public sealed partial class World {
         }
         BossChecks(rules,check);
         BossArtChecks(rules,check);
-        var zero=Make(0,5,5,20,100);var z=zero.Mountains!;
+        var zero=Make(0,5,5,20);var z=zero.Mountains!;
         check(zero.Maps.Length==6&&zero.GreatWildMap==5&&zero.Bearings.Distinct().Count()==6&&zero.Gates.Count==0,"五人界另加山界，六方互异，无传送门");
         check(z.Beasts.Count==48&&z.Beasts.Select(b=>b.Kind).Distinct().Count()==13&&
             z.Beasts.Count(b=>b.Boss)==3&&z.Beasts.All(b=>b.Kind is 1 or 4 or 6 or >=8 and <=17),"三首领和十种巡山妖怪");
@@ -46,8 +46,8 @@ public sealed partial class World {
             check(!WildKinds.ContainsKey(removed)&&Rejected(()=>Reload(corrupt)),"拒读废弃种类 "+removed);
         }
         zero.Advance(Year*4);
-        check(zero.People.Count==0&&zero.Seq==0&&z.Departures==4&&z.Beasts.Any(b=>b.Cell!=z.Dens[b.Den].Cell),"从未投放修士，大山照常演化与离山");
-        Continue(zero,Year,"无人世界和离山妖兽");
+        check(zero.People.Count==0&&zero.Seq==0&&z.Departures==0&&z.Beasts.All(b=>zero.IsGreatWild(b.Map))&&z.Beasts.Any(b=>b.Cell!=z.Dens[b.Den].Cell),"从未投放修士，山中妖兽照常演化、留在山界");
+        Continue(zero,Year,"无人世界和山中妖兽");
         check(Rejected(()=>zero.SpawnAt(5,z.Dens[0].Cell))&&Rejected(()=>zero.Spawn(zero.Locate(5,z.Dens[0].Cell))),"按格、按地点投放均拒绝");
         var low=Make(1,5,3,6);
         low.Apply(rules,new(low.Config){["wildsVisit"]=0,["crossChance"]=0,["court"]=0,["plunder"]=0});
@@ -145,14 +145,14 @@ public sealed partial class World {
         check(intoWilds.All(c=>c.Mode==Way.Gate&&ai.HumanMountainGates.Contains(c.From)&&ai.MountainGates.Contains(c.To)),
             $"连通陆地自主入山 {intoWilds.Length} 程，结丹修士均经界门通行");
         Continue(ai,2*Year,"自主历练");
-        var ecology=Make(0,1,0,10,7);
+        var ecology=Make(0,1,0,10);
         var e=ecology.Mountains!;
         for(int year=0;year<100;year++){
             ecology.Advance(Year);
             if(e.Beasts.Count>48||e.Beasts.Count(b=>b.Boss)>3||e.Beasts.Any(b=>!WildKinds.ContainsKey(b.Kind))||e.Beasts.Any(b=>!ecology.Maps[b.Map].Land(b.Cell)))
                 throw new Exception("妖兽越界、超额或出现废案或重复首领");
         }
-        check(ecology.Seq==0&&ecology.People.Count==0&&e.Aged>=30&&e.Broods>=30&&e.Departures>0,
+        check(ecology.Seq==0&&ecology.People.Count==0&&e.Aged>=30&&e.Broods>=30&&e.Departures==0&&e.Beasts.All(b=>ecology.IsGreatWild(b.Map)),
             $"百年无人演化，老死 {e.Aged}、补生 {e.Broods}、离山 {e.Departures}、现存 {e.Beasts.Count(b=>b.Dead<0)}");
         Continue(ecology,Year,"无人百年生态");
         var kin=Make(0,1);
@@ -175,10 +175,15 @@ public sealed partial class World {
             var a=Make(0);
             var actor=a.SpawnAt(0,32*64+32);
             if(rank>0)Ok(a.EditVital(actor,new(actor.Name,actor.Roots,rank,Discipline.Spell,0,150,100,100,false)));
-            // 小首领留守本巢，离山回归改用独行小怪。
-            var visitor=a.Mountains!.Beasts.First(b=>b.Scout is {Team:-1});
-            visitor.Map=0;visitor.Cell=visitor.From=a.Cell(actor.Site)-1;
-            visitor.RoamUntil=6*Month;visitor.NextStep=1;
+            var m=a.Maps[a.GreatWildMap];
+            int site=Enumerable.Range(0,m.Cells.Length).First(c=>c%m.Width>=10&&c%m.Width<m.Width-10&&
+                c/m.Width>10&&c/m.Width<m.Height-10&&m.ClearPatch(c-5,c+5*m.Width+3)&&
+                a.GroundClear(a.GreatWildMap,m.Point(c).X,m.Point(c).Y,m.Point(c-5).X,m.Point(c-5).Y));
+            a.Mountains!.Visits.Add(actor.Id,new(){Origin=actor.Site});
+            actor.Site=a.Locate(a.GreatWildMap,site);
+            (actor.X,actor.Y)=m.Point(site);
+            var visitor=a.Mountains.Beasts.First(b=>b.Scout is {Team:-1});
+            visitor.Cell=visitor.From=site-1;visitor.NextStep=1;
             return (a,actor,visitor);
         }
         {
@@ -197,7 +202,7 @@ public sealed partial class World {
             var corruptShot=Reload(hunt);
             corruptShot.WildCombat[hunter.Id].Attack!.Shot.End=corruptShot.Tick;
             check(Rejected(()=>Reload(corruptShot)),"拒读已到时却未结算的猎妖攻击");
-            escapedBeast.Cell=escapedBeast.From=prey.Cell+5*64;
+            escapedBeast.Cell=escapedBeast.From=prey.Cell+5*WildSide;
             int left=(int)(shot.End-hunt.Tick);
             var after=Reload(hunt);after.Die(after.Get(hunter.Id)!,"试验离手后的飞针");
             check(after.LastShots?.Count==1&&!after.WildCombat.ContainsKey(hunter.Id),"施术者阵亡只保留已离手的攻击");
@@ -219,8 +224,8 @@ public sealed partial class World {
             check(trial.SelectSecret(body,SecretArt.Giant)&&trial.StrikeBeast(body,visitor)==""&&visitor.Hp==1&&
                 trial.Mountains!.Fighters[body.Id].Move==Stomp,"巨灵对妖兽抬脚时未提前造成伤害");
             var extra=trial.Mountains!.Beasts.First(b=>b.Scout is {Team:-1}&&b!=visitor);
-            extra.Map=0;extra.Cell=extra.From=visitor.Cell+1;
-            extra.RoamUntil=6*Month;extra.NextStep=visitor.NextStep=9;
+            extra.Cell=extra.From=visitor.Cell+1;
+            extra.NextStep=visitor.NextStep=9;
             var loaded=Reload(trial);
             var escaped=Reload(trial);
             var straggler=escaped.Mountains!.Beasts.First(b=>b.Id==visitor.Id);
@@ -230,17 +235,7 @@ public sealed partial class World {
             trial.Advance(2);loaded.Advance(2);
             check(visitor.Hp<1&&extra.Hp<1&&Storage.Hash(trial)==Storage.Hash(loaded),"巨灵同一脚命中两只妖兽，变身中读档与连续推演一致");
         }
-        var (flight,local,enemy)=Incursion(0);
-        flight.Advance(1);
-        check(local.Moving&&local.Why.Contains("避开离山")&&enemy.Strike>flight.Tick,"人界弱者在离山妖兽蓄势时自主选路撤走");
-        Continue(flight,8,"人界避兽");
-        check(enemy.Hp<1,"人界撤离途中仍能还击");
-        var (defend,guard,boar)=Incursion(3);
-        defend.Advance(1);
-        check(boar.Hp==1&&defend.Mountains!.Fighters[guard.Id].Attack?.Shot.AimedAt==boar.Id,"人界修士自主起手，尚未命中不扣血");
-        defend.Advance(10);
-        check(boar.Dead>0&&defend.Mountains!.Slain==1&&guard.History.Any(f=>f.Type==Deed.Loot),"人界强者自主斩妖，实物计入战果");
-        Continue(defend,Month,"人界自主斩妖");
+        check(Enumerable.Range(0,zero.HumanMaps).All(map=>!zero.BeastsOn(map).Any()),"全部人界均无离山妖兽");
         int naturalTrips=0,naturalDeaths=0,naturalKills=0,naturalGathers=0;
         foreach(int seed in new[]{131,418,907}){
             // The cohort is prepared. Entry intent, ecology and harm retain the normal F3 values.

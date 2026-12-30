@@ -14,7 +14,7 @@ public sealed partial class World {
         // Count a full month from the last gift, including across a month
         // boundary. Both sides record the transfer, even after a save/load.
         for(int i=p.History.Count-1;i>=0&&Tick-p.History[i].Tick<Month;i--)
-            if(p.History[i].Tag==FactTag.MeetingGift)return false;
+            if(p.History[i].Tag is FactTag.MeetingGift or FactTag.UrgentGift)return false;
         return true;
     }
     void ConsiderMeetingGift(Actor from,Actor to,ref MeetingOffer? best){
@@ -96,8 +96,13 @@ public sealed partial class World {
         string sent="相谈时将"+name+"赠予"+to.Name+"，助其"+gift.Use;
         string got="相谈时收下"+from.Name+"所赠的"+name+"，用以"+gift.Use;
         from.Shop.Note(Tick,sent);to.Shop.Note(Tick,got);
-        FactOf(from,Deed.Treasure,sent,to.Id,tag:FactTag.MeetingGift,personal:true);
-        FactOf(to,Deed.Treasure,got,from.Id,tag:FactTag.MeetingGift,personal:true);
+        var tag=gift.Priority>=90?FactTag.UrgentGift:FactTag.MeetingGift;
+        FactOf(from,Deed.Treasure,sent,to.Id,tag:tag,personal:true);
+        FactOf(to,Deed.Treasure,got,from.Id,tag:tag,personal:true);
+        if(tag==FactTag.UrgentGift){
+            React(from,$"{to.Name}正需{gift.Use}，这份药物送在眼下才派得上用场。",ThoughtKind.TurningPoint);
+            React(to,$"正为{gift.Use}发愁，{from.Name}送来的药物来得及时。",ThoughtKind.TurningPoint);
+        }
         ShowMoment(Gesture.Gift,from,to);
         return true;
     }

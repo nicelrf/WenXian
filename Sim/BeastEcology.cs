@@ -42,6 +42,7 @@ public sealed partial class World {
                 case 1:grass=true;open++;break;
                 case 2:wood=true;break;
                 case 3:peak=true;break;
+                case 4:open++;break;
             }
         }
         return new(water,peak,wood,grass,open>=3);
@@ -69,6 +70,7 @@ public sealed partial class World {
     }
     readonly List<ProduceSpot> broodPlants=[];
     bool SpawnAtHabitat(int map,int block,int approach){
+        if(!IsGreatWild(map))return false;
         var life=MountainLife!;var m=Maps[map];
         int x=block%m.Width,y=block/m.Width,w=Math.Min(HabitatSize,m.Width-x),h=Math.Min(HabitatSize,m.Height-y);
         int first=life.Roll(w*h),total=0;
@@ -77,7 +79,7 @@ public sealed partial class World {
         bool queried=false;
         for(int i=0;i<w*h;i++){
             int n=(first+i)%(w*h),cell=block+n%w+n/w*m.Width;
-            if(!m.OpenGround(cell)||approach>=0&&m.DistanceSquared(approach,cell)>55*55||!m.NearMountainPeak(cell))continue;
+            if(!WildlifeSpawnGround(map,cell)||approach>=0&&m.DistanceSquared(approach,cell)>55*55)continue;
             var local=BeastHabitat(m,cell);
             if(local.Water&&!queried){
                 queried=true;

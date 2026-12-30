@@ -7,6 +7,7 @@ namespace WenXian.Game;
 public partial class Main {
     WildBeast[] captionPatrol=[];
     WildBeast captionBoss=null!;
+    WildBeast captionFoothill=null!;
 
     void WildCaptionProbe(){
         if(++captureFrame%6!=0)return;
@@ -27,72 +28,99 @@ public partial class Main {
                     zoom=1.8f;pointer=new V(-500,-500);toastLife=0;
                     break;
                 }
-                case 2:
+                case 2:{
                     Expect(captionPatrol.Length>=2,"现行十万大山生成了巡山兽群");
-                    CheckWildCaptionLayout(captionPatrol.Length,"01-patrol-near");
-                    zoom=1.25f;
-                    break;
-                case 3:{
-                    CheckWildCaptionLayout(captionPatrol.Length,"02-patrol-middle");
+                    CheckWildCaptionLayout(0,"01-patrol-idle");
                     var b=captionPatrol[0];
                     b.Charge=world.Tick;b.Strike=world.Tick+17;
-                    b.Aim=captionPatrol[1].Cell;b.Hp=.62;
+                    b.Aim=captionPatrol[1].Cell;
+                    zoom=1.25f;
+                    break;
+                }
+                case 3:{
+                    CheckWildCaptionLayout(0,"02-windup-full-health");
+                    var b=captionPatrol[0];
+                    b.Hp=.62;b.Hit=world.Tick;
                     break;
                 }
                 case 4:{
-                    var b=captionPatrol[0];
-                    string cast=WildCaptionCast(b);
-                    Expect(WildCaptionName(b)==b.Name&&cast.EndsWith("1.7 秒")&&
-                        wildCaptionBoxes.Any(r=>r.Size.X>=Measure(cast,WildCastSize)+24&&r.Size.Y>=
-                            body.GetHeight(WildNameSize)+body.GetHeight(WildCastSize)+12),"蓄力时同时显示原名、完整招式和倒计时");
-                    CheckWildCaptionLayout(captionPatrol.Length,"03-patrol-windup");
+                    CheckWildCaptionLayout(1,"03-windup-wounded",small:true);
                     foreach(var beast in captionPatrol){
                         beast.Charge=world.Tick;beast.Strike=world.Tick+17;beast.Aim=beast.Cell;
+                        beast.Hp=.55;beast.Hit=world.Tick;
                     }
                     zoom=.65f;
                     break;
                 }
                 case 5:
-                    CheckWildCaptionLayout(captionPatrol.Length,"04-patrol-packed");
+                    CheckWildCaptionLayout(captionPatrol.Length,"04-patrol-packed",small:true);
                     ViewWild(captionBoss.Map,captionBoss.Cell);
                     break;
                 case 6:
-                    Expect(wildCaptionBoxes.Any(r=>r.Size.X>=Measure(WildCaptionName(captionBoss),WildNameSize)+24),"首领全名与前缀在名牌内");
-                    CheckWildCaptionLayout(1,"05-boss");
-                    zoom=.28f;
+                    CheckWildCaptionLayout(0,"05-boss-idle");
+                    captionBoss.Hit=world.Tick;captionBoss.Hp=.74;
                     break;
                 case 7:
-                    Expect(wildCaptionBoxes.Count==0,"远景无大批常驻名牌");
+                    CheckWildCaptionLayout(1,"06-boss-combat");
+                    Expect(wildCaptionBoxes[0].Size.Y==Mathf.Ceil(serif.GetHeight(WildBossNameSize))+WildHealthHeight+1,"首领只有单行名字和血线");
+                    zoom=.28f;
+                    break;
+                case 8:
                     pointer=beastBounds[captionBoss.Id].GetCenter();
                     break;
-                case 8:{
-                    Expect(WildAtPointer()==captionBoss,"远景可悬停定位首领");
-                    CheckWildCaptionLayout(1,"06-overview-hover");
+                case 9:{
+                    Expect(WildAtPointer()==captionBoss&&hintTitle.Contains(captionBoss.Name),"远景悬停可查首领，当前提示 "+hintTitle);
+                    if(!hintLayer.Visible&&Time.GetTicksMsec()-hintSince<1000){probeStep--;break;}
+                    Expect(hintLayer.Visible,"首领提示已显示");
+                    CheckWildCaptionLayout(0,"07-overview-hover");
                     const int seed=381907;
                     var map=Region.Generate(seed,0,128,128);
-                    world=new World(seed,0,rules,new(rules.Default){["visitors"]=0},[map]);
+                    world=new World(seed,0,rules,new(rules.Default){["visitors"]=0},[map],greatWild:true);
                     world.Advance(2*World.Year);
-                    var beast=world.BeastsOn(0).First(b=>b.Mountain&&!b.Boss);
-                    EnterWorld();Speed(0);ViewWild(0,beast.Cell);
-                    var point=map.Point(beast.Cell);
-                    camera=new V(point.X,point.Y)+(LayoutCenter-new V(ViewLeft+30,365))/zoom;
+                    captionFoothill=world.BeastsOn(world.GreatWildMap).First(b=>b.Mountain&&!b.Boss);
+                    EnterWorld();Speed(0);ViewWild(world.GreatWildMap,captionFoothill.Cell);
+                    var point=world.Maps[world.GreatWildMap].Point(captionFoothill.Cell);
+                    camera=new V(point.X,point.Y)+(LayoutCenter-new V(ViewLeft+52,365))/zoom;
                     pointer=new V(-500,-500);
                     break;
                 }
-                case 9:
-                    Expect(wildCaptionBoxes.Any(r=>r.Position.X<ViewLeft+120),"人界山野小怪在窗口边缘也能显示全名");
-                    CheckWildCaptionLayout(1,"07-human-foothills-edge");
+                case 10:{
+                    var area=beastBounds[captionFoothill.Id];
+                    pointer=(from x in Enumerable.Range(1,7) from y in Enumerable.Range(1,7)
+                             select area.Position+area.Size*new V(x/8f,y/8f)).First(p=>{
+                        pointer=p;return WildAtPointer()==captionFoothill;
+                    });
+                    break;
+                }
+                case 11:
+                    Expect(hintTitle.Contains(captionFoothill.Name),"十万大山普通妖兽可悬停查名字，当前提示 "+hintTitle);
+                    if(!hintLayer.Visible&&Time.GetTicksMsec()-hintSince<1000){probeStep--;break;}
+                    Expect(hintLayer.Visible,"小怪提示已显示");
+                    CheckWildCaptionLayout(0,"08-foothills-hover");
+                    pointer=new V(-500,-500);
+                    captionFoothill.Hp=.48;captionFoothill.Hit=world.Tick;
+                    break;
+                case 12:
+                    CheckWildCaptionLayout(1,"09-foothills-wounded",small:true);
+                    break;
+                case 13:{
+                    for(int i=0;i<200;i++){
+                        world.Advance(1);
+                        Expect(!world.BeastsOn(0).Any(),"人界无妖兽");
+                    }
                     GD.Print("WILD CAPTIONS PASS");running=false;GetTree().Quit();
                     break;
+                }
             }
             QueueRedraw();
         }catch(Exception e){GD.PrintErr("WILD CAPTIONS FAILED ",e);running=false;GetTree().Quit(1);}
     }
 
-    void CheckWildCaptionLayout(int minimum,string image){
-        Expect(wildCaptionBoxes.Count>=minimum&&wildCaptionBoxes.All(r=>displayBounds.Encloses(r)),"名牌完整留在画面内 "+image);
+    void CheckWildCaptionLayout(int count,string image,bool small=false){
+        Expect(wildCaptionBoxes.Count==count&&wildCaptionBoxes.All(r=>displayBounds.Encloses(r)),"妖兽状态显示数量与位置正确 "+image);
+        if(small)Expect(wildCaptionBoxes.All(r=>r.Size==new V(WildHealthWidth,WildHealthHeight)),"小怪头顶仅有细血线");
         for(int i=0;i<wildCaptionBoxes.Count;i++)for(int j=0;j<i;j++)
-            if(wildCaptionBoxes[i].Intersects(wildCaptionBoxes[j]))throw new InvalidDataException("名牌重叠 "+image);
+            if(wildCaptionBoxes[i].Intersects(wildCaptionBoxes[j]))throw new InvalidDataException("妖兽状态重叠 "+image);
         Snapshot(image);
     }
 }

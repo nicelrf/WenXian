@@ -35,7 +35,7 @@ public partial class Main {
         }
         if(!world.Possess(p)){Notice(world.PossessionNote);return;}
         ResetControlView();Speed(1);carry=0;FocusControl(p);
-        Notice("已附身于"+p.Name+"  ·  "+(p.Child?"H 选行动":"WASD 或右键移动，上排 1–5 出招")+"，F 退出");
+        Notice("已附身于"+p.Name+"  ·  "+(p.Child?"H 选行动":"WASD 或右键移动，按键盘上排 1 至 5 出招")+"，F 退出");
     }
     void OrderResult(string error,string success="",bool close=true){
         if(error!=""){Notice(error);return;}

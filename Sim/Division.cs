@@ -89,7 +89,7 @@ public sealed partial class World {
             FactOf(peer,Deed.Relic,"蒙"+lead.Name+"分享"+title,lead.Id,law.Id,true);
             if(!Repay(lead,peer,"分享遗法",3))Owe(peer,lead,Grace.SharedLaw,law.Id);
             if(guide)React(lead,"若无此人引路，我哪有今日所得。");else React(lead,VoiceTopic.Share,other:peer.Id);
-            React(peer,"多亏"+lead.Name+"倾囊相授，这份情我记下了。");
+            React(peer,"多亏"+lead.Name+"愿与我分享遗法，这份情我记下了。");
             bool honored=terms==Terms.Together&&HasNature(lead,"寡信");
             Shape(lead,honored?Experience.Conviction:Experience.Interest,honored?"守信":"慷慨",
                 (honored?"照约与":"与")+peer.Name+"分享遗法",other:peer.Id);
@@ -105,7 +105,7 @@ public sealed partial class World {
                 React(peer,"他说未悟出心法，看来只能改日再试了。");
             }else if(terms==Terms.Separate){
                 FactOf(peer,Deed.Lost,"原约各凭本事，"+lead.Name+"独得"+title,lead.Id,law.Id);
-                React(peer,"事先有言在先，此番我技不如人。");
+                React(peer,"早已有言在先，此番我技不如人。");
             }else{
                 Resent(peer,lead,terms==Terms.Together?Offense.Breach:Offense.Refused,Tick,peer.Site,law.Id);
             }

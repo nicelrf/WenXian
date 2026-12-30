@@ -50,7 +50,7 @@ public sealed class TreeLayout {
         }
         uint h=Mix(cell,m.Seed);
         int tile=m.Cells[cell];
-        if(tile==1&&h%17!=0)return false;
+        if(tile==(byte)Ground.Valley||tile==1&&h%17!=0)return false;
         if(clear.Contains(cell)||reserved.Contains(cell)||m.SuppressedTrees.Contains(cell))return false;
         int width=m.Width,x=cell%width;
         bool shore=x>0&&m.Cells[cell-1]==0||x<width-1&&m.Cells[cell+1]==0||

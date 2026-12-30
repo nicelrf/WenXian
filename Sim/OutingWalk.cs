@@ -11,6 +11,7 @@ public sealed partial class World {
         var site=Sites[o.Target];
         if(CellsApart(step.NextX-site.X,step.NextY-site.Y)>2.45)return false;
         int map=Area[o.Target];var m=Maps[map];
+        if(o.Kind==OutingKind.Ramble&&!AllowsLeisure(p,map,step.NextX,step.NextY))return false;
         int foot=m.CellAt(step.NextX,step.NextY);
         if(!m.Land(foot)||!m.ClearPatch(foot,Cell(o.Target))||
            !GroundClear(map,step.NextX,step.NextY,site.X,site.Y))return false;
@@ -71,9 +72,9 @@ public sealed partial class World {
 
     // Sample positions in the clearing rather than reserving a numbered
     // spot for each member. The actual door / approach remains the anchor.
-    void OutingFoot(Actor p,Outing o,Region m,HouseGrid houses,int start,ref int end,ref double x,ref double y){
+    bool OutingFoot(Actor p,Outing o,Region m,HouseGrid houses,int start,ref int end,ref double x,ref double y){
         int map=Area[p.Site],origin=m.CellAt(x,y);
-        if(!m.Land(origin))return;
+        if(!m.Land(origin))return o.Kind!=OutingKind.Ramble;
         // The outing still has one shared stop. Its ranged hunters stand
         // on the near side of the quarry instead of walking through it.
         // A novice still needs to close on a roaming quarry. Stopping at
@@ -82,7 +83,7 @@ public sealed partial class World {
            BeastById(o.Subject) is {Dead:<0} quarry&&quarry.Map==map&&
            (quarry.Target>0?RangedHunter(p):RangedFighter(p))){
             int spot=FiringCell(p,quarry,start);
-            if(spot>=0){end=spot;(x,y)=m.Point(spot);return;}
+            if(spot>=0){end=spot;(x,y)=m.Point(spot);return true;}
         }
         int range=p.Id==o.Leader?24:o.Members.Count>=5?72:59;
         for(int i=0;i<32;i++){
@@ -92,6 +93,7 @@ public sealed partial class World {
             double px=x+dx,py=y+dy;
             int cell=m.CellAt(px,py);
             if(cell==start||!m.OpenGround(cell)||!m.ClearPatch(origin,cell)||!GroundClear(map,x,y,px,py))continue;
+            if(o.Kind==OutingKind.Ramble&&!AllowsLeisure(p,map,px,py))continue;
             var link=m.Point(cell);
             if(!houses.HasWayOut(m,cell)||!GroundClear(map,link.X,link.Y,px,py))continue;
             bool taken=false;
@@ -102,10 +104,17 @@ public sealed partial class World {
                 if(Math.Abs(px-at.Item1)<25&&Math.Abs(py-at.Item2)<18){taken=true;break;}
             }
             if(taken)continue;
-            end=cell;x=px;y=py;return;
+            end=cell;x=px;y=py;return true;
         }
         // A narrow pass or a crowded front door can force a shared endpoint.
         // Normal foot traffic still checks every step and separates arrivals.
+        if(o.Kind!=OutingKind.Ramble||AllowsLeisure(p,map,x,y))return true;
+        int anchor=Cell(o.Target);
+        var point=m.Point(anchor);
+        if(!AllowsLeisure(p,map,point.X,point.Y)||!GroundClear(map,point.X,point.Y,point.X,point.Y))return false;
+        int walkLink=houses.WalkLink(m,anchor,point.X,point.Y);
+        if(walkLink<0)return false;
+        end=walkLink;(x,y)=point;return true;
     }
 
     // Keep the same side of a lake or mountain on long walks. Short links

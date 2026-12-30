@@ -51,7 +51,6 @@ public sealed partial class World {
             !Outings.Exists(x=>x.PendingGuest==guest.Id)){
             o.PendingGuest=guest.Id;
             o.Deadline=a.Until=Tick+Math.Max(1,I("messageGrace")*Month);
-            FactOf(guest,Deed.Petition,a.Name+"邀我"+o.Title,a.Id,personal:true);
             return;
         }
         int agreed=accepted?o.PendingGuest:0;
@@ -60,20 +59,27 @@ public sealed partial class World {
         foreach(int id in o.Asked){
             if(Get(id) is not {} p||id!=agreed&&!AnswerOuting(a,p,o)){declined.Add(Who(id));continue;}
             o.Members.Add(id);p.Party=o;
-            FactOf(p,Deed.Petition,"应"+a.Name+"之邀，"+o.Title,a.Id,personal:true);
         }
         o.Asked.Clear();
         if(declined.Count>0){
             string note=string.Join("、",declined)+"未能应邀";
-            FactOf(a,Deed.Petition,note,personal:true);
             if(o.Members.Count<2){Disband(o,note+"，改日再约");return;}
         }
         o.Stage=OutingStage.Gather;
+        if(o.Kind==OutingKind.Ramble&&!RambleGround(o)){
+            int map=Area[o.Origin];
+            int cell=FindLeisureClearing(map,Cell(o.Origin),(x,y)=>PartyLeisure(o,map,x,y));
+            if(cell<0){Disband(o,"附近没有可供同伴会合游玩的空地");return;}
+            o.Origin=o.Destination=Locate(map,cell);
+        }
         TravelTogether(o);
     }
     // An accepted invitation reserves time, not a fixed marching position.
     // A companion still at the previous stop owns a short departure delay.
     void TravelTogether(Outing o){
+        if(o.Kind==OutingKind.Ramble&&!RambleGround(o)){
+            Disband(o,"此处是私人领地，另约地方游玩");return;
+        }
         if(o.Kind==OutingKind.Ramble&&o.Stop>0)PlanRambleLeg(o);
         int target=o.Target;
         long latest=Tick;
@@ -189,6 +195,9 @@ public sealed partial class World {
         }
         if(o.Kind==OutingKind.Raid){MeetRaidTarget(o);return;}
         if(o.Kind==OutingKind.Mountain){MountainOutingStop(o);return;}
+        if(o.Kind==OutingKind.Ramble&&!RambleGround(o)){
+            Disband(o,"此处是私人领地，另约地方游玩");return;
+        }
         if(o.Stage==OutingStage.Gather){
             if(o.Kind==OutingKind.Ramble){
                 if(!ChooseScenery(o)){Disband(o,"附近无路可游，改日再聚");return;}

@@ -44,7 +44,7 @@ internal sealed partial class FlightModels : IDisposable {
     int frame=1,seenBodies,seenFabrics;
     internal int LoadedThisFrame{get;private set;}
     internal bool HasBody(Attire look,int age,int lod)=>bodies.ContainsKey(MapWardrobe.Index(look,age)+lod*Forms);
-    internal sealed record Figure(ArrayMesh Mesh,ImageTexture Garment,int Rig,float Unit,int Triangles);
+    internal sealed record Figure(ArrayMesh Mesh,ImageTexture Garment,int Rig,float Unit,int Triangles,float SeatClearance);
     internal readonly Shader Skin=new(){Code=SkinCode};
     internal readonly ShaderMaterial Lacquer=new(){Shader=new Shader{Code=LacquerCode}};
     public FlightModels(){
@@ -177,7 +177,8 @@ internal sealed partial class FlightModels : IDisposable {
             a[i].Y=extra.ReadInt16()/32f;
             b[i]=new Vector2(extra.ReadInt16(),extra.ReadInt16())/32;
         }
-        return bodies[key]=new(Assemble(xyz,pigment,indices,normals,a,b),fabric,rig,unit,count/3);
+        float seat=Ground.SeatClearance(rig,xyz,pigment,a,b)*unit;
+        return bodies[key]=new(Assemble(xyz,pigment,indices,normals,a,b),fabric,rig,unit,count/3,seat);
     }
     public Vector3 Palm(Figure f,AirPose pose){
         int k=f.Rig*Frames;

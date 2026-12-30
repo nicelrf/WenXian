@@ -23,6 +23,8 @@ public sealed partial class Actor {
     public long MineFraction,LastSurvey;
     public long MineRetryAt;
     public bool Trapped,Seize,Guard;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool MineExitPending;
+    [JsonIgnore] internal long MineExitedAt=-1;
     public List<Cargo> Cargo=[];
     // Present only during the same-tick transaction. Navigation keeps the outside foot.
     [JsonIgnore] internal Interior? Unloading;
@@ -38,7 +40,7 @@ public sealed partial class Region {
         ReadOnlySpan<int> sides=[1,3,0,2,5,6,4,7];
         for(int i=0;i<8;i++){
             int k=Adjacent(peak,sides[((int)(h>>29)+i)&7]);
-            if(k>=0&&Cells[k] is 1 or 2&&!mouths.Contains(k)&&!OccupiedPlots.Contains(k))return k;
+            if(OpenGround(k)&&!mouths.Contains(k)&&!OccupiedPlots.Contains(k))return k;
         }
         return -1;
     }
@@ -340,12 +342,14 @@ public sealed partial class World {
                 v.Confer=0;v.Quote=PriceFor(Sects[v.Manager],v);BindManager(v);
             }
             if(v.Refill>0&&v.Refill<=Tick){v.Remaining=v.Full;v.Refill=0;}
-            if(v.Mouth<0||v.Remaining==0)continue;
+            if(v.Mouth<0)continue;
+            if(v.Remaining==0)continue;
             if(v.Queue.Count>0)FillShifts(v);
             if(v.Workers.Count==0)continue;
             shiftWorkers.Clear();shiftWorkers.AddRange(v.Workers);
             foreach(int id in shiftWorkers){
                 var p=Get(id)!;
+                if(p.MineExitPending||p.Trapped)continue;
                 p.Worked++;p.Shift++;p.MineFraction+=(long)Math.Round(MineYield(p,v)*10);
                 p.ShiftStones+=(int)(p.MineFraction/(Year*10));p.MineFraction%=Year*10;
                 if(--v.Remaining==0){
@@ -361,9 +365,30 @@ public sealed partial class World {
     void LeaveMine(Actor p){
         if(Mines.TryGetValue(p.InMine,out var v))v.Workers.Remove(p.Id);
         if(Mines.TryGetValue(p.QueueMine,out var q))q.Queue.Remove(p.Id);
-        p.QueueMine=p.InMine=-1;p.Trapped=false;
+        p.QueueMine=p.InMine=-1;p.Trapped=p.MineExitPending=false;
     }
     public void FinishShift(Actor p,Mine v){
+        if(p.InMine!=v.Site)return;
+        p.MineExitPending=true;
+        if(!p.Trapped)p.Why="采掘已结束，在洞内等候出口空位";
+    }
+    void WorkMineExits(){
+        foreach(var mine in Mines.Values){
+            if(mine.Mouth<0||(Tick+mine.Site)%4!=0)continue;
+            foreach(int id in mine.Workers){
+                if(Get(id) is not {MineExitPending:true,Trapped:false} person)continue;
+                if(MineExitFoot(person,mine,out var foot)){
+                    int map=Area[mine.Mouth];
+                    StandAtFoot(person,map,Maps[map].CellAt(foot.X,foot.Y),foot);
+                    person.MineExitedAt=Tick;
+                    CompleteMineShift(person,mine);
+                }
+                break;
+            }
+        }
+    }
+    // Flood and air rescue set the miner down at their own safe destination.
+    void CompleteMineShift(Actor p,Mine v){
         if(p.InMine!=v.Site)return;
         int total=p.ShiftStones,recipient=p.Employer<0?v.Manager:p.Employer;
         int due=(int)((long)total*p.Percent/100),wage=p.Employer<0?0:total-due;

@@ -88,6 +88,11 @@ public sealed partial class World {
         Sect? refusal=!Accepts(a,b)?a:!Accepts(b,a)?b:null;
         if(refusal!=null){
             CourtEvent(a,$"{opening}，{refusal.Name}未接受劝和",envoy.Id,b,others:[middle.Id]);
+            LifeEvent(envoy,Deed.Membership,$"传讯调停{a.Name}与{b.Name}的{dispute}，{refusal.Name}未接受劝和",
+                $"话已递到，{refusal.Name}仍不肯罢手。这一趟劝和未成。",refusal.Leader);
+            if(Get(refusal.Leader) is {} chief)
+                LifeEvent(chief,Deed.Membership,$"收到{envoy.Name}劝和的传讯，决定暂不接受调停",
+                    "已经听过劝和的话。眼下这场争执还不能就此放下。",envoy.Id);
             return false;
         }
         CancelPair(a,b);
@@ -97,6 +102,13 @@ public sealed partial class World {
         string result=ChangeStanding(edge,$"双方维持原界，休兵{I("warTruce")}年",20);
         edge.Event=$"经{middle.Name}调停，"+edge.Event;
         CourtEvent(a,$"{opening}。{result}",envoy.Id,b,"调停",[middle.Id]);
+        LifeEvent(envoy,Deed.Membership,$"传讯化解{a.Name}与{b.Name}因{dispute}而起的争端，促成双方维持原界",
+            "两边都肯退一步，这场仗总算没有打起来。",a.Leader,companions:[b.Leader]);
+        foreach(var side in new[]{a,b})if(Get(side.Leader) is {} chief){
+            var other=side==a?b:a;
+            LifeEvent(chief,Deed.Membership,$"应{envoy.Name}劝和，与{other.Name}约定维持原界，休兵{I("warTruce")}年",
+                $"既已答应{envoy.Name}，这段停战的日子得用来料理本门的事。",envoy.Id,companions:[other.Leader]);
+        }
         return true;
     }
 }

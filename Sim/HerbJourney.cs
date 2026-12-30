@@ -4,7 +4,7 @@ using static WenXian.Sim.Medicine;
 namespace WenXian.Sim;
 
 public enum HerbResult : byte { Seeking, Following, Seen, Waiting, NoTrail, Blocked, Lost, Collected, Interrupted }
-public sealed record HerbSearch(int Map,int Cell,int Kind,long At,int Effort,HerbResult Result,int Previous=-1);
+public sealed record HerbSearch(int Map,int Cell,int Kind,long At,int Effort,HerbResult Result,int Previous=-1,int Source=0);
 
 public sealed partial class Actor {
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public HerbSearch? SearchHerb;
@@ -36,13 +36,17 @@ public sealed partial class World {
         if(p.SearchHerb is {} t&&t.Kind==trip.Kind&&(trip.Scout||t.Result==HerbResult.Seen))
             p.SearchHerb=t with {At=Tick,Result=HerbResult.Interrupted};
         p.HerbTrip=null;
+        if(Get(p.Id)==p&&p.End>Tick&&(p.Encounter!=null||p.Water!=null||p.SevereWound)&&
+           (NeedsRestoring(p)||p.InjuryUntil>Tick))
+            LifeEvent(p,Deed.Craft,$"寻{Medicine.Names[trip.Kind]}途中遇险，中止寻药",
+                "眼下只好先顾住自己，药材要等脱了险再寻。");
     }
     bool ValidHerbSearch(Actor p){
         if(!ValidHerbMemory(p))return false;
         if(p.SearchHerb is not {} t)return p.HerbTrip is not {Scout:true};
         if(p.Child||(uint)t.Kind>=Bone||(uint)t.Map>=Maps.Length||(uint)t.Cell>=Maps[t.Map].Cells.Length||
            t.Previous< -1||t.Previous>=Maps[t.Map].Cells.Length||t.At<0||t.At>Tick||
-           t.Effort is <0 or >8||!Enum.IsDefined(t.Result))return false;
+           t.Effort is <0 or >8||!Enum.IsDefined(t.Result)||t.Source<0||t.Source>Seq||t.Source==p.Id)return false;
         if(p.HerbTrip is {Scout:true} trip)return ValidSite(trip.Site)&&Area[trip.Site]==t.Map&&Cell(trip.Site)==t.Cell&&
             trip.Kind==t.Kind&&t.Result is HerbResult.Seeking or HerbResult.Following;
         if(t.Result==HerbResult.Seen)return p.HerbTrip?.Kind==t.Kind;
@@ -165,8 +169,9 @@ public sealed partial class World {
         string why=(reported?"循旧闻":"前往"+HabitatFor(kind))+"寻"+Medicine.Names[kind];
         if(TravelLeg(p,site,Work.Wander,why,true,false)!=""||!p.Moving)return false;
         int previous=p.SearchHerb is {} old&&old.Map==map&&old.Kind==kind?old.Cell:-1;
+        int source=reported?p.HerbNotes!.Find(h=>h.Map==map&&h.Cell==cell&&h.Kind==kind).Source:0;
         p.SearchHerb=new(map,cell,kind,Tick,Math.Min(8,SearchEffort(p,kind)+1),
-            reported?HerbResult.Following:HerbResult.Seeking,previous);
+            reported?HerbResult.Following:HerbResult.Seeking,previous,source);
         p.HerbTrip=new(site,kind,true);p.Focus=site;
         Local[p.Site].Remove(p);
         p.Shop.Note(Tick,why);
@@ -194,6 +199,10 @@ public sealed partial class World {
         if(p.Moving)return;
         string note=HerbSearchStatus(p);
         p.Shop.Note(Tick,note);
+        if(track.Effort==3&&result is HerbResult.Lost or HerbResult.NoTrail or HerbResult.Blocked&&
+           (NeedsRestoring(p)||p.InjuryUntil>Tick))
+            LifeEvent(p,Deed.Craft,$"为调养伤势数度寻觅{Medicine.Names[trip.Kind]}，此行仍未能采得",
+                $"已经跑了几趟，还是没能采到{Medicine.Names[trip.Kind]}。得另找一条线索。");
         Set(p,Work.Rest,Month,note);
     }
 }

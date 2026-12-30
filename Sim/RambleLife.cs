@@ -59,6 +59,7 @@ public sealed partial class World {
         _=>"与同伴驻足，远眺山水"
     };
     void BeginRamble(Outing o){
+        if(!RambleGround(o)){Disband(o,"此处是私人领地，另约地方游玩");return;}
         PlanRambleLeg(o);
         var spot=SurveyRamble(Area[o.Target],Cell(o.Target));
         var p=Presenter(o);
@@ -92,7 +93,7 @@ public sealed partial class World {
     void FinishRamble(Outing o){
         var lead=Get(o.Showman)!;
         var spot=SurveyRamble(Area[o.Target],Cell(o.Target));
-        if(!StillThere(o,spot,lead)||o.Activity is R.Fish or R.Splash or R.Skim&&o.ViewCell!=spot.Water||
+        if(!RambleGround(o)||!StillThere(o,spot,lead)||o.Activity is R.Fish or R.Splash or R.Skim&&o.ViewCell!=spot.Water||
             o.SkyRace&&o.Members.Any(id=>Get(id)!.Sword==0)){
             Disband(o,"此处情形有变，先散了吧");return;
         }

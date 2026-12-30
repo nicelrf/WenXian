@@ -119,8 +119,14 @@ public sealed partial class World {
         return "";
     }
     void AbandonFire(Actor p){
+        var job=p.Furnace;
         p.Furnace=null;
-        if(Get(p.Id)==p)FactOf(p,Deed.Craft,"守火中断，一炉药材尽毁",personal:true);
+        if(Get(p.Id)!=p||job==null)return;
+        var recipe=Recipes[job.Formula];
+        if(recipe.Product==Restore||recipe.Inputs.Any(ingredient=>ingredient.Kind==WildLotus))
+            LifeEvent(p,Deed.Craft,$"炼制{Medicine.Names[recipe.Product]}时守火中断，一炉药材尽毁",
+                "这一炉药材已毁。若还要炼，得重新凑齐用料。");
+        else FactOf(p,Deed.Craft,"守火中断，一炉药材尽毁",personal:true);
     }
     void CheckFurnace(Actor p,Distillation job){
         if(p.Site!=job.Site||p.Act!=Work.Rest||p.Water!=null||p.Encounter!=null||p.Mind.Interrupted){
@@ -134,7 +140,11 @@ public sealed partial class World {
         if(success)MakeDrug(p,f.Product,Area[job.Site],Cell(job.Site),f.Yield,job.Formula);
         string note="以"+f.Name+(success?"炼得"+Medicine.Names[f.Product]+" × "+f.Yield:"试炼，火候未稳，丹药尽毁");
         p.Shop.Note(Tick,note);
-        FactOf(p,Deed.Craft,note,personal:true);
+        bool mastery=success&&NewCraftMastery(p,CraftMastery.Medicine,p.MedicineSkill);
+        if(mastery||f.Product==Restore||f.Inputs.Any(ingredient=>ingredient.Kind==WildLotus))
+            LifeEvent(p,Deed.Craft,note+(mastery?"，炼丹手艺由此大成":""),success?$"{Medicine.Names[f.Product]}已成，这次的火候得好好记下。":
+                $"这炉{Medicine.Names[f.Product]}未能成丹，先前备下的药料也收不回了。");
+        else FactOf(p,Deed.Craft,note,personal:true);
         if(success)RecognizeCraftMastery(p,CraftMastery.Medicine,p.MedicineSkill);
         if(!IsPossessed(p))TakeNeededDose(p);
         RefreshOffers(p);

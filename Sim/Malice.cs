@@ -58,13 +58,15 @@ public sealed partial class World {
         if(a.Demon==0){
             a.Mind.Ready[key]=0;
             if(a.Act==Malice)Set(a,Rest,Math.Max(1,a.Until-Tick),"压下杂念，暂且休息");
-            FactOf(a,Deed.Obsession,cause+"，识海中的心魔消散");
+            FactOf(a,Deed.Obsession,cause+"，识海中的心魔消散",tag:FactTag.Milestone);
             React(a,VoiceTopic.Released);
             return;
         }
         if(a.Mind.Ready[key]>Tick&&a.Demon>old)
             a.Mind.Ready[key]=Math.Max(Tick,a.Mind.Ready[key]-(DemonCooldown(old)-DemonCooldown(a.Demon))*Month);
-        FactOf(a,Deed.Obsession,cause+(old==0?"，心魔初生":count>0?"，心魔加深":"，心魔渐退")+$"（{a.Demon} 层）",personal:old>0);
+        FactOf(a,Deed.Obsession,cause+(old==0?"，心魔初生":count>0?"，心魔加深":"，心魔渐退")+$"（{a.Demon} 层）",
+            personal:old>0,tag:old==0||a.Demon==MaxDemon?FactTag.Milestone:FactTag.Routine);
+        if(old==0)React(a,"这念头隔些日子便回来，已经不像寻常烦恼。",ThoughtKind.TurningPoint);
     }
     void TendMind(Actor a){
         bool quiet=a.Act==Calm&&!a.Devil;

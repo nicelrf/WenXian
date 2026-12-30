@@ -34,7 +34,7 @@ public sealed partial class World {
     internal ArrayBook WriteArray(Actor p,int grade){
         var book=new ArrayBook{WorkId=++ArraySeq,Author=p.Id,By=p.Name,Grade=grade};
         (p.Bag.Arrays??=[]).Add(book);
-        FactOf(p,Deed.Craft,"参悟阵理，著《"+book.Title+"》",major:true);
+        LifeEvent(p,Deed.Craft,"参悟阵理，著《"+book.Title+"》",$"《{book.Title}》终于写成，这些阵理有了可供后来者翻检的去处。",chronicle:true);
         return book;
     }
     internal void ArrayInsight(){
@@ -73,7 +73,7 @@ public sealed partial class World {
         else copy=book.Transcribe()!;
         s.ArrayLibrary.Add(copy.Grade,new(){Book=copy,Donor=p.Id,Creditor=p.Id,Due=copy.Price,Received=Tick});
         string line=p.Name+"献《"+book.Title+"》抄本入藏书阁，酬"+copy.Price+"灵石";
-        FactOf(p,Deed.Membership,line,major:true);
+        LifeEvent(p,Deed.Membership,line,$"《{book.Title}》的抄本进了藏书阁，门中后来的人也能参详。",chronicle:true);
         CourtEvent(s,line,p.Id);
         PayArrayDues(s);
         return true;

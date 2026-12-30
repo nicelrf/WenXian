@@ -14,10 +14,12 @@ internal sealed partial class FlightModels {
     internal LandRig Ground=>land??=new LandRig();
     internal sealed class LandRig : IDisposable {
         internal const int Length=StrideBank.Board+StrideBank.BoardFrames;
+        internal const int BreatheFirst=108+(int)FieldCycle.Breathe*8,BreatheEnd=BreatheFirst+8;
         readonly GFile file=GFile.Open("res://Data/GroundModels.wxa",GFile.ModeFlags.Read)
             ??throw new IOException("缺少地面人物模型库");
         readonly ulong[] slots=new ulong[Forms+1];
         readonly Transform3D[] tools=new Transform3D[Rigs*Length],backs=new Transform3D[Rigs*Length];
+        readonly Vector4[] seatRows=new Vector4[Rigs*8*32];
         public readonly ArrayMesh[] Props=new ArrayMesh[21];
         public readonly ImageTexture Joints;
         internal readonly Hands LandHands;
@@ -30,6 +32,9 @@ internal sealed partial class FlightModels {
         public LandRig(){
             if(!file.GetBuffer(6).AsSpan().SequenceEqual("WXGR01"u8))throw new InvalidDataException("地面骨架格式");
             var data=StrideBank.LandSteps(file.GetBuffer(97*Rigs*StrideBank.Walk*16),Rigs);
+            var jointRows=System.Runtime.InteropServices.MemoryMarshal.Cast<byte,Vector4>(data);
+            for(int rig=0;rig<Rigs;rig++)for(int frame=0;frame<8;frame++)for(int joint=0;joint<32;joint++)
+                seatRows[(rig*8+frame)*32+joint]=jointRows[(rig*Length+BreatheFirst+frame)*97+joint*3+2];
             LandHands=new(data,Length,97);
             using var tex=Image.CreateFromData(97,Rigs*Length,false,Image.Format.Rgbaf,data);
             Joints=ImageTexture.CreateFromImage(tex);
@@ -67,6 +72,26 @@ internal sealed partial class FlightModels {
             return data[i+pose.First].InterpolateWith(data[i+pose.Next],pose.Mix);
         }
         internal P Point(int rig,int frame)=>tools[rig*Length+frame].Origin;
+        // Measure the visible folded lower body in the actual outfit and LOD.
+        // One floor for the loop keeps the seat still while the torso breathes.
+        internal float SeatClearance(int rig,ReadOnlySpan<P> positions,ReadOnlySpan<Color> parts,
+                                     ReadOnlySpan<V> firstWeights,ReadOnlySpan<V> lastWeights){
+            float floor=float.PositiveInfinity;
+            for(int i=0;i<positions.Length;i++){
+                var p=positions[i];
+                if(p.Z>235||parts[i].A8<30)continue;
+                var point=new Vector4(p.X,p.Y,p.Z,1);
+                var first=firstWeights[i];var last=lastWeights[i];
+                int a=(int)first.X,b=(int)first.Y,c=(int)last.X,d=(int)last.Y;
+                for(int frame=rig*8;frame<(rig+1)*8;frame++){
+                    int row=frame*32;
+                    float Z(int weight)=>seatRows[row+(weight>>8)].Dot(point)*(weight&255)/128;
+                    floor=Math.Min(floor,Z(a)+Z(b)+Z(c)+Z(d));
+                    if(floor<=0)return 0;
+                }
+            }
+            return float.IsFinite(floor)?floor:0;
+        }
         public void Dispose(){
             road?.Dispose();social?.Dispose();builder?.Dispose();file.Dispose();Joints.Dispose();
             foreach(var prop in Props)prop.Dispose();
@@ -107,6 +132,10 @@ internal readonly partial record struct AirPose {
 }
 
 internal sealed partial class FlightStage {
+    static P SeatOffset(FlightModels.Figure model,Basis view,AirPose pose)=>
+        !pose.IsSocial&&pose.First is >=FlightModels.LandRig.BreatheFirst and <FlightModels.LandRig.BreatheEnd&&
+        pose.Next is >=FlightModels.LandRig.BreatheFirst and <FlightModels.LandRig.BreatheEnd
+            ?-view.Z*model.SeatClearance:P.Zero;
     static int Tool(int f,int rig)=>f switch{
         >=StrideBank.Carry and <StrideBank.Board=>1,
         106 or 107=>5+rig/2*2+f-106,
@@ -151,7 +180,7 @@ internal sealed partial class FlightStage {
             sword.Origin+=origin;
             page.Place(meshes.Prop(tint+1),sword).MaterialOverride=meshes.Lacquer;
         }
-        var transform=new Transform3D(view.Scaled(P.One*model.Unit),origin);
+        var transform=new Transform3D(view.Scaled(P.One*model.Unit),origin+SeatOffset(model,view,pose));
         GroundBody(model,transform,pose.IsSocial?meshes.Ground.Social.Joints:meshes.Ground.Joints,FlightModels.Key(model,pose,dye,devil));
         int rig=model.Rig;
         var scale=P.One*meshes.Height(rig);

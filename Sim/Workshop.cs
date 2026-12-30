@@ -234,7 +234,13 @@ public sealed partial class World {
         skill.Skill=Math.Min(100,skill.Skill+(success?3:1));
         if(ForgeLaw.Is(design))TraceForge(p,design,success?"炼成":"失败");
         if(!success){
-            skill.Failed++;shop.Note(CraftNote(EntryKind.Failure,design,special:!personal));return false;
+            skill.Failed++;
+            var failure=CraftNote(EntryKind.Failure,design,special:!personal);
+            shop.Note(failure);
+            if(info.Law!=null)
+                LifeEvent(p,Deed.Craft,failure.Text+"，已用的稀有材料未能收回",
+                    $"炼制{info.Name}没能成形。备下的材料已经用掉，重新开炉前得弄清失手之处。");
+            return false;
         }
         skill.Made++;if(personal&&shop.Order==design)shop.Order=null;
         int tier=info.Law?.Rank??Math.Min(info.MaxTier,CraftTier(p,skill)),quality=Quality(skill.Skill,batch?.QualityRoll??ShopRoll(p,4,60));
@@ -245,8 +251,13 @@ public sealed partial class World {
         }else bag.AddPaper(design,tier,quality,2);
         var result=CraftNote(EntryKind.Success,design,tier,quality,!personal);
         shop.Note(result);
-        if(skill.Made==1||!personal||info.Law!=null)FactOf(p,Deed.Craft,result.Text);
-        RecognizeCraftMastery(p,job==Vocation.Forge?CraftMastery.Forge:CraftMastery.Scribe,skill.Skill);
+        var craft=job==Vocation.Forge?CraftMastery.Forge:CraftMastery.Scribe;
+        bool mastery=NewCraftMastery(p,craft,skill.Skill);
+        if(skill.Made==1||info.Law!=null||mastery)
+            LifeEvent(p,Deed.Craft,result.Text+(mastery?"，此门手艺由此大成":""),job==Vocation.Forge?$"{info.Name}终于炼成，这次的火候值得细记。":
+                $"{info.Name}终于画成，落笔时的灵力走向得好好记下。");
+        else if(!personal)FactOf(p,Deed.Craft,result.Text);
+        RecognizeCraftMastery(p,craft,skill.Skill);
         return true;
     }
 }

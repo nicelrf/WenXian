@@ -255,94 +255,50 @@ public partial class Main {
         }
     }
 
-    const int WildNameSize=20,WildCastSize=16;
-    static string WildCaptionName(WildBeast b)=>b.Boss?"小首领 · "+b.Name:b.Name;
-    string WildCaptionCast(WildBeast b){
-        if(b.Strike<=0)return "";
-        string move=b.Boss?World.BossArt(b).Name:b.Scout!=null?World.PatrolArt(b):World.WildKinds[b.Kind].Art;
-        return $"{move}  {Math.Max(0,(b.Strike-WildTime)/World.TickRate):0.0} 秒";
-    }
-    void DrawWildCaptions(List<Rect2> taken){
+    const int WildBossNameSize=16,WildHealthWidth=34,WildHealthHeight=4;
+    void DrawWildStatus(List<Rect2> taken){
         wildCaptionBoxes.Clear();
-        var hover=OverMap&&!compassOpen&&!InToolStrip(pointer)?WildAtPointer():null;
-        if(hover==null&&(zoom<.38f||wildStack.Count==0))return;
+        if(zoom<.38f||wildStack.Count==0)return;
 
         int mapControls=AtlasShown?788:308+world.Maps[current].Name.Length*17;
         taken.Add(new Rect2(16,16,904,74));
         taken.Add(new Rect2(18,AtlasShown?94:100,mapControls,AtlasShown?136:46));
         if(CanEditMap)taken.Add(new Rect2(FirstPlacement?1246:1092,18,FirstPlacement?176:330,70));
 
-        if(hover!=null){
-            DrawWildCaption(hover,true,taken);
-            WildHoverHint(hover);
-        }
-        if(zoom<.38f)return;
-        // Combat names take the available space before idle creatures.
         for(int pass=0;pass<2;pass++)foreach(var row in wildStack){
-            if(row.Beast is not {Dead:<0} b||b==hover)continue;
-            bool active=b.Strike>0||b.Target!=0;
-            if(pass==0?active:!active&&zoom>=(b.Boss?.62f:1.2f))DrawWildCaption(b,false,taken);
+            if(row.Beast is not {Dead:<0} b||b.Boss!=(pass==0))continue;
+            bool inCombat=b.Strike>0||b.Target!=0||WildTime-b.Hit<2*World.TickRate;
+            if(inCombat&&(b.Boss||b.Hp<1))DrawWildBeastStatus(b,taken);
         }
     }
-    void DrawWildCaption(WildBeast b,bool hover,List<Rect2> taken){
+    void DrawWildBeastStatus(WildBeast b,List<Rect2> taken){
         if(!beastBounds.TryGetValue(b.Id,out var model)||!displayBounds.Intersects(model))return;
-        string name=WildCaptionName(b),cast=WildCaptionCast(b);
-        float nameHeight=body.GetHeight(WildNameSize);
-        float width=Mathf.Ceil(Math.Max(Measure(name,WildNameSize),Measure(cast,WildCastSize))+24);
-        float height=Mathf.Ceil(nameHeight+(cast.Length>0?body.GetHeight(WildCastSize):0)+12);
-        if(!PlaceWildCaption(model,new V(width,height),taken,out var caption))return;
-
-        Color edge=hover?new("f5cb89"):new("766655");
-        var head=new V(model.GetCenter().X,model.Position.Y);
-        var attachment=head.Clamp(caption.Position,caption.End);
-        if(displayBounds.HasPoint(head)&&attachment.DistanceSquaredTo(head)>18*18){
-            var stem=new Rect2(attachment.Min(head),(attachment-head).Abs());
-            if(!OverlapsLabel(taken,stem.Grow(2))){
-                DrawLine(attachment,head,new Color("161c1b"),3,true);
-                DrawLine(attachment,head,hover?edge:new Color("c6ae91"),1.4f,true);
+        float width=b.Boss?Math.Max(62,Mathf.Ceil(TextWidth(serif,b.Name,WildBossNameSize))+6):WildHealthWidth;
+        float height=b.Boss?Mathf.Ceil(serif.GetHeight(WildBossNameSize))+WildHealthHeight+1:WildHealthHeight;
+        float left=ViewLeft+3,right=ViewRight-3-width;
+        if(left>right)return;
+        float x=Mathf.Round(Math.Clamp(model.GetCenter().X-width*.5f,left,right));
+        var bounds=new Rect2(x,Mathf.Floor(model.Position.Y-height-5),width,height);
+        for(int row=0;row<2;row++,bounds.Position-=V.Down*(height+3)){
+            if(!displayBounds.Encloses(bounds))return;
+            if(OverlapsLabel(taken,bounds.Grow(2)))continue;
+            taken.Add(bounds);
+            wildCaptionBoxes.Add(bounds);
+            float y=bounds.End.Y-WildHealthHeight;
+            Fill(x,y,width,WildHealthHeight,new Color("261d19ea"));
+            Fill(x+1,y+1,(width-2)*Math.Clamp((float)b.Hp,0,1),WildHealthHeight-2,new Color("c4826c"));
+            if(b.Boss){
+                var baseline=new V(x,bounds.Position.Y+serif.GetAscent(WildBossNameSize));
+                DrawStringOutline(serif,baseline,b.Name,HorizontalAlignment.Center,width,WildBossNameSize,3,new Color("201911eb"));
+                DrawString(serif,baseline,b.Name,HorizontalAlignment.Center,width,WildBossNameSize,new Color("f0e5d1"));
             }
+            return;
         }
-        taken.Add(caption);
-        wildCaptionBoxes.Add(caption);
-        var p=caption.Position;
-        SoftBox(p.X-1,p.Y-1,width+2,height+2,edge,6);
-        SoftBox(p.X,p.Y,width,height,new Color("161c1b"),5);
-        T(caption.GetCenter().X,p.Y+3+body.GetAscent(WildNameSize),name,WildNameSize,new Color("fff5df"),width,1);
-        if(cast.Length>0)
-            T(caption.GetCenter().X,p.Y+3+nameHeight+body.GetAscent(WildCastSize),cast,WildCastSize,new Color("ffbb81"),width,1);
-        float barWidth=width-18, barY=caption.End.Y-7;
-        Fill(p.X+9,barY,barWidth,3,new Color("54423a"));
-        Fill(p.X+9,barY,barWidth*Math.Clamp((float)b.Hp,0,1),3,new Color("e88c71"));
-    }
-    bool PlaceWildCaption(Rect2 model,V size,List<Rect2> taken,out Rect2 caption){
-        const float gap=7;
-        float left=ViewLeft+gap,right=ViewRight-gap-size.X,top=ViewTop+gap,bottom=ViewBottom-gap-size.Y;
-        caption=default;
-        if(left>right||top>bottom)return false;
-        float x=model.GetCenter().X-size.X*.5f,y=model.Position.Y-size.Y-gap;
-        bool Clear(Rect2 trial){
-            if(OverlapsLabel(taken,trial.Grow(3)))return false;
-            foreach(var box in beastBounds.Values)if(box.Intersects(trial))return false;
-            return true;
-        }
-        ReadOnlySpan<int> offsets=[0,-1,1,-2,2];
-        for(int row=0;row<4;row++)foreach(int offset in offsets){
-            var trial=new Rect2(Math.Clamp(x+offset*Math.Min(55,size.X/2),left,right),
-                Math.Clamp(y-row*(size.Y+4),top,bottom),size.X,size.Y);
-            if(Clear(trial)){caption=trial;return true;}
-        }
-        // Beside a tall model whose head is near the top edge of the map.
-        foreach(float side in (ReadOnlySpan<float>)[model.Position.X-size.X-gap,model.End.X+gap]){
-            var trial=new Rect2(Math.Clamp(side,left,right),Math.Clamp(model.Position.Y,top,bottom),size.X,size.Y);
-            if(Clear(trial)){caption=trial;return true;}
-        }
-        return false;
     }
     void WildHoverHint(WildBeast b){
         if(b.Boss){
-            string detail=b.Strike>0?World.BossArt(b).Name+" · "+World.BossArt(b).Hint:World.WildTactic(b.Kind);
             double health=world.BeastHealth(b);
-            Hint(b.Title+" · "+b.Name,$"气血 {b.Hp*health:N0} / {health:N0}。{detail}\n"+World.BeastYield(b)+"\n"+world.BeastClue(b));
+            Hint(b.Title+" · "+b.Name,$"气血 {b.Hp*health:N0} / {health:N0}。{World.WildTactic(b.Kind)}\n"+World.BeastYield(b)+"\n"+world.BeastClue(b));
         }else if(b.Scout is {Team:>=0} scout){
             var team=world.Mountains!.Patrols[scout.Team];
             Hint($"巡山 · {b.Name}",$"气血 {b.Hp*world.BeastHealth(b):N0}，警戒 {team.Watch} 格，巡视半径 {team.Radius} 格，追到 {team.Leash} 格即回。{World.WildTactic(b.Kind)}\n"+World.BeastYield(b)+"\n"+world.BeastClue(b));

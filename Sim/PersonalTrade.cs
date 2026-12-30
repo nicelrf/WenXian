@@ -172,7 +172,7 @@ public sealed partial class World {
             int price=board.CopyQuote(copy.Law,I("scrollPrice"));
             if(price>coins||!Appraise(seller).OffersCopy(copy))continue;
             stock.Copies.Remove(copy);want.Copies.Add(copy);
-            SettleSale(seller,buyer,price,"《"+f.Name+"》抄本",Exchange.Pill+1);return true;
+            SettleSale(seller,buyer,price,"《"+f.Name+"》抄本",Exchange.Pill+1,f.TimedStudy);return true;
         }
         return false;
     }

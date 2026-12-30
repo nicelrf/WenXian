@@ -66,10 +66,12 @@ public sealed partial class World {
         return false;
     }
     public double FamilyFactor(){
-        double percent=100d*People.Count/I("population");
-        if(percent>=100)return 0;
-        double low=C("sparse"),high=C("crowded");
+        double percent=100d*People.Count/PopulationLimit;
+        if(!UnlimitedPopulation&&percent>=100)return 0;
+        double low=C("sparse");
         if(percent<low)return 1+C("sparseBoost")/100*(1-percent/low);
+        if(UnlimitedPopulation)return 1;
+        double high=C("crowded");
         return percent<=high?1:(100-percent)/(100-high);
     }
     public long NextChild(Kin k)=>k.LastBirth==0?k.Married+I("firstChild")*Year:
@@ -90,7 +92,7 @@ public sealed partial class World {
         if(b==null||b==a)return k==Raise?Inhibit.Bereaved:Inhibit.NoPair;
         if(k==Court&&(b.Family?.Mate>0||b.Teacher==a.Id||a.Teacher==b.Id||!Fond(a,b)))return Inhibit.NoPair;
         if(k==Raise&&(a.Family?.Mate!=b.Id||b.Family?.Mate!=a.Id))return Inhibit.NoPair;
-        if(People.Count>=I("population"))return Inhibit.Full;
+        if(PopulationFull)return Inhibit.Full;
         if(k==Raise&&Tick<NextChild(a.Family!))return Inhibit.FamilyWait;
         if(a.Site!=b.Site||b.Moving)return k==Raise?Inhibit.NotTogether:a.Appointment?.Peer==b.Id?
             Inhibit.Appointed:CanMessage(a,b.Site)?Inhibit.Apart:Inhibit.Unreachable;
@@ -178,7 +180,7 @@ public sealed partial class World {
         child.BirthDress=clothes.Code;
         string title=Woman(child.Id)?"女":"子";
         string source=clothes.Parent==father?"父":"母";
-        FactOf(child,Deed.Birth,$"生于{Place(a.Site)}，父{father.Name}，母{mother.Name}，初时心性为{child.Temper.Name}。衣装随{source}，穿{OutfitOf(child).Title}",father.Id,also:mother.Id);
+        FactOf(child,Deed.Birth,$"生于{Place(a.Site)}，父{father.Name}，母{mother.Name}，生来心性为{child.Temper.Name}。衣着随{source}，身穿{OutfitOf(child).Title}",father.Id,also:mother.Id);
         void Parent(Actor p,Actor q){
             var k=p.Family!;k.LastBirth=Tick;k.ExtraYears=extra;k.Children.Add(child.Id);
             Link(child,p);Link(p,child);

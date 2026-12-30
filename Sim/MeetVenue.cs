@@ -165,7 +165,7 @@ public sealed partial class World {
     public string MeetSiteError(int map,int cell){
         if((uint)map>=Maps.Length||!Maps[map].Wild||IsGreatWild(map))return "仅可在本界人间陆地选址";
         var m=Maps[map];
-        if(!MeetLand(m,cell))return "需一片连续的草地或林地，请避开水面、山峰与地图边界";
+        if(!MeetLand(m,cell))return "需一片连续的草地、林地或山谷，请避开水面、山峰与地图边界";
         foreach(var (l,r) in TerrainBrush.Rows(m,cell,MeetRadius))for(int k=l;k<=r;k++){
             if(m.OccupiedPlots.Contains(k)&&m.MeetReserve?.Contains(k)!=true)return "此处已有建筑或洞府";
             if(!FairGround(map,k))return "请在各宗领地之外选择一处公共空地";

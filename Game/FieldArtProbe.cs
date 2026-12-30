@@ -12,7 +12,7 @@ public partial class Main {
             if(pond&&x+y>=99&&x+y<106)land[c]=0;
             else if(Math.Abs(x-y)>14||Math.Abs(x+y-96)>12||c%37==0)land[c]=2;
         }
-        if(foothill)land[Crop-6*96-3]=land[Crop-6*96-2]=(byte)Ground.Peak;
+        if(foothill)for(int x=-4;x<=4;x++)land[Crop+x-6*96]=land[Crop+x+6*96]=(byte)Ground.Peak;
         var m=Region.Generate(seed,0,96,96,pixels:land);
         world=new World(seed,0,rules,maps:[m]);EnterWorld();Speed(0);
         zoom=3;labels=false;toastLife=0;pointer=new(1399,51);

@@ -67,11 +67,12 @@ public sealed partial class World {
         if(a.Child||b.Child||a.Site!=b.Site)return;
         var left=Link(a,b);var right=Link(b,a);
         if(left.Meetings>0&&left.LastMet==Tick)return;
+        long lastMet=left.LastMet;
         left.Meetings++;right.Meetings++;left.LastMet=right.LastMet=Tick;
         if(!EligiblePair(a,b))return;
         ReconsiderInterest(a,b);ReconsiderInterest(b,a);
         if(a.Appointment is {} d&&d.Peer==b.Id&&d.Site==a.Site&&Tick>=d.Due&&Tick<=d.Until){
-            RecordDate(a,b,DateOutcome.Kept);CancelDate(a);return;
+            RecordDate(a,b,DateOutcome.Kept,lastMet);CancelDate(a);return;
         }
         if(a.Appointment!=null||b.Appointment!=null||IsGreatWild(Area[a.Site])||
             !Enjoyed(left)||!Enjoyed(right)||C("meetAgain")==0)return;
@@ -109,12 +110,11 @@ public sealed partial class World {
         frame.Reason=p.Why;
         return true;
     }
-    enum DateOutcome { Set,Kept,Postponed,Missed }
+    enum DateOutcome { Kept,Missed }
     void AgreeDate(Actor a,Actor b,int site,bool postponed){
         long due=Tick+(6+Pick(7))*Month;
         a.Appointment=new(b.Id,site,due,due+I("dateGrace")*Month,postponed);
         b.Appointment=a.Appointment with{Peer=a.Id};
-        RecordDate(a,b,postponed?DateOutcome.Postponed:DateOutcome.Set);
     }
     void CancelDate(Actor a,int peer=0){
         if(a.Appointment is not {} d||peer!=0&&d.Peer!=peer)return;
@@ -126,26 +126,24 @@ public sealed partial class World {
     bool CanExplain(Actor a,Actor b)=>!IsPossessed(a)&&!IsPossessed(b)&&CanMessage(a,b.Site)&&CanMessage(b,a.Site);
     bool Delayed(Actor p)=>p.Act is Heal or Retreat or Aid||p.Encounter!=null||p.BusyField||InCampaign(p)||
         p.Alert!=null||OutdoorPost(p)||p.Cargo.Count>0||p.TaskMine>=0;
-    void RecordDate(Actor a,Actor b,DateOutcome result){
+    void RecordDate(Actor a,Actor b,DateOutcome result,long lastMet=0){
         var d=a.Appointment!;
         void Account(Actor p,Actor q){
             var bond=Link(p,q);
-            string text;
             if(result==DateOutcome.Kept){
                 bond.Trust=Math.Min(100,bond.Trust+4);
-                text="依约在"+Place(d.Site)+"与"+q.Name+"重逢";
-            }else if(result==DateOutcome.Missed){
-                bool waited=HereForDate(p,d);
-                bool explained=CanExplain(p,q)&&Delayed(q);
-                if(waited&&!explained){
-                    int loss=(int)Math.Round(2+BehaviorNature(p).Honesty/20+(100-BehaviorNature(p).Trust)/25);
-                    bond.Trust=Math.Max(0,bond.Trust-loss);
-                }
-                text=waited?(explained?q.Name+"传讯有事耽搁，未能相聚":"在"+Place(d.Site)+"未等到"+q.Name):
-                    (Delayed(p)?"因要事耽搁":"错过约期")+"，未能与"+q.Name+"相见";
-            }else text=(result==DateOutcome.Set?"与"+q.Name+"相谈甚欢，约定":"因故传讯，与"+q.Name+"改约")+
-                Date(d.Due)+"在"+Place(d.Site)+"再会";
-            FactOf(p,Deed.Meet,text,q.Id);
+                long apart=Tick-lastMet;
+                if(apart>=Year||bond.Meetings<=2||d.Postponed)
+                    LifeEvent(p,Deed.Meet,$"依约在{Place(d.Site)}与{q.Name}重逢"+(apart>=Month?$"，距上次见面{apart/Month}月":""),
+                        d.Postponed?$"上回改了日子，今日总算见到了{q.Name}。":$"隔了这些日子，{q.Name}果然还记得这场约。",q.Id);
+                return;
+            }
+            if(!HereForDate(p,d)||CanExplain(p,q)&&Delayed(q))return;
+            int loss=(int)Math.Round(2+BehaviorNature(p).Honesty/20+(100-BehaviorNature(p).Trust)/25);
+            if(bond.Trust<=0)return;
+            bond.Trust=Math.Max(0,bond.Trust-loss);
+            LifeEvent(p,Deed.Meet,$"在{Place(d.Site)}等候{q.Name}赴约，直到约期结束仍未见人，信任渐薄",
+                $"约期已过，{q.Name}还没有来。下回若再约，我得先问个清楚。",q.Id,tag:FactTag.MissedDate);
         }
         Account(a,b);Account(b,a);
     }
@@ -179,7 +177,9 @@ public sealed partial class World {
     bool AttendDate(Actor a){
         if(a.Appointment is not {} d||Tick>d.Until||a.Mind.Bias[(int)Keep]==2||!TimeToLeave(a,d))return false;
         if(a.Site==d.Site){
-            Set(a,Meditate,Math.Min(Month,d.Until-Tick+1),"在"+Place(d.Site)+"静修，等候"+Who(d.Peer)+"赴约");
+            bool meditate=CanMeditateHere(a);
+            Set(a,meditate?Meditate:Rest,Math.Min(Month,d.Until-Tick+1),
+                "在"+Place(d.Site)+(meditate?"静修，等候":"等候")+Who(d.Peer)+"赴约");
             return true;
         }
         return Chance(PersonalChance(90,a,Keep))&&Go(a,d.Site,"赴与"+Who(d.Peer)+"的再会之约");

@@ -57,9 +57,9 @@ public partial class Main {
         Btn(741,734,191,51,sub==1?"‹   人格与八维":count==0?"心性  ·  随机   ›":"心性  ·  "+count+" 项   ›",()=>{sub=1-sub;ResetFields();},sub==1?0:3,18);
         Btn(951,734,234,51,"选点投放   ›",()=>{
             if(world.CheckPlan(b) is {Length:>0} warning){Notice(warning);return;}
-            Open(Page.Game);TogglePlacement();dropSize=1;pendingBirth=b;
+            Open(Page.Game);TogglePlacement();pendingBirth=b;
         },1,20);
-        if(new Rect2(951,734,234,51).HasPoint(pointer))Hint("选点投放","在草地或林地单击落地，镜头会自动跟随这位修士。");
+        if(new Rect2(951,734,234,51).HasPoint(pointer))Hint("选点投放","在草地、林地或山谷单击落地，镜头会自动跟随这位修士。");
     }
     void BirthNature(BirthPlan b){
         T(257,437,"心性",21,jade,-1,0,true);
