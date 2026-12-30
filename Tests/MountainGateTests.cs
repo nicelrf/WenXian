@@ -49,6 +49,27 @@ public sealed partial class World {
             rush.Crossings.Count(c=>c.From==entrance&&c.To==gate&&c.End==c.Start+1)==100&&
             Storage.Hash(rush)==Storage.Hash(wave),"百人同抵山界，全员过门与读档续推一致");
 
+        // Exercise the actual approaches, with return traffic already on
+        // the road. At tick 400 a return detour may be about to replan.
+        var mixed=new World(418,0,rules,new(rules.Default){["risk"]=0,["visitors"]=0,["wildsVisit"]=0},
+            maps:[Region.Generate(418,0,128,128)],greatWild:true);
+        var land=mixed.Maps[0];
+        int door=mixed.HumanMountainGates[0],point=mixed.Cell(door),sent=0;
+        foreach(int c in Enumerable.Range(0,land.Cells.Length).Where(k=>land.DistanceSquared(k,point) is >=100 and <=900&&
+            land.OpenGround(k)&&land.Connected(k,point)).OrderBy(k=>land.DistanceSquared(k,point))){
+            var walker=mixed.SpawnAt(0,c);mixed.Halt(walker,"备好行装");
+            if(!mixed.Go(walker,mixed.MountainGates[sent%mixed.MountainGates.Count],"前往界门，赴十万大山历练"))continue;
+            if(++sent==100)break;
+        }
+        mixed.Advance(400);
+        var traffic=Reload(mixed);
+        mixed.Advance(1);traffic.Advance(1);
+        check(Storage.Hash(mixed)==Storage.Hash(traffic),"入山与返程交错时，读回首刻的实际脚程和绕路一致");
+        mixed.Advance(99);traffic.Advance(99);
+        check(Storage.Hash(mixed)==Storage.Hash(traffic)&&sent==100&&
+            mixed.Crossings.Where(c=>c.From==door&&c.Mode==Way.Gate&&c.End==c.Start+1).Select(c=>c.Person).Distinct().Count()==sent,
+            "百人分散出发后经同门入山，往返交错中读档续推两个月一致");
+
         var bank=Enumerable.Repeat((byte)Ground.Grass,80*80).ToArray();
         int shore=40*80+40;
         bank[shore+1]=0;

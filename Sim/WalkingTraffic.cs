@@ -254,6 +254,10 @@ public sealed partial class World {
                     x=fromX-foot.X;y=fromY-foot.Y;dx=tx-fromX;dy=ty-fromY;
                 }else return false;
                 if(Math.Abs(x)>=BodyWidth+Math.Abs(dx)||Math.Abs(y)>=BodyDepth+Math.Abs(dy))return false;
+                // Insert omits pedestrians sharing an entrance. On the first
+                // tick after load the fallback scan must omit the same feet
+                // or a detour can choose a different first waypoint.
+                if(indexedAt!=w.Tick-1&&p.Encounter==null&&w.Passages(map).SharedEntry(fromX-x,fromY-y))return false;
                 if(Math.Abs(x)<BodyWidth&&Math.Abs(y)<BodyDepth&&x*dx>=0&&y*dy>=0&&(!posts||dx!=0||dy!=0))return false;
                 double a=0,z=1;
                 return HouseBase.Slab(x,dx,BodyWidth,ref a,ref z)&&HouseBase.Slab(y,dy,BodyDepth,ref a,ref z);

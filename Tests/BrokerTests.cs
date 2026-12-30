@@ -246,20 +246,7 @@ static class BrokerTests {
     }
     check(valid,"all sites: compare maintained totals with independent inventory scan through save and travel");
     w=new World(413,500,r);w.Advance(347);
-    var second=Load(w);Console.WriteLine("round="+(Storage.Hash(w)==Storage.Hash(second)));
-    for(int j=0;j<1850;j++){
-        w.Advance(1);second.Advance(1);
-        if(w.People.Any(a=>second.Get(a.Id) is not {} q||q.Site!=a.Site||q.Until!=a.Until||q.Stones!=a.Stones||q.Act!=a.Act||a.Step?.NextX!=q.Step?.NextX||a.Step?.NextY!=q.Step?.NextY)){
-            var p=w.People.First(a=>second.Get(a.Id) is not {} q||q.Site!=a.Site||q.Until!=a.Until||q.Stones!=a.Stones||q.Act!=a.Act||a.Step?.NextX!=q.Step?.NextX||a.Step?.NextY!=q.Step?.NextY);
-            foreach(var x in new[]{w,second})if(x.Get(p.Id) is {} a)Console.WriteLine($"diff t={x.Tick} id={p.Id} {a.Site} {a.Until} {a.Stones} {a.Why} {x.MotionAt(a)} {a.Step?.NextX} {a.Step?.NextY}");
-            break;
-        }
-    }
-    if(Storage.Hash(w)!=Storage.Hash(second)){
-        var a=System.Text.Json.JsonSerializer.Serialize(w,Rules.Json);var b=System.Text.Json.JsonSerializer.Serialize(second,Rules.Json);
-        int k=Enumerable.Range(0,Math.Min(a.Length,b.Length)).FirstOrDefault(i=>a[i]!=b[i]);
-        Console.WriteLine("diff "+k+" "+a.Substring(Math.Max(0,k-135),290)+" / "+b.Substring(Math.Max(0,k-135),290));
-    }
+    var second=Load(w);w.Advance(1850);for(int j=0;j<1850;j++)second.Advance(1);
     check(Storage.Hash(w)==Storage.Hash(second),"500 agents with staggered listings, round trip and step-size invariance");
  }
 }

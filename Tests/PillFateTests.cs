@@ -6,11 +6,11 @@ namespace WenXian.Sim {
     public sealed partial class World {
         // Use a genuine outdoor retreat spot. The centre of a generated
         // map may be an entrance where refinement is forbidden.
-        internal int PillCamp(){
+        internal IEnumerable<int> PillCamps(){
             var m=Maps[0];int center=m.FindLand(m.Cells.Length/2+m.Width/2);
             return Enumerable.Range(0,m.Cells.Length).Where(k=>m.OpenGround(k)&&m.Connected(k,center)&&
-                !PassageCell(0,k)&&GroundClear(0,m.Point(k).X,m.Point(k).Y,m.Point(k).X,m.Point(k).Y))
-                .MinBy(k=>m.DistanceSquared(center,k));
+                !Passages(0).Contains(m.Point(k).X,m.Point(k).Y,2)&&GroundClear(0,m.Point(k).X,m.Point(k).Y,m.Point(k).X,m.Point(k).Y))
+                .OrderBy(k=>m.DistanceSquared(center,k));
         }
         // Prepare pre-existing medicine for inventory, market and consumption tests only.
         internal bool StockTestPills(Actor p,int count=1){
@@ -32,16 +32,16 @@ static class PillFateTests {
         }
         Actor Add(World w,int roots=3,string nature="进取",int site=0){
             var plan=new BirthPlan{Roots=roots,Type=14,Goal=1,NatureIds=[HeartId(nature)]};
-            var p=site==0?w.SpawnAt(0,w.PillCamp(),plan):w.SpawnOnLand(site,plan);
+            var p=site==0?w.SpawnAt(0,w.PillCamps().First(),plan):w.SpawnOnLand(site,plan);
             p.Stones=0;p.Bag.Papers.Clear();p.Until=Year;
             return p;
         }
         World Copy(World w)=>Storage.Decode(Storage.Encode(w),rules);
         {
             var w=New();
-            int camp=w.PillCamp();
+            var camps=w.PillCamps().Take(1000).ToArray();
             for(int i=0;i<1000;i++){
-                var p=w.SpawnAt(0,camp);p.Stones=0;
+                var p=w.SpawnAt(0,camps[i%camps.Length]);p.Stones=0;
                 if(!w.StockTestPills(p,w.PillCount(p)))throw new Exception("pill fixture");
             }
             check(w.People.All(p=>w.SalePills(p)==0)&&w.MarketAt(w.People[0].Site).Stock[Exchange.Pill]==0,
@@ -121,6 +121,7 @@ static class PillFateTests {
             check(p.Bag.Pills==2&&friend.Bag.Pills==1,"no early gift even if the course now takes longer than the remaining life");
             p.End=w.Tick+3*Year;var replay=Copy(w);
             w.Advance(Month);replay.Advance(Month);
+            Console.WriteLine($"give {p.Bag.Pills} -> {friend.Bag.Pills}, {w.MotionAt(p)}, {w.MotionAt(friend)}, {w.IsCloseFriend(p,friend.Id)}, {Storage.Hash(replay)==Storage.Hash(w)}");
             check(p.Bag.Pills==0&&friend.Bag.Pills==3&&stranger.Bag.Pills==0&&w.Sold==0&&p.Shop.Sales==0&&
                 p.History.Any(e=>e.Other==friend.Id&&e.Text.Contains("赠予"))&&friend.History.Any(e=>e.Other==p.Id&&e.Text.Contains("所赠"))&&
                 Storage.Hash(replay)==Storage.Hash(w),"a dying friend passes on the missing two pills with matching biographies and no market sale");

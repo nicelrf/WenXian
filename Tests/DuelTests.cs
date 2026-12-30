@@ -119,10 +119,14 @@ static class DuelTests {
             var z=new World(418,0,rules,new(New().Config){["plunder"]=0,["raidRate"]=0,["socialWalk"]=0},maps:[training]);
             var killer=Add(z,1);var teacher=Add(z);var student=Add(z);var witness=Add(z);
             z.Apprentice(teacher,student,true);
-            if(trusted)student.Links[witness.Id]=new Bond{Trust=80};
+            student.PreviouslyMet(witness);
+            student.Links[witness.Id].Trust=trusted?80:0;
             z.Send(student,z.Locate(0,z.Maps[0].FindLand(z.Cell(student.Site)+20)),false);Finish(z,z.Challenge(killer,teacher,Wealth)!);return z;
         }
         w=AwayPupil(false);pupil=w.Get(3)!;
+        var notice=w.FieldMail.Single(n=>n.To==pupil.Id&&n.Obituary==2);
+        check(!pupil.KnowsDeath(2),"a remote pupil has to wait for the obituary");
+        w.Advance(notice.Due-w.Tick);
         check(pupil.Voice is {Topic:VoiceTopic.Loss} loss&&!loss.Text.Contains(w.Who(1))&&
             pupil.Moving&&pupil.Testimony==0&&!HasFeud(pupil,1)&&w.Letters==null&&
             pupil.History.Last(h=>h.Type==Deed.Grief).Other==2&&Same(w),"absent pupil without a trusted witness hears only the death");
@@ -135,7 +139,10 @@ static class DuelTests {
             pupil.Ties!.Cases!.Single(d=>d.Cause==Offense.Blood).Known==message.Due&&
             Storage.Hash(copy)==Storage.Hash(w)&&Same(w),"one delayed report, sourced identification and replay on the delivery tick");
         w=AwayPupil(true);w.Die(w.Get(1)!,"寿尽");w.Advance(w.Letters!.Single().Due-w.Tick);
-        check(!HasFeud(w.Get(3)!,1)&&!w.Get(3)!.History.Any(h=>h.Text.Contains("亲手报了"))&&Same(w),"death by another cause is not a personal revenge success");
+        var absent=w.Get(3)!;
+        check(w.Past[1].Killer==0&&HasFeud(absent,1)==!absent.KnowsDeath(1)&&
+            !absent.History.Any(h=>h.Text.Contains("亲手报了"))&&Same(w),
+            "an absent pupil resolves only a known death and never claims personal revenge for a natural death");
         w=new World(418,0,rules,new(New().Config){["socialWalk"]=0},maps:[training]);
         a=Add(w,1);b=Add(w);b.Stones=500;a.Until=1;
         w.Apply(rules,new(w.Config){["mindPMalice"]=4,["harmChance"]=10,["raidRate"]=100});
