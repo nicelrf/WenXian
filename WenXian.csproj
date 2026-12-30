@@ -1,0 +1,25 @@
+<Project Sdk="Godot.NET.Sdk/4.8.0">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- Avoid upgrading hot loops mid-frame on the exported game. -->
+    <TieredCompilation Condition="'$(Configuration)' == 'ExportRelease'">false</TieredCompilation>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <!-- Parallel collection in the standalone game. Keep a fixed upper bound
+       on heap count even on machines with many logical processors. -->
+  <ItemGroup Condition="'$(Configuration)' == 'ExportRelease'">
+    <RuntimeHostConfigurationOption Include="System.GC.Server" Value="true" />
+    <RuntimeHostConfigurationOption Include="System.GC.HeapCount" Value="4" />
+    <RuntimeHostConfigurationOption Include="System.GC.NoAffinitize" Value="true" />
+    <RuntimeHostConfigurationOption Include="System.GC.DynamicAdaptationMode" Value="0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="Tests/**" />
+    <!-- Keep the unfinished portrait renderer and its probes out of both test builds. -->
+    <Compile Remove="Game/Portrait*.cs;UI/Portrait.cs" />
+  </ItemGroup>
+</Project>

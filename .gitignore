@@ -1,0 +1,12 @@
+.godot/
+**/bin/
+**/obj/
+.vs/
+*.user
+*.tmp
+*.old
+.DS_Store
+__pycache__/
+/.mac-tools/
+/NuGet.Config
+

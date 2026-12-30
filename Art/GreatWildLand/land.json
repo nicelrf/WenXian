@@ -1,0 +1,173 @@
+{
+  "den2": {
+    "group": "den",
+    "habitat": "林地",
+    "minZoom": 0.14,
+    "name": "古木栖所",
+    "pivot": [
+      184,
+      212
+    ],
+    "ppu": 4,
+    "radius": 22,
+    "rect": [
+      476,
+      1120,
+      384,
+      284
+    ],
+    "species": 2
+  },
+  "den3": {
+    "group": "den",
+    "habitat": "岩山",
+    "minZoom": 0.14,
+    "name": "悬崖石洞",
+    "pivot": [
+      208,
+      224
+    ],
+    "ppu": 4,
+    "radius": 32,
+    "rect": [
+      12,
+      1124,
+      432,
+      300
+    ],
+    "species": 3
+  },
+  "detail0": {
+    "group": "detail",
+    "habitat": "林地",
+    "minZoom": 0.42,
+    "name": "朱芯花",
+    "pivot": [
+      76,
+      84
+    ],
+    "ppu": 4,
+    "radius": 8,
+    "rect": [
+      556,
+      1448,
+      156,
+      116
+    ],
+    "species": 0
+  },
+  "detail2": {
+    "group": "detail",
+    "habitat": "林地",
+    "minZoom": 0.42,
+    "name": "青蕨倒木",
+    "pivot": [
+      88,
+      60
+    ],
+    "ppu": 4,
+    "radius": 12,
+    "rect": [
+      736,
+      1448,
+      184,
+      96
+    ],
+    "species": 2
+  },
+  "detail3": {
+    "group": "detail",
+    "habitat": "岩山",
+    "minZoom": 0.42,
+    "name": "蜜房",
+    "pivot": [
+      72,
+      108
+    ],
+    "ppu": 4,
+    "radius": 9,
+    "rect": [
+      12,
+      1448,
+      152,
+      140
+    ],
+    "species": 3
+  },
+  "land0": {
+    "group": "land",
+    "habitat": "林地",
+    "minZoom": 0.075,
+    "name": "玉芝药谷",
+    "pivot": [
+      268,
+      232
+    ],
+    "ppu": 4,
+    "radius": 40,
+    "rect": [
+      648,
+      732,
+      552,
+      328
+    ],
+    "species": 0
+  },
+  "land2": {
+    "group": "land",
+    "habitat": "林地",
+    "minZoom": 0.075,
+    "name": "缠云古柏",
+    "pivot": [
+      288,
+      400
+    ],
+    "ppu": 4,
+    "radius": 25,
+    "rect": [
+      1164,
+      20,
+      584,
+      496
+    ],
+    "species": 2
+  },
+  "land3": {
+    "group": "land",
+    "habitat": "岩山",
+    "minZoom": 0.075,
+    "name": "悬泉崖",
+    "pivot": [
+      268,
+      424
+    ],
+    "ppu": 4,
+    "radius": 39,
+    "rect": [
+      576,
+      12,
+      560,
+      516
+    ],
+    "species": 3
+  },
+  "land5": {
+    "group": "land",
+    "habitat": "幽谷",
+    "minZoom": 0.075,
+    "name": "孤松奇峰",
+    "pivot": [
+      256,
+      600
+    ],
+    "ppu": 4,
+    "radius": 37,
+    "rect": [
+      12,
+      12,
+      540,
+      688
+    ],
+    "species": 5
+  }
+}

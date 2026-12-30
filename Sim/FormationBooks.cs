@@ -1,0 +1,164 @@
+using System.Text.Json.Serialization;
+namespace WenXian.Sim;
+
+// Identity follows the volume, not its current owner's name or inventory slot.
+public sealed class ArrayBook {
+    public int WorkId,Author,Grade;
+    public string By="";
+    public bool Copy,Copied;
+    [JsonIgnore] public string Title=>By+"一二三四五六七八九十"[Grade-1]+"级阵法书";
+    [JsonIgnore] public string Label=>"《"+Title+"》"+(Copy?"抄本":Copied?"原本·已抄":"原本");
+    [JsonIgnore] public int Price=>Grade<=5?50*Grade:250+(Grade-5)*150;
+    [JsonIgnore] internal int ProductId=>checked(-2*WorkId-(Copy?1:0));
+    internal ArrayBook? Transcribe(){
+        if(Copy||Copied)return null;
+        Copied=true;
+        return new(){WorkId=WorkId,Author=Author,By=By,Grade=Grade,Copy=true,Copied=true};
+    }
+}
+public sealed partial class Satchel {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public List<ArrayBook>? Arrays;
+}
+public sealed class ArrayEntry {
+    public ArrayBook Book=new();
+    public int Donor,Creditor,Due;
+    public long Received;
+}
+public sealed partial class Sect {
+    public SortedDictionary<int,ArrayEntry> ArrayLibrary=new();
+}
+public sealed partial class World {
+    public int ArraySeq;
+    public long ArrayYear=-1;
+    internal static readonly string[] ArrayOdds=Enumerable.Range(1,10).Select(n=>"arrayOdds"+n).ToArray();
+    internal ArrayBook WriteArray(Actor p,int grade){
+        var book=new ArrayBook{WorkId=++ArraySeq,Author=p.Id,By=p.Name,Grade=grade};
+        (p.Bag.Arrays??=[]).Add(book);
+        FactOf(p,Deed.Craft,"参悟阵理，著《"+book.Title+"》",major:true);
+        return book;
+    }
+    internal void ArrayInsight(){
+        long year=Tick/Year;
+        if(ArrayYear==year)return;
+        ArrayYear=year;
+        int cap=I("arrayCap");
+        double chance=C("arrayChance");
+        if(cap==0||chance==0)return;
+        // Reservoir sampling keeps late entries as likely as the first five.
+        var chosen=new List<Actor>(cap);
+        int n=0;
+        foreach(var p in People){
+            if(p.Child||p.End<=Tick||!Chance(chance))continue;
+            if(++n<=cap)chosen.Add(p);
+            else {int slot=Pick(n);if(slot<cap)chosen[slot]=p;}
+        }
+        foreach(var p in chosen){
+            int roll=Pick(10000),grade=1;
+            while(grade<10&&(roll-=(int)Math.Round(C(ArrayOdds[grade-1])*100))>=0)grade++;
+            WriteArray(p,grade);
+        }
+    }
+    public bool CopyArray(Actor p,ArrayBook original){
+        if(!HasKit(p)||!OpenShop(p)||p.Bag.Arrays?.Contains(original)!=true||original.Transcribe() is not {} copy)return false;
+        p.Bag.Arrays.Add(copy);
+        FactOf(p,Deed.Craft,"誊抄《"+original.Title+"》，此书已达誊抄上限",personal:true);
+        return true;
+    }
+    public bool CanDonateArray(Actor p,Sect s,ArrayBook book)=>p.Bag.Arrays?.Contains(book)==true&&
+        (book.Copy||!book.Copied)&&!s.ArrayLibrary.ContainsKey(book.Grade)&&s.Has(Hall.Library)&&StockBlock(s,p)=="";
+    public bool DonateArray(Actor p,Sect s,ArrayBook book){
+        if(!CanDonateArray(p,s,book))return false;
+        ArrayBook copy;
+        if(book.Copy){p.Bag.Arrays!.Remove(book);copy=book;}
+        else copy=book.Transcribe()!;
+        s.ArrayLibrary.Add(copy.Grade,new(){Book=copy,Donor=p.Id,Creditor=p.Id,Due=copy.Price,Received=Tick});
+        string line=p.Name+"献《"+book.Title+"》抄本入藏书阁，酬"+copy.Price+"灵石";
+        FactOf(p,Deed.Membership,line,major:true);
+        CourtEvent(s,line,p.Id);
+        PayArrayDues(s);
+        return true;
+    }
+    internal void PayArrayDues(Sect s){
+        if(s.ArrayLibrary.Count==0||!s.Has(Hall.Store))return;
+        long cash=Surplus(s);
+        if(cash<=0)return;
+        foreach(var entry in s.ArrayLibrary.Values.Where(e=>e.Due>0).OrderBy(e=>e.Received)){
+            if(Get(entry.Creditor) is not {} p||p.End<=Tick)continue;
+            int n=(int)Math.Min(Math.Min(cash,entry.Due),int.MaxValue-p.Stones);
+            if(n<=0)continue;
+            cash-=n;s.Stones-=n;p.Stones+=n;entry.Due-=n;
+            PostVault(s,-n,"献书酬金·"+entry.Book.Title,p.Id);
+            FactOf(p,Deed.Membership,s.Name+"付《"+entry.Book.Title+"》酬金"+n+"灵石，尚欠"+entry.Due,personal:true);
+            RefreshOffers(p);
+            if(cash==0)break;
+        }
+    }
+    void TransferArrayDebt(Actor lost){
+        if(ArraySeq==0)return;
+        foreach(var s in Sects.Values)foreach(var entry in s.ArrayLibrary.Values){
+            if(entry.Due==0||entry.Creditor!=lost.Id)continue;
+            var k=lost.Family;
+            IEnumerable<int> relatives=new[]{k?.Mate??0}.Concat(k?.Children??[]).Append(k?.Father??0).Append(k?.Mother??0)
+                .Concat(People.Where(q=>q!=lost&&Related(lost.Id,q.Id)).Select(q=>q.Id));
+            var heir=relatives.Select(Get).FirstOrDefault(q=>q!=null&&q!=lost&&q.End>Tick);
+            if(heir==null){
+                CourtEvent(s,lost.Name+"无人继承，注销献书余款"+entry.Due+"灵石");
+                entry.Due=entry.Creditor=0;
+            }else{
+                entry.Creditor=heir.Id;
+                FactOf(heir,Deed.Inherit,"承继"+lost.Name+"在"+s.Name+"的献书余款"+entry.Due+"灵石",lost.Id,personal:true);
+            }
+        }
+    }
+    public bool ArrayOffer(Actor p,ArrayBook book)=>!p.Withhold&&OpenShop(p)&&!Locked(p,FirstCopy)&&
+        (book.Copied&&!book.Copy||MemberOf(p) is not {} s||s.ArrayLibrary.ContainsKey(book.Grade));
+    int ArrayOffers(Actor buyer,List<MarketLine> lines){
+        if(ArraySeq==0||buyer.Moving)return 0;
+        int before=lines.Count;
+        foreach(var seller in People)if(seller.Site==buyer.Site&&seller.Bag.Arrays is {Count:>0} volumes)
+            foreach(var book in volumes)if(ArrayOffer(seller,book)){
+                string reason=seller==buyer?"自有":!OpenShop(buyer)?"忙碌":buyer.Shop.LastPurchase==Tick?"已购":buyer.Available<book.Price?"不足":"";
+                lines.Add(new(book.ProductId,book.Label,1,book.Price,seller==buyer?1:0,reason=="",reason));
+            }
+        return lines.Count-before;
+    }
+    bool BuyArray(Actor p,int product,int expected,List<Actor>? local=null){
+        if(!HasKit(p)||!OpenShop(p)||p.Available<expected||p.Shop.LastPurchase==Tick)return false;
+        foreach(var q in local??People)if(q.Site==p.Site&&q!=p&&q.Bag.Arrays?.Find(x=>x.ProductId==product) is {} book&&
+            book.Price==expected&&q.Stones<=int.MaxValue-expected&&ArrayOffer(q,book)){
+            q.Bag.Arrays.Remove(book);(p.Bag.Arrays??=[]).Add(book);
+            p.Stones-=expected;q.Stones+=expected;RememberPurchase(p,FirstCopy);
+            FactOf(p,Deed.Market,"购得"+book.Label+"，支出"+expected+"灵石",q.Id,personal:true);
+            FactOf(q,Deed.Market,"售出"+book.Label+"，得"+expected+"灵石",p.Id,personal:true);
+            RefreshOffers(q);RefreshOffers(p);
+            return true;
+        }
+        return false;
+    }
+    void ArrayBookMonth(){
+        if(ArraySeq==0)return;
+        bool grouped=false;
+        foreach(var p in People){
+            if(p.Bag.Arrays is not {Count:>0} books||p.Child||p.Moving||IsPossessed(p))continue;
+            if(MemberOf(p) is {} s&&AtSect(p,s)){
+                var t=BehaviorNature(p);
+                double willingness=Math.Clamp(.5*p.Belonging+.2*t.Giving+.2*t.Loyalty+.1*(100-t.Independence),1,99);
+                foreach(var book in books){
+                    if(!CanDonateArray(p,s,book))continue;
+                    if(IdentityRoll(Seed,p.Id,unchecked(38771+book.WorkId*31+s.Id*13+(int)(Tick/Year)))%100<willingness){
+                        DonateArray(p,s,book);break;
+                    }
+                }
+            }
+            if(!OpenShop(p))continue;
+            foreach(var book in books){
+                if(!ArrayOffer(p,book)||book.Copied&&!book.Copy)continue;
+                if(!grouped){Groups();grouped=true;}
+                var buyer=Local[p.Site].FirstOrDefault(q=>q!=p&&q.Shop.LastPurchase!=Tick&&!q.Child&&!IsPossessed(q)&&OpenShop(q)&&
+                    MemberOf(q) is {} home&&!home.ArrayLibrary.ContainsKey(book.Grade)&&
+                    q.Bag.Arrays?.Any(b=>b.Grade==book.Grade)!=true&&Appraise(q).FundsForGoods()>=book.Price);
+                if(buyer!=null&&BuyArray(buyer,book.ProductId,book.Price,Local[p.Site]))break;
+            }
+        }
+    }
+}

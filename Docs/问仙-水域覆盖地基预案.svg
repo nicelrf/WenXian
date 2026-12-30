@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="972" height="322" viewBox="0 0 972 322" font-family="Microsoft YaHei" fill="#173d35" text-anchor="middle">
+  <title>地形修改对宗门道路和建筑的影响</title>
+  <desc>只切断道路时房屋保留，由宗门自主解决断路。继续扩大水面淹没弟子房的地基时，弟子房损毁。大殿仍保留。</desc>
+  <rect width="972" height="322" rx="16" fill="#faf8f0"/>
+  <g transform="translate(16 55)">
+    <text x="150" y="-19" font-size="22" font-weight="bold">改动前</text>
+    <rect width="300" height="212" rx="10" fill="#dae7c1"/>
+    <path d="M150 48V177" stroke="#769568" stroke-width="19"/><path d="M150 48V177" stroke="#fff6d4" stroke-width="13"/>
+    <rect x="102" y="14" width="96" height="40" rx="6" fill="#214c46"/><text x="150" y="41" font-size="19" fill="#fffef5" font-weight="bold">大殿</text>
+    <rect x="89" y="147" width="122" height="51" rx="8" fill="#bdcca1"/><rect x="98" y="151" width="104" height="41" rx="6" fill="#214c46"/><text x="150" y="179" font-size="19" fill="#fffef5" font-weight="bold">弟子房</text>
+    
+    
+    <text x="150" y="245" font-size="19" fill="#1d514a" font-weight="bold">建筑完好，步行可达</text>
+  </g>
+  <g transform="translate(336 55)">
+    <text x="150" y="-19" font-size="22" font-weight="bold">水域切断道路</text>
+    <rect width="300" height="212" rx="10" fill="#dae7c1"/>
+    <path d="M150 48V177" stroke="#769568" stroke-width="19"/><path d="M150 48V177" stroke="#fff6d4" stroke-width="13"/>
+    <rect x="102" y="14" width="96" height="40" rx="6" fill="#214c46"/><text x="150" y="41" font-size="19" fill="#fffef5" font-weight="bold">大殿</text>
+    <rect x="89" y="147" width="122" height="51" rx="8" fill="#bdcca1"/><rect x="98" y="151" width="104" height="41" rx="6" fill="#214c46"/><text x="150" y="179" font-size="19" fill="#fffef5" font-weight="bold">弟子房</text>
+    <path d="M0 75Q48 65 99 75T205 74Q260 64 300 76V128Q247 119 193 129T78 125Q41 118 0 128Z" fill="#99cfe3" stroke="#6ba4c4" stroke-width="1.5"/>
+    <path d="M16 97q8 -3 22 0 M65 106q11 -3 22 0 M231 95q8 -3 22 0 M184 111q9 -4 31 0" fill="none" stroke="#def6fd" stroke-width="3" stroke-linecap="round"/>
+    
+    <text x="150" y="245" font-size="19" fill="#1d514a" font-weight="bold">房屋保留，宗门设法通行</text>
+  </g>
+  <g transform="translate(656 55)">
+    <text x="150" y="-19" font-size="22" font-weight="bold">水域淹没地基</text>
+    <rect width="300" height="212" rx="10" fill="#dae7c1"/>
+    <path d="M150 48V177" stroke="#769568" stroke-width="19"/><path d="M150 48V177" stroke="#fff6d4" stroke-width="13"/>
+    <rect x="102" y="14" width="96" height="40" rx="6" fill="#214c46"/><text x="150" y="41" font-size="19" fill="#fffef5" font-weight="bold">大殿</text>
+    
+    <path d="M0 75Q48 65 99 75T205 74Q260 64 300 76V201Q234 188 181 198T46 196Q22 194 0 200Z" fill="#99cfe3" stroke="#6ba4c4" stroke-width="1.5"/>
+    <path d="M16 97q8 -3 22 0 M65 106q11 -3 22 0 M231 95q8 -3 22 0 M184 111q9 -4 31 0" fill="none" stroke="#def6fd" stroke-width="3" stroke-linecap="round"/>
+    <path d="M26 149q12 -4 29 0 M240 167q15 -3 28 0" stroke="#def6fd" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <rect x="98" y="151" width="104" height="41" rx="6" fill="#e6f7f7" stroke="#8c482d" stroke-width="2" stroke-dasharray="6 4"/><text x="150" y="178" fill="#80381a" font-size="17">弟子房原址</text>
+    <text x="150" y="245" font-size="19" fill="#92412b" font-weight="bold">弟子房损毁，大殿保留</text>
+  </g>
+</svg>

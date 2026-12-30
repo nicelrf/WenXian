@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <OutputType>Exe</OutputType>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Sim/**/*.cs" />
+    <Compile Include="../Game/HistoricalArtFixture.cs" Link="HistoricalArtFixture.cs" />
+    <Compile Include="../Game/FieldFixture.cs" Link="FieldFixture.cs" />
+    <Compile Include="../Game/MeetFixture.cs" Link="MeetFixture.cs" />
+    <Compile Include="../Game/HuntTrial.cs" Link="HuntTrial.cs" />
+    <None Include="../Data/rules.json" CopyToOutputDirectory="PreserveNewest" Link="rules.json" />
+    <None Include="../Data/Sample.wxs" CopyToOutputDirectory="PreserveNewest" Link="Sample.wxs" />
+  </ItemGroup>
+</Project>

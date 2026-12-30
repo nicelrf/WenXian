@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1100" height="546" viewBox="0 0 1100 546" font-family="Microsoft YaHei" fill="#173d35">
+  <title>宗门领地的两种扩张方式</title>
+  <desc>宗门拟将领地从十里扩至十三里。西侧十二里处已有一座散修洞府。向东南扩张可以避开洞府，向四周扩张则会将洞府圈入拟扩范围。金色只表示拟扩范围。</desc>
+  <defs>
+    <pattern id="grid" width="12" height="12" patternUnits="userSpaceOnUse">
+      <path d="M0 6 H12 M6 0 V12" fill="none" stroke="#65887e" stroke-opacity=".26" stroke-width="0.9"/>
+    </pattern>
+    <path id="base" fill="#c3e1d2" d="M-6 -126h12v12H-6Z
+        M-54 -114h108v12H-54Z
+        M-78 -102h156v12H-78Z
+        M-90 -90h180v12H-90Z
+        M-102 -78h204v12H-102Z
+        M-102 -66h204v12H-102Z
+        M-114 -54h228v12H-114Z
+        M-114 -42h228v12H-114Z
+        M-114 -30h228v12H-114Z
+        M-114 -18h228v12H-114Z
+        M-126 -6h252v12H-126Z
+        M-114 6h228v12H-114Z
+        M-114 18h228v12H-114Z
+        M-114 30h228v12H-114Z
+        M-114 42h228v12H-114Z
+        M-102 54h204v12H-102Z
+        M-102 66h204v12H-102Z
+        M-90 78h180v12H-90Z
+        M-78 90h156v12H-78Z
+        M-54 102h108v12H-54Z
+        M-6 114h12v12H-6Z"/>
+    <path id="southeast" fill="#f6c16b" d="M126 -6h36v12H126Z
+        M114 6h36v12H114Z
+        M114 18h36v12H114Z
+        M114 30h36v12H114Z
+        M114 42h36v12H114Z
+        M102 54h48v12H102Z
+        M102 66h36v12H102Z
+        M90 78h36v12H90Z
+        M78 90h48v12H78Z
+        M54 102h60v12H54Z
+        M6 114h96v12H6Z
+        M-6 126h84v12H-6Z
+        M-6 138h72v12H-6Z
+        M-6 150h12v12H-6Z"/>
+    <path id="ring" fill="#f6c16b" d="M-6 -162h12v12H-6Z
+        M-66 -150h132v12H-66Z
+        M-78 -138h156v12H-78Z
+        M-102 -126h96v12H-102Z M6 -126h96v12H6Z
+        M-114 -114h60v12H-114Z M54 -114h60v12H54Z
+        M-126 -102h48v12H-126Z M78 -102h48v12H78Z
+        M-126 -90h36v12H-126Z M90 -90h36v12H90Z
+        M-138 -78h36v12H-138Z M102 -78h36v12H102Z
+        M-150 -66h48v12H-150Z M102 -66h48v12H102Z
+        M-150 -54h36v12H-150Z M114 -54h36v12H114Z
+        M-150 -42h36v12H-150Z M114 -42h36v12H114Z
+        M-150 -30h36v12H-150Z M114 -30h36v12H114Z
+        M-150 -18h36v12H-150Z M114 -18h36v12H114Z
+        M-162 -6h36v12H-162Z M126 -6h36v12H126Z
+        M-150 6h36v12H-150Z M114 6h36v12H114Z
+        M-150 18h36v12H-150Z M114 18h36v12H114Z
+        M-150 30h36v12H-150Z M114 30h36v12H114Z
+        M-150 42h36v12H-150Z M114 42h36v12H114Z
+        M-150 54h48v12H-150Z M102 54h48v12H102Z
+        M-138 66h36v12H-138Z M102 66h36v12H102Z
+        M-126 78h36v12H-126Z M90 78h36v12H90Z
+        M-126 90h48v12H-126Z M78 90h48v12H78Z
+        M-114 102h60v12H-114Z M54 102h60v12H54Z
+        M-102 114h96v12H-102Z M6 114h96v12H6Z
+        M-78 126h156v12H-78Z
+        M-66 138h132v12H-66Z
+        M-6 150h12v12H-6Z"/>
+    <path id="main" d="M0 -12 L12 0 L0 12 L-12 0 Z" fill="#164c3d" stroke="#fffaf2" stroke-width="1.8"/>
+    <circle id="plan" r="9" fill="#b9431f" stroke="#fffaf2" stroke-width="2"/>
+    <g id="markers">
+      <rect x="-174" y="-174" width="348" height="348" fill="url(#grid)"/>
+      <circle r="120" stroke="#3b7662" stroke-width="2.1" fill="none" stroke-dasharray="6 4"/>
+      <path d="M0 0 L72 120" stroke="#82472d" stroke-width="2.2" fill="none" stroke-dasharray="5 4"/>
+      <path d="M0 0 H-120" stroke="#2e6659" stroke-width="2" fill="none"/>
+      <text x="-64" y="-12" font-size="21" text-anchor="middle">10 里</text>
+      <use xlink:href="#main"/>
+      <use xlink:href="#plan" x="72" y="120"/>
+      <path d="M-144 -10 V-41 H-186" fill="none" stroke="#704780" stroke-width="2"/>
+      <text x="-187" y="-54" fill="#683b78" font-size="21" font-weight="bold" text-anchor="middle">散修洞府</text>
+      <path d="M-157 8 V-3 L-144 -13 L-131 -3 V8 Z" fill="#704780" stroke="#fffaf2" stroke-width="2"/>
+      <path d="M-148 8 V3 A4 4 0 0 1 -140 3 V8 Z" fill="#fffaf2"/>
+    </g>
+  </defs>
+  <rect width="1100" height="546" rx="18" fill="#faf8f0"/>
+  <path d="M550 24 V460 M35 475 H1065" stroke="#cbd4c9" stroke-width="1.5"/>
+  <g text-anchor="middle" font-size="29" font-weight="bold">
+    <text x="275" y="40">只向东南扩张</text>
+    <text x="825" y="40">同时向四周扩张</text>
+  </g>
+  <g transform="translate(275 233)">
+    <use xlink:href="#base"/>
+    <use xlink:href="#southeast"/>
+    <use xlink:href="#markers"/>
+  </g>
+  <g transform="translate(825 233)">
+    <use xlink:href="#base"/>
+    <use xlink:href="#ring"/>
+    <use xlink:href="#markers"/>
+  </g>
+  <g text-anchor="middle" font-size="23" fill="#305548">
+    <text x="275" y="448">避开西侧洞府，拟扩 56 格</text>
+    <text x="825" y="448">西侧洞府位于拟扩的 212 格内</text>
+  </g>
+  <g font-size="21">
+    <rect x="42" y="499" width="20" height="20" rx="3" fill="#c3e1d2" stroke="#569075"/>
+    <text x="74" y="517">初始领地</text>
+    <rect x="205" y="499" width="20" height="20" rx="3" fill="#f6c16b" stroke="#d69e48"/>
+    <text x="237" y="517">拟扩范围</text>
+    <use xlink:href="#main" x="378" y="509"/><text x="400" y="517">大殿</text>
+    <use xlink:href="#plan" x="508" y="509"/><text x="529" y="517">拟建第七间弟子房</text>
+    <text x="1060" y="517" text-anchor="end" fill="#557066">每格一里  ·  示例从 10 里扩至 13 里</text>
+  </g>
+</svg>

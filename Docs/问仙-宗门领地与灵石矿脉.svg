@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1000" height="394" viewBox="0 0 1000 394" font-family="Microsoft YaHei" fill="#173d35" text-anchor="middle">
+  <title>宗门立旗与矿脉最小间距</title>
+  <desc>图中每里为11像素。两座大殿相距48里，领地半径各10里。甲、乙、丙矿相邻两座各相距30里。丙矿位于邻宗领地，强行立旗引发外交冲突。</desc>
+  <defs>
+    <g id="flagMine">
+      <path d="M-14 -4L-6 -15H6L14 -4 0 14Z" fill="#e0ac4c" stroke="#875820" stroke-width="2"/>
+      <path d="M-13 -4H13M-6 -14L-5 -4 0 13 5 -4 6 -14" fill="none" stroke="#fff1bc" stroke-width="1.5"/>
+      <path d="M0 -15V-61" stroke="#254c3a" stroke-width="3"/><path d="M1 -61h31l-9 11 9 11H1Z" fill="#207759"/>
+    </g>
+    <path id="hall" d="M0 -15L15 0 0 15 -15 0Z" stroke="#fff" stroke-width="2"/>
+  </defs>
+  <rect width="1000" height="394" rx="16" fill="#faf8f0"/>
+  <g font-size="21" font-weight="bold">
+    <text x="236" y="38" fill="#175746">本宗领地 · 半径 10 里</text>
+    <text x="500" y="38" fill="#536b5f">两宗领地之外</text>
+    <text x="764" y="38" fill="#2c5777">邻宗领地 · 半径 10 里</text>
+  </g>
+  <circle cx="236" cy="168" r="110" fill="#d8ecdf" stroke="#377964" stroke-width="2.5"/>
+  <circle cx="764" cy="168" r="110" fill="#dce8f4" stroke="#4c7491" stroke-width="2.5"/>
+  <path d="M170 222V320 M500 222V230 M500 265V320 M830 222V320" stroke="#a39d80" stroke-width="1.5" stroke-dasharray="5 5"/>
+  <path d="M184 168H220M780 168H816" stroke="#81886f" stroke-width="2" stroke-dasharray="4 3"/>
+  <use xlink:href="#hall" x="236" y="168" fill="#154f44"/>
+  <use xlink:href="#hall" x="764" y="168" fill="#2c5777"/>
+  <use xlink:href="#flagMine" x="170" y="168"/>
+  <use xlink:href="#flagMine" x="500" y="168"/>
+  <use xlink:href="#flagMine" x="830" y="168"/>
+  <g font-size="19" font-weight="bold">
+    <text x="236" y="211">大殿</text>
+    <text x="764" y="211" fill="#2c5777">大殿</text>
+    <text x="170" y="211" fill="#754516">甲矿</text>
+    <text x="500" y="211" fill="#754516">乙矿</text>
+    <text x="830" y="211" fill="#754516">丙矿</text>
+  </g>
+  <text x="500" y="254" font-size="18" fill="#536b5f">距两座大殿各 24 里</text>
+  <path d="M170 298V318M500 298V318M830 298V318M170 308H290M380 308H500M500 308H620M710 308H830" fill="none" stroke="#706348" stroke-width="2"/>
+  <g font-size="22" font-weight="bold" fill="#754516">
+    <text x="335" y="316">30 里</text><text x="665" y="316">30 里</text>
+  </g>
+  <text x="500" y="367" fill="#364f46" font-size="19">三面绿旗都属于本宗。丙矿所在土地仍归邻宗，邻宗发现后引发外交冲突。</text>
+</svg>

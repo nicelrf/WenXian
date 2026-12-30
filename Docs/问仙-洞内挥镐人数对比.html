@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>问仙 · 跟随采矿修士</title>
+<style>
+*{box-sizing:border-box}
+body{background:#faf8f0;color:#193f38;font-family:"Microsoft YaHei",sans-serif;margin:5vh auto;padding:0 18px;max-width:900px}
+h1{font-size:1.35rem;margin:0 0 10px}p{color:#52685c;font-size:.97rem;line-height:1.6}
+main{display:grid;grid-template-columns:1.18fr 1fr;align-items:center;gap:14px;padding:16px 0;border-top:1px solid #d6d7bf;border-bottom:1px solid #d6d7bf}
+canvas{display:block;width:100%;height:auto}section{padding:2px 14px}
+h2{display:flex;justify-content:space-between;align-items:center;margin:0 0 14px;font-size:1.05rem}
+#list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+button{padding:9px 11px;color:#173e38;background:#fcfbf6;border:1px solid #bdcabb;border-radius:7px;font:inherit;cursor:pointer}
+button:enabled:hover{border-color:#1b6758}button:focus-visible{outline:3px solid #b25b25;outline-offset:2px}
+button[aria-pressed=true]{background:#1c584c;color:white;border-color:#1c584c}
+#follow:enabled{border-color:#1c584c;font-weight:bold}
+button:disabled{cursor:default;opacity:.48}
+footer{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:18px}
+output{margin-right:auto;font-weight:bold}
+@media(max-width:650px){main{grid-template-columns:1fr;gap:0;padding:4px 0 16px}canvas{max-width:350px;margin:auto}section{padding:0}output{width:100%;text-align:center}button{padding:8px}}
+</style>
+<h1>跟随采矿修士</h1>
+<p>在名单中选中一人，再点「跟随」查看挥镐动作。取消跟随会保留选中，按 Esc 可关闭详情。</p>
+<main>
+<canvas id="view" width="900" height="500" role="img" aria-label="山脚的天然矿洞"></canvas>
+<section aria-labelledby="info"><h2 id="info">矿洞信息<span id="count"></span></h2>
+<div id="list"></div></section>
+</main>
+<footer><output id="status" aria-live="polite"></output><button id="follow" aria-pressed="false">跟随</button><button id="toggle">暂停动作</button><button id="leave">关闭详情</button></footer>
+<script id="drawing">
+const names=['陆青山','沈照月','苏问舟','宁清远','温如竹','叶知秋','柳清辞','云怀玉'];
+function draw(c,t,observed){
+  const pi=Math.PI,cos=Math.cos,sin=Math.sin;
+  function shape(fill,...p){
+    c.beginPath();c.moveTo(p[0],p[1]);
+    for(let i=2;i<p.length;i+=2)c.lineTo(p[i],p[i+1]);
+    c.closePath();c.fillStyle=fill;c.fill();
+  }
+  function line(cl,w,...p){
+    c.beginPath();c.moveTo(p[0],p[1]);
+    for(let i=2;i<p.length;i+=2)c.lineTo(p[i],p[i+1]);
+    c.strokeStyle=cl;c.lineWidth=w;c.lineCap='round';c.lineJoin='round';c.stroke();
+  }
+  function dot(x,y,r,fill){c.beginPath();c.arc(x,y,r,0,pi*2);c.fillStyle=fill;c.fill()}
+  function ore(x,y,s){
+    c.save();c.translate(x,y);c.scale(s,s);
+    shape('#c77d36',-14,0,-17,-12,-12,-14,-5,-7,-3,-20,2,-24,7,-20,6,-9,14,-14,17,-10,13,0);
+    shape('#ffe791',-12,-2,-15,-11,-4,-2,0,-20,3,-21,2,-2,14,-12,9,-2);
+    c.restore();
+  }
+  function cave(){
+    shape('#dce7d6',5,181,14,132,48,103,104,84,162,54,201,78,285,71,338,130,355,181);
+    shape('#729388',14,180,24,128,56,88,102,76,164,65,193,70,222,59,269,77,298,79,330,118,346,179);
+    shape('#45665b',16,180,45,124,83,90,141,77,205,84,246,71,289,92,322,125,349,180);
+    shape('#9fb5a2',20,148,37,106,55,88,101,73,165,63,185,72,135,73,62,94);
+    shape('#233e42',35,180,50,130,80,100,128,91,160,94,207,86,269,92,305,121,327,180);
+    shape('#172e34',52,180,58,146,77,123,112,105,183,99,255,108,296,133,315,180);
+    shape('#33554f',13,180,23,149,46,133,36,161,53,180);
+    shape('#5c7869',297,91,335,122,349,180,322,180,321,158,312,125);
+    shape('#43605c',5,181,95,176,216,180,355,178,335,186,38,187);
+    line('#c8c4a5',2,22,190,338,190);
+  }
+  const colors=['#81cbb1','#8cbde2','#efa98d','#d3b2e5','#9ad0a3','#b7c9d4','#e0ca85','#e19db0'];
+  function worker(x,y,s,phase,index,side){
+    c.save();c.translate(x,y);c.scale(s*side,s);
+    c.beginPath();c.ellipse(3,-1,21,3,0,0,pi*2);c.fillStyle='#0f2529';c.fill();
+    const u=(t+phase)%1;
+    const smooth=z=>.5-.5*cos(pi*Math.max(0,Math.min(1,z)));
+    const blow=u<.26?smooth(u/.26):u<.41?1:1-smooth((u-.41)/.59);
+    const coat=colors[index],trim='#f9e9b5',skin='#efc598',hair='#111d29';
+    const dx=-2+blow*10,dy=blow*6;
+    // Feet stay planted while the shoulder and both hands follow the stroke.
+    line('#354451',6,-4,-20,-10,-3,-15,-3);line('#5a6973',6,2,-18,10,-3,15,-3);
+    shape(coat,-5+dx,-40+dy,6+dx,-38+dy,4,-24,13,-9,-3,-15,-19,-10,-10,-22);
+    shape('#2b6061',-6+dx,-36+dy,-2,-21,-6,-15,-15,-12,-9,-23);
+    line(trim,2,-4+dx,-38+dy,4+dx/2,-26,6+dx,-36+dy);
+    line('#cb9f65',3,-9,-23,5,-24);
+    const hx=dx+1,hy=-46+dy;
+    dot(hx,hy,8,skin);dot(hx+5,hy,1.1,hair);
+    shape(hair,hx-9,hy+4,hx-9,hy-5,hx-4,hy-10,hx+4,hy-9,hx+9,hy-5,hx,hy-3,hx-4,hy+4,hx-14,hy+11);
+    line('#749096',1.3,hx-14,hy+11,hx-6,hy-3,hx-5,hy-9,hx+4,hy-9,hx+9,hy-5);
+    dot(hx-3,hy-10,5.6,'#7798a1');dot(hx-3,hy-10,4.4,hair);line(trim,1.6,hx-7,hy-8,hx,hy-8);
+    const angle=-1.94+blow*2.06;
+    const ax=12+dx+blow*3,ay=-43+blow*18,ux=cos(angle),uy=sin(angle);
+    const px=ax+21*ux,py=ay+21*uy;
+    line('#bd8549',3.4,ax-12*ux,ay-12*uy,px,py);
+    const hand=(off,shoulder,elbow,col)=>{
+      const ex=ax+off*ux,ey=ay+off*uy;
+      line(col,6,dx+shoulder,-34+dy,dx+elbow,(ey-34+dy)/2+6,ex,ey);
+      dot(ex,ey,2.7,skin);
+    };
+    hand(4,4,11,'#69958b');hand(-6,-4,1,coat);
+    c.save();c.translate(px,py);c.rotate(angle);
+    shape('#dce9e9',-5,-14,2,-8,4,0,2,8,-5,15,-2,6,-2,-7);
+    line('#83aeab',1.8,2,-7,3,1,1,7);c.restore();
+    c.restore();
+  }
+  c.save();
+  c.fillStyle='#faf8f0';c.fillRect(0,0,360,200);
+  c.translate(0,-22);cave();
+  for(const x of [105,180,255])ore(x,178,.8);
+  if(observed>=0)worker(139,179,1.06,t,observed,1);
+  c.restore();
+}
+</script>
+<script>
+const elem=id=>document.getElementById(id);
+const canvas=elem('view'),context=canvas.getContext('2d'),toggle=elem('toggle'),leave=elem('leave'),follow=elem('follow');
+context.scale(2.5,2.5);
+let selected=-1,following=-1,paused=matchMedia('(prefers-reduced-motion: reduce)').matches,elapsed=0,last=0,frame=0;
+const buttons=names.map((name,index)=>{
+  const button=document.createElement('button');
+  button.type='button';
+  button.textContent=name;
+  button.onclick=()=>selectPerson(index);
+  elem('list').appendChild(button);
+  return button;
+});
+elem('count').textContent='采矿人数　'+names.length+' 人';
+function render(now){
+  if(last)elapsed+=now-last;
+  last=now;
+  draw(context,(elapsed%1500)/1500,following);
+  if(following>=0&&!paused&&!document.hidden)frame=requestAnimationFrame(render);
+}
+function refresh(){
+  cancelAnimationFrame(frame);
+  last=0;
+  const active=following>=0;
+  follow.disabled=leave.disabled=selected<0;
+  follow.textContent=active?'取消跟随':'跟随';
+  follow.setAttribute('aria-pressed',String(active));
+  toggle.disabled=!active;
+  toggle.textContent=paused?'播放动作':'暂停动作';
+  elem('status').textContent=selected<0?'未选中修士':(active?'正在跟随　':'已选中　')+names[selected];
+  canvas.setAttribute('aria-label',active?names[following]+'在洞中挥镐':'山脚的天然矿洞');
+  render(performance.now());
+}
+function selectPerson(index){
+  if(selected!==index){following=-1;elapsed=0}
+  selected=index;
+  buttons.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===selected)));
+  refresh();
+}
+follow.onclick=()=>{
+  following=following<0?selected:-1;
+  elapsed=0;
+  refresh();
+};
+toggle.onclick=()=>{paused=!paused;refresh()};
+leave.onclick=()=>selectPerson(-1);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')selectPerson(-1)});
+document.addEventListener('visibilitychange',refresh);
+selectPerson(-1);
+</script>
+</html>

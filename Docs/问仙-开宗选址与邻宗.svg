@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="434" viewBox="0 0 900 434" font-family="Microsoft YaHei" fill="#173d35" text-anchor="middle">
+  <title>开宗选址与邻宗的领地重叠示例</title>
+  <desc>邻宗大殿与新宗大殿拟建地点相距十六里，两边半径各十里。争议解决前，金色地带仍由邻宗控制。新宗的大殿、库房和弟子房拟建地点均在争议地带以外。</desc>
+  <rect width="900" height="434" rx="18" fill="#faf8f0"/>
+  <circle cx="314" cy="226" r="170" fill="#d9ece1"/>
+  <circle cx="586" cy="226" r="170" fill="#dce9f5"/>
+  <path d="M450 124 A170 170 0 0 1 450 328 A170 170 0 0 1 450 124Z" fill="#f6c16b"/>
+  <circle cx="314" cy="226" r="170" fill="none" stroke="#37816b" stroke-width="3"/>
+  <circle cx="586" cy="226" r="170" fill="none" stroke="#4c759b" stroke-width="3" stroke-dasharray="9 6"/>
+  <path d="M450 60V145" stroke="#a25416" stroke-width="2.3"/>
+  <circle cx="450" cy="145" r="4" fill="#a25416"/>
+  <text x="450" y="41" font-size="24" font-weight="bold" fill="#8a460e">交涉期间，重叠地带仍由邻宗控制</text>
+  <g font-size="26" font-weight="bold">
+    <text x="295" y="118">邻宗现有领地</text>
+    <text x="605" y="118" fill="#2e537a">新宗拟划领地</text>
+  </g>
+  <g font-size="21">
+    <text x="295" y="148" fill="#35614e">半径 10 里</text>
+    <text x="605" y="148" fill="#3d6185">半径 10 里</text>
+  </g>
+  <path d="M314 226V268 M586 226V268 M314 261H586" fill="none" stroke="#42564c" stroke-width="2"/>
+  <rect x="383" y="241" width="134" height="40" rx="20" fill="#fffdf6" stroke="#99a79d"/>
+  <text x="450" y="269" font-size="22" font-weight="bold">相距 16 里</text>
+  <path d="M314 212L328 226L314 240L300 226Z" fill="#155543" stroke="#faf8f0" stroke-width="2.5"/>
+  <path d="M586 212L600 226L586 240L572 226Z" fill="#faf8f0" stroke="#3c658f" stroke-width="3"/>
+  <rect x="595" y="167" width="16" height="16" rx="3" fill="#faf8f0" stroke="#3c658f" stroke-width="3"/>
+  <circle cx="637" cy="345" r="9" fill="#faf8f0" stroke="#3c658f" stroke-width="3"/>
+  <g font-size="21">
+    <text x="241" y="233">邻宗大殿</text>
+    <text x="669" y="233" fill="#2e537a">大殿拟建处</text>
+    <text x="678" y="182" fill="#2e537a">库房拟建处</text>
+    <text x="551" y="351" fill="#2e537a">弟子房拟建处</text>
+  </g>
+</svg>

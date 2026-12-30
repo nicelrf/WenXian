@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1032" height="496" viewBox="0 0 1032 496" font-family="Microsoft YaHei" fill="#173d35" text-anchor="middle">
+  <title>自然开市选定半径 5 里</title>
+  <desc>中图以卖家为中心，半径五里内共有五人想做买卖，正好达到开市门槛。左右两图仅供对照。</desc>
+  <rect width="1032" height="496" rx="18" fill="#faf8f0"/>
+  <g transform="translate(180 218)">
+    <text y="-166" font-size="22" fill="#606f66">对照 · 半径 3 里</text>
+    <rect x="-144" y="-144" width="288" height="288" fill="#fffefa"/>
+    <circle r="48" fill="#d9ece1"/>
+    <path d="M-144 -144v288 M-144 -144h288 M-128 -144v288 M-144 -128h288 M-112 -144v288 M-144 -112h288 M-96 -144v288 M-144 -96h288 M-80 -144v288 M-144 -80h288 M-64 -144v288 M-144 -64h288 M-48 -144v288 M-144 -48h288 M-32 -144v288 M-144 -32h288 M-16 -144v288 M-144 -16h288 M0 -144v288 M-144 0h288 M16 -144v288 M-144 16h288 M32 -144v288 M-144 32h288 M48 -144v288 M-144 48h288 M64 -144v288 M-144 64h288 M80 -144v288 M-144 80h288 M96 -144v288 M-144 96h288 M112 -144v288 M-144 112h288 M128 -144v288 M-144 128h288 M144 -144v288 M-144 144h288" fill="none" stroke="#d6ded3" stroke-width="0.9"/>
+    <circle r="48" fill="none" stroke="#2b7964" stroke-width="2.5"/>
+    <path d="M0 -11 L11 0 L0 11 L-11 0 Z" fill="#a74b20" stroke="#fff" stroke-width="2"/>
+    <circle cx="-32" cy="16" r="7" fill="#105c4e" stroke="#105c4e" stroke-width="2.5"/>
+    <circle cx="32" cy="-32" r="7" fill="#105c4e" stroke="#105c4e" stroke-width="2.5"/>
+    <circle cx="-64" cy="-32" r="7" fill="#fffefa" stroke="#105c4e" stroke-width="2.5"/>
+    <circle cx="48" cy="48" r="7" fill="#fffefa" stroke="#105c4e" stroke-width="2.5"/>
+    <circle cx="-80" cy="64" r="7" fill="#fffefa" stroke="#105c4e" stroke-width="2.5"/>
+    <circle cx="96" cy="-48" r="7" fill="#fffefa" stroke="#105c4e" stroke-width="2.5"/>
+    <path d="M-6 26l12 12 M6 26l-12 12" fill="none" stroke="#74766e" stroke-width="3.5" stroke-linecap="round"/>
+    <text y="183" font-size="22" fill="#606f66">范围内 3 人</text>
+  </g>
+  <g transform="translate(516 218)">
+    <rect x="-162" y="-209" width="324" height="407" rx="14" stroke="#28745c" stroke-width="2" fill="#e1f1e6"/>
+    <text y="-166" font-size="25" font-weight="bold">已选 · 半径 5 里</text>
+    <rect x="-144" y="-144" width="288" height="288" fill="#fffefa"/>
+    <circle r="80" fill="#d9ece1"/>
+    <path d="M-144 -144v288 M-144 -144h288 M-128 -144v288 M-144 -128h288 M-112 -144v288 M-144 -112h288 M-96 -144v288 M-144 -96h288 M-80 -144v288 M-144 -80h288 M-64 -144v288 M-144 -64h288 M-48 -144v288 M-144 -48h288 M-32 -144v288 M-144 -32h288 M-16 -144v288 M-144 -16h288 M0 -144v288 M-144 0h288 M16 -144v288 M-144 16h288 M32 -144v288 M-144 32h288 M48 -144v288 M-144 48h288 M64 -144v288 M-144 64h288 M80 -144v288 M-144 80h288 M96 -144v288 M-144 96h288 M112 -144v288 M-144 112h288 M128 -144v288 M-144 128h288 M144 -144v288 M-144 144h288" fill="none" stroke="#d6ded3" stroke-width="0.9"/>
+    <circle r="80" fill="none" stroke="#2b7964" stroke-width="2.5"/>
+    <path d="M0 -11 L11 0 L0 11 L-11 0 Z" fill="#a74b20" stroke="#fff" stroke-width="2"/>
+    <circle cx="-32" cy="16" r="7" fill="#105c4e" stroke="#105c4e" stroke-width="2.5"/>
+    <circle cx="32" cy="-32" r="7" fill="#105c4e" stroke="#105c4e" stroke-width="2.5"/>
+    <circle cx="-64" cy="-32" r="7" fill="#105c4e" stroke="#105c4e" stroke-width="2.5"/>
+    <circle cx="48" cy="48" r="7" fill="#105c4e" stroke="#105c4e" stroke-width="2.5"/>
+    <circle cx="-80" cy="64" r="7" fill="#fffefa" stroke="#105c4e" stroke-width="2.5"/>
+    <circle cx="96" cy="-48" r="7" fill="#fffefa" stroke="#105c4e" stroke-width="2.5"/>
+    <path d="M-6 26l12 12 M6 26l-12 12" fill="none" stroke="#74766e" stroke-width="3.5" stroke-linecap="round"/>
+    <text y="183" font-size="23" font-weight="bold" fill="#105c4e">5 人 · 刚好能开市</text>
+  </g>
+  <g transform="translate(852 218)">
+    <text y="-166" font-size="22" fill="#606f66">对照 · 半径 8 里</text>
+    <rect x="-144" y="-144" width="288" height="288" fill="#fffefa"/>
+    <circle r="128" fill="#d9ece1"/>
+    <path d="M-144 -144v288 M-144 -144h288 M-128 -144v288 M-144 -128h288 M-112 -144v288 M-144 -112h288 M-96 -144v288 M-144 -96h288 M-80 -144v288 M-144 -80h288 M-64 -144v288 M-144 -64h288 M-48 -144v288 M-144 -48h288 M-32 -144v288 M-144 -32h288 M-16 -144v288 M-144 -16h288 M0 -144v288 M-144 0h288 M16 -144v288 M-144 16h288 M32 -144v288 M-144 32h288 M48 -144v288 M-144 48h288 M64 -144v288 M-144 64h288 M80 -144v288 M-144 80h288 M96 -144v288 M-144 96h288 M112 -144v288 M-144 112h288 M128 -144v288 M-144 128h288 M144 -144v288 M-144 144h288" fill="none" stroke="#d6ded3" stroke-width="0.9"/>
+    <circle r="128" fill="none" stroke="#2b7964" stroke-width="2.5"/>
+    <path d="M0 -11 L11 0 L0 11 L-11 0 Z" fill="#a74b20" stroke="#fff" stroke-width="2"/>
+    <circle cx="-32" cy="16" r="7" fill="#105c4e" stroke="#105c4e" stroke-width="2.5"/>
+    <circle cx="32" cy="-32" r="7" fill="#105c4e" stroke="#105c4e" stroke-width="2.5"/>
+    <circle cx="-64" cy="-32" r="7" fill="#105c4e" stroke="#105c4e" stroke-width="2.5"/>
+    <circle cx="48" cy="48" r="7" fill="#105c4e" stroke="#105c4e" stroke-width="2.5"/>
+    <circle cx="-80" cy="64" r="7" fill="#105c4e" stroke="#105c4e" stroke-width="2.5"/>
+    <circle cx="96" cy="-48" r="7" fill="#105c4e" stroke="#105c4e" stroke-width="2.5"/>
+    <path d="M-6 26l12 12 M6 26l-12 12" fill="none" stroke="#74766e" stroke-width="3.5" stroke-linecap="round"/>
+    <text y="183" font-size="22" fill="#606f66">范围内 7 人</text>
+  </g>
+  <path d="M40 425H992" stroke="#d0d5c9"/>
+  <g transform="translate(0 460)" font-size="19" text-anchor="start">
+    <path d="M62 -10 L72 0 L62 10 L52 0 Z" fill="#a74b20"/><text x="83" y="7">中心卖家（计入）</text>
+    <circle cx="292" r="8" fill="#105c4e"/><text x="312" y="7">范围内买卖者</text>
+    <circle cx="500" r="7" fill="#fffefa" stroke="#105c4e" stroke-width="2.5"/><text x="520" y="7">范围外买卖者</text>
+    <path d="M699 -6l12 12 M711 -6l-12 12" stroke="#74766e" stroke-width="3.5" stroke-linecap="round"/><text x="725" y="7">只打坐</text>
+    <text x="855" y="7">每格 1 里</text>
+  </g>
+</svg>

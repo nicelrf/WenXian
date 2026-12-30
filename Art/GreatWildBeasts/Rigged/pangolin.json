@@ -1,0 +1,79 @@
+{
+  "key": "pangolin",
+  "name": "铜脊犰",
+  "forward": "+X",
+  "up": "+Y",
+  "scale": 16.8,
+  "clips": {
+    "Idle": {
+      "seconds": 3.0,
+      "loop": true,
+      "impact": null
+    },
+    "Travel": {
+      "seconds": 1.3333333333333333,
+      "loop": true,
+      "impact": null
+    },
+    "Strike": {
+      "seconds": 1.3333333333333333,
+      "loop": false,
+      "impact": 0.5
+    },
+    "Flinch": {
+      "seconds": 0.6666666666666666,
+      "loop": false,
+      "impact": null
+    },
+    "Fall": {
+      "seconds": 2.0,
+      "loop": false,
+      "impact": null
+    },
+    "Threat": {
+      "seconds": 2.6666666666666665,
+      "loop": false,
+      "impact": null
+    },
+    "Special": {
+      "seconds": 2.0,
+      "loop": false,
+      "impact": 0.5
+    },
+    "Rush": {
+      "seconds": 1.0,
+      "loop": true,
+      "impact": null
+    },
+    "Chase": {
+      "seconds": 0.5,
+      "loop": true,
+      "impact": null
+    },
+    "Stone": {
+      "seconds": 2.5,
+      "loop": false,
+      "impact": 0.55,
+      "contacts": [
+        0.55
+      ]
+    },
+    "Bell": {
+      "seconds": 2.5,
+      "loop": false,
+      "impact": 0.55,
+      "contacts": [
+        0.55
+      ]
+    },
+    "Carapace": {
+      "seconds": 2.5,
+      "loop": false,
+      "impact": 0.55,
+      "contacts": [
+        0.55
+      ]
+    }
+  },
+  "bones": 24
+}

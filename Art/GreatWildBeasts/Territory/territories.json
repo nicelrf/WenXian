@@ -1,0 +1,506 @@
+{
+  "bed1": {
+    "group": "bed",
+    "radius": 216,
+    "minZoom": 0.065,
+    "ppu": 4,
+    "habitat": "水岸",
+    "species": 1,
+    "dx": 0,
+    "dy": 0,
+    "name": "焚关古道",
+    "pivot": [
+      1004,
+      428
+    ],
+    "size": [
+      2056,
+      860
+    ],
+    "meshes": 5,
+    "faces": 32915
+  },
+  "bed4": {
+    "group": "bed",
+    "radius": 216,
+    "minZoom": 0.065,
+    "ppu": 4,
+    "habitat": "岩山",
+    "species": 4,
+    "dx": 0,
+    "dy": 0,
+    "name": "覆石台",
+    "pivot": [
+      1036,
+      436
+    ],
+    "size": [
+      2040,
+      860
+    ],
+    "meshes": 6,
+    "faces": 43667
+  },
+  "bed6": {
+    "group": "bed",
+    "radius": 216,
+    "minZoom": 0.065,
+    "ppu": 6,
+    "habitat": "水岸",
+    "species": 6,
+    "dx": 0,
+    "dy": 0,
+    "name": "冷泉石洲",
+    "pivot": [
+      1506,
+      642
+    ],
+    "size": [
+      3012,
+      1290
+    ],
+    "meshes": 8,
+    "faces": 24393
+  },
+  "den1": {
+    "group": "den",
+    "radius": 81,
+    "minZoom": 0.08,
+    "ppu": 3,
+    "habitat": "水岸",
+    "species": 1,
+    "dx": 106,
+    "dy": 74,
+    "name": "焚墙残垒",
+    "pivot": [
+      303,
+      237
+    ],
+    "size": [
+      642,
+      318
+    ],
+    "meshes": 7,
+    "faces": 10294
+  },
+  "den4": {
+    "group": "den",
+    "radius": 81,
+    "minZoom": 0.08,
+    "ppu": 3,
+    "habitat": "岩山",
+    "species": 4,
+    "dx": -101,
+    "dy": 55,
+    "name": "半埋铜钟",
+    "pivot": [
+      405,
+      315
+    ],
+    "size": [
+      735,
+      420
+    ],
+    "meshes": 11,
+    "faces": 20530
+  },
+  "den6": {
+    "group": "den",
+    "radius": 81,
+    "minZoom": 0.08,
+    "ppu": 3,
+    "habitat": "水岸",
+    "species": 6,
+    "dx": 76,
+    "dy": 90,
+    "name": "断月桥",
+    "pivot": [
+      312,
+      174
+    ],
+    "size": [
+      645,
+      240
+    ],
+    "meshes": 12,
+    "faces": 6747
+  },
+  "detail1": {
+    "group": "detail",
+    "radius": 15,
+    "minZoom": 0.31,
+    "ppu": 4,
+    "habitat": "水岸",
+    "species": 1,
+    "dx": 60,
+    "dy": -63,
+    "name": "赤鬃断牙",
+    "pivot": [
+      96,
+      68
+    ],
+    "size": [
+      196,
+      108
+    ],
+    "meshes": 5,
+    "faces": 1846
+  },
+  "detail4": {
+    "group": "detail",
+    "radius": 15,
+    "minZoom": 0.31,
+    "ppu": 4,
+    "habitat": "岩山",
+    "species": 4,
+    "dx": 61,
+    "dy": -52,
+    "name": "坠甲残铜",
+    "pivot": [
+      88,
+      52
+    ],
+    "size": [
+      180,
+      88
+    ],
+    "meshes": 4,
+    "faces": 1648
+  },
+  "detail6": {
+    "group": "detail",
+    "radius": 15,
+    "minZoom": 0.31,
+    "ppu": 4,
+    "habitat": "水岸",
+    "species": 6,
+    "dx": 32,
+    "dy": -48,
+    "name": "裂鳞花",
+    "pivot": [
+      68,
+      56
+    ],
+    "size": [
+      144,
+      84
+    ],
+    "meshes": 5,
+    "faces": 628
+  },
+  "edge1": {
+    "group": "edge",
+    "radius": 41,
+    "minZoom": 0.14,
+    "ppu": 4,
+    "habitat": "水岸",
+    "species": 1,
+    "dx": -139,
+    "dy": 10,
+    "name": "摧车坡",
+    "pivot": [
+      256,
+      140
+    ],
+    "size": [
+      536,
+      244
+    ],
+    "meshes": 7,
+    "faces": 2400
+  },
+  "edge4": {
+    "group": "edge",
+    "radius": 41,
+    "minZoom": 0.14,
+    "ppu": 4,
+    "habitat": "岩山",
+    "species": 4,
+    "dx": 176,
+    "dy": 4,
+    "name": "断栈悬松",
+    "pivot": [
+      224,
+      304
+    ],
+    "size": [
+      464,
+      404
+    ],
+    "meshes": 6,
+    "faces": 7936
+  },
+  "edge6": {
+    "group": "edge",
+    "radius": 41,
+    "minZoom": 0.14,
+    "ppu": 4,
+    "habitat": "水岸",
+    "species": 6,
+    "dx": 181,
+    "dy": 36,
+    "name": "垂柳汀",
+    "pivot": [
+      352,
+      376
+    ],
+    "size": [
+      596,
+      460
+    ],
+    "meshes": 8,
+    "faces": 11228
+  },
+  "growth1": {
+    "group": "growth",
+    "radius": 36,
+    "minZoom": 0.21,
+    "ppu": 4,
+    "habitat": "水岸",
+    "species": 1,
+    "dx": -122,
+    "dy": -109,
+    "name": "折砦",
+    "pivot": [
+      236,
+      120
+    ],
+    "size": [
+      488,
+      204
+    ],
+    "meshes": 5,
+    "faces": 2382
+  },
+  "growth4": {
+    "group": "growth",
+    "radius": 36,
+    "minZoom": 0.21,
+    "ppu": 4,
+    "habitat": "岩山",
+    "species": 4,
+    "dx": -95,
+    "dy": -129,
+    "name": "碎阶",
+    "pivot": [
+      252,
+      96
+    ],
+    "size": [
+      524,
+      164
+    ],
+    "meshes": 5,
+    "faces": 2098
+  },
+  "growth6": {
+    "group": "growth",
+    "radius": 36,
+    "minZoom": 0.21,
+    "ppu": 4,
+    "habitat": "水岸",
+    "species": 6,
+    "dx": -51,
+    "dy": -134,
+    "name": "芦月滩",
+    "pivot": [
+      224,
+      96
+    ],
+    "size": [
+      464,
+      156
+    ],
+    "meshes": 6,
+    "faces": 3178
+  },
+  "land1": {
+    "group": "land",
+    "radius": 93,
+    "minZoom": 0.075,
+    "ppu": 3,
+    "habitat": "水岸",
+    "species": 1,
+    "dx": -60,
+    "dy": 87,
+    "name": "烬牙关",
+    "pivot": [
+      471,
+      270
+    ],
+    "size": [
+      849,
+      369
+    ],
+    "meshes": 15,
+    "faces": 20626
+  },
+  "land4": {
+    "group": "land",
+    "radius": 93,
+    "minZoom": 0.075,
+    "ppu": 3,
+    "habitat": "岩山",
+    "species": 4,
+    "dx": 73,
+    "dy": 89,
+    "name": "沉钟崖",
+    "pivot": [
+      375,
+      372
+    ],
+    "size": [
+      786,
+      483
+    ],
+    "meshes": 13,
+    "faces": 29363
+  },
+  "land6": {
+    "group": "land",
+    "radius": 93,
+    "minZoom": 0.075,
+    "ppu": 3,
+    "habitat": "水岸",
+    "species": 6,
+    "dx": -98,
+    "dy": 80,
+    "name": "白鳞渡",
+    "pivot": [
+      366,
+      306
+    ],
+    "size": [
+      690,
+      405
+    ],
+    "meshes": 13,
+    "faces": 33071
+  },
+  "scar1": {
+    "group": "scar",
+    "radius": 35,
+    "minZoom": 0.22,
+    "ppu": 4,
+    "habitat": "水岸",
+    "species": 1,
+    "dx": 128,
+    "dy": -126,
+    "name": "断辙",
+    "pivot": [
+      224,
+      76
+    ],
+    "size": [
+      468,
+      140
+    ],
+    "meshes": 5,
+    "faces": 1482
+  },
+  "scar4": {
+    "group": "scar",
+    "radius": 35,
+    "minZoom": 0.22,
+    "ppu": 4,
+    "habitat": "岩山",
+    "species": 4,
+    "dx": 135,
+    "dy": -99,
+    "name": "倒灯",
+    "pivot": [
+      236,
+      152
+    ],
+    "size": [
+      492,
+      212
+    ],
+    "meshes": 5,
+    "faces": 2410
+  },
+  "scar6": {
+    "group": "scar",
+    "radius": 35,
+    "minZoom": 0.22,
+    "ppu": 4,
+    "habitat": "水岸",
+    "species": 6,
+    "dx": 119,
+    "dy": -101,
+    "name": "残堤",
+    "pivot": [
+      288,
+      152
+    ],
+    "size": [
+      584,
+      236
+    ],
+    "meshes": 6,
+    "faces": 2644
+  },
+  "spine1": {
+    "group": "spine",
+    "radius": 36,
+    "minZoom": 0.18,
+    "ppu": 4,
+    "habitat": "水岸",
+    "species": 1,
+    "dx": 174,
+    "dy": -35,
+    "name": "斜旗坞",
+    "pivot": [
+      204,
+      156
+    ],
+    "size": [
+      424,
+      248
+    ],
+    "meshes": 7,
+    "faces": 1590
+  },
+  "spine4": {
+    "group": "spine",
+    "radius": 36,
+    "minZoom": 0.18,
+    "ppu": 4,
+    "habitat": "岩山",
+    "species": 4,
+    "dx": -175,
+    "dy": -44,
+    "name": "碑林",
+    "pivot": [
+      224,
+      156
+    ],
+    "size": [
+      464,
+      236
+    ],
+    "meshes": 5,
+    "faces": 3544
+  },
+  "spine6": {
+    "group": "spine",
+    "radius": 36,
+    "minZoom": 0.18,
+    "ppu": 4,
+    "habitat": "水岸",
+    "species": 6,
+    "dx": -108,
+    "dy": -17,
+    "name": "沉舟",
+    "pivot": [
+      216,
+      124
+    ],
+    "size": [
+      448,
+      196
+    ],
+    "meshes": 6,
+    "faces": 2223
+  }
+}

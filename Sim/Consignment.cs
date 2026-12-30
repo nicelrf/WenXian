@@ -1,0 +1,452 @@
+using System.Text.Json.Serialization;
+namespace WenXian.Sim;
+
+// A consignment is a revocable instruction for fungible units of the same
+// kind/grade, not a duplicate item. Slots preserve the matching order on load.
+public sealed class Consignment {
+    public int Product,Slot;
+    public long Units,Since;
+    [JsonIgnore] internal Actor Owner=null!;
+    [JsonIgnore] internal bool Seen;
+}
+public sealed partial class Actor {
+    public int TradingAt=-1;
+    public bool Withhold;
+    public int PurchasedClass=-1;
+    // A normal purchase is singular. Direct orders may additionally buy a
+    // pill or a manuscript before the clock advances.
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public List<int>? AdditionalPurchases;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public List<Consignment>? Asks;
+}
+public sealed partial class World {
+    const int FirstCopy=Exchange.Pill+1;
+    const int FirstManual=Exchange.FirstManual;
+    static bool IsManualCode(int code)=>code>=FirstManual;
+    static bool DirectOrder(int code)=>code is >=Exchange.Pill and <Exchange.FirstSupply;
+    static SecretArt ManualArt(int code)=>(SecretArt)(code-FirstManual+1);
+    static int ManualCode(SecretArt art)=>FirstManual+(int)art-1;
+    static int Product(int code,int tier=0,int grade=0)=>checked(code*32+tier*4+grade);
+    sealed class Shelf(int product) {
+        public readonly int Product=product,Code=product/32;
+        public readonly int Priority=RankProduct(product/32);
+        public readonly Vocation Job=product/32>=Formula.All.Length&&product/32<Exchange.Sword
+            ?Formula.All[product/32-Formula.All.Length].Job:Vocation.None;
+        static int RankProduct(int code)=>Exchange.IsSupply(code)?2:code==Exchange.Pill?8:code>=FirstCopy?7:
+            code>=Exchange.FirstWeapon?6:code==Exchange.Boat||code==Exchange.Sword?6:code>=Formula.All.Length?5:
+            Formula.IsGear(code)?4:3;
+        public readonly List<Consignment> Lots=new();
+        // A hint only. After a sale it may stay true until the shelf closes.
+        public bool MayHaveUpgrades;
+        public int Traders=-1,CachedPrice;
+        public long Stock=-1,Units;
+    }
+    sealed class Desk {
+        public readonly Exchange Prices=new();
+        // At most one still-young cohort per tick modulo Month. No per-order timers.
+        readonly long[] cohortTick=new long[Month];
+        readonly int[] cohortSize=new int[Month];
+        public int Orders;
+        // Retain only small, fully vacated counters. Posted lots and owners
+        // never travel with a counter to another site.
+        public bool Reusable=>Orders==0&&Active.Count==0&&ByProduct.Count==0&&Active.Capacity<=16;
+        public void Reset(){
+            Prices.Reset();
+            Array.Clear(cohortTick);Array.Clear(cohortSize);
+        }
+        public void Posted(long since,long now){
+            Orders++;
+            if(now-since>=Month)return;
+            int slot=(int)(since%Month);
+            if(cohortTick[slot]!=since){cohortTick[slot]=since;cohortSize[slot]=0;}
+            cohortSize[slot]++;
+        }
+        public void Removed(long since){
+            Orders--;
+            int slot=(int)(since%Month);
+            if(cohortTick[slot]==since)cohortSize[slot]--;
+        }
+        public int Mature(long now){
+            int n=Orders;
+            for(int i=0;i<Month;i++)if(now-cohortTick[i]<Month)n-=cohortSize[i];
+            return n;
+        }
+        public readonly Dictionary<int,Shelf> ByProduct=new();
+        public readonly List<Shelf> Active=new();
+        // Different profession indexes all refer to the same shelf. Compare buyers'
+        // preferred groups first, retaining product order inside a group for ties.
+        public readonly List<Shelf>[] Shopping=[new(),new(),new()];
+        public void Close(Shelf shelf){
+            Active.Remove(shelf);ByProduct.Remove(shelf.Product);
+            foreach(var list in Shopping)if(shelf.Job==Vocation.None||list==Shopping[(int)shelf.Job])list.Remove(shelf);
+        }
+        public Shelf Add(int product){
+            if(ByProduct.TryGetValue(product,out var s))return s;
+            s=new(product);ByProduct.Add(product,s);
+            int n=Active.Count;
+            while(n>0&&Active[n-1].Product>product)n--;
+            Active.Insert(n,s);
+            for(int j=0;j<Shopping.Length;j++){
+                if(s.Job!=Vocation.None&&(int)s.Job!=j)continue;
+                var list=Shopping[j];
+                int pos=list.Count;
+                while(pos>0&&(list[pos-1].Priority<s.Priority||
+                    list[pos-1].Priority==s.Priority&&list[pos-1].Product>s.Product))pos--;
+                list.Insert(pos,s);
+            }
+            return s;
+        }
+        public void Count(Shelf shelf,long units){
+            shelf.Units=checked(shelf.Units+units);
+            int c=shelf.Product/32;
+            if(IsManualCode(c))Prices.CountManual(ManualArt(c),units);
+            else if(Exchange.IsSupply(c)){
+                int i=c-Exchange.FirstSupply;
+                Prices.Supplies[i]=checked(Prices.Supplies[i]+units);
+            }
+            else if(c<FirstCopy)Prices.Stock[c]=checked(Prices.Stock[c]+units);
+            else{
+                int id=c-FirstCopy;
+                var value=checked(Prices.Copies.GetValueOrDefault(id)+units);
+                if(value==0)Prices.Copies.Remove(id);else Prices.Copies[id]=value;
+            }
+        }
+    }
+    // Only transient indexes and reusable work buffers. Save data lives with each owner.
+    readonly Dictionary<int,Desk> desks=new();
+    readonly List<Actor>[] windows=Enumerable.Range(0,Month).Select(_=>new List<Actor>()).ToArray();
+    readonly Dictionary<int,int> volumes=new();
+    // Lists are private to one simulation. Do not keep owners alive in the pool.
+    readonly Stack<List<Consignment>> freeLists=new();
+    readonly Stack<Consignment> freeOffers=new();
+    // Delay reuse until a later tick, after any in-flight purchase has returned.
+    readonly Queue<(long Released,Desk Value)> freeDesks=new();
+    Desk Counter(int site){
+        if(!desks.TryGetValue(site,out var desk)){
+            if(freeDesks.TryPeek(out var pending)&&pending.Released<Tick){
+                desk=freeDesks.Dequeue().Value;
+                desk.Reset();
+            }else desk=new();
+            desks[site]=desk;
+            desk.Prices.ReadRates(this);
+        }
+        return desk;
+    }
+    void Withdraw(Actor p,Desk desk,int index){
+        var owned=p.Asks!;
+        var lot=owned[index];var shelf=desk.ByProduct[lot.Product];var list=shelf.Lots;
+        desk.Count(shelf,-lot.Units);desk.Removed(lot.Since);
+        var last=list[^1];last.Slot=lot.Slot;list[lot.Slot]=last;list.RemoveAt(list.Count-1);
+        if(list.Count==0)desk.Close(shelf);
+        owned.RemoveAt(index);
+        if(owned.Count==0){
+            p.Asks=null;PackStall(p);
+            if(owned.Capacity<=16&&freeLists.Count<2048)freeLists.Push(owned);
+        }
+        lot.Owner=null!;
+        if(freeOffers.Count<4096)freeOffers.Push(lot);
+    }
+    void LeaveDesk(Actor p){
+        if(p.TradingAt<0||Get(p.Id)!=p)return;
+        var desk=desks[p.TradingAt];
+        while(p.Asks is {Count:>0} owned)Withdraw(p,desk,owned.Count-1);
+        if(--desk.Prices.Traders==0&&Wild){
+            desks.Remove(p.TradingAt);
+            if(freeDesks.Count<128&&desk.Reusable)freeDesks.Enqueue((Tick,desk));
+        }
+        p.TradingAt=-1;
+    }
+    public bool SetConsignment(Actor p,bool enabled){
+        if(!HasKit(p))return false;
+        if(IsPossessed(p))Control!.Withhold=!enabled;
+        p.Withhold=!enabled;RefreshOffers(p);return true;
+    }
+    // Reuse the original appraisals. A quantity change retains the order's age.
+    static int PurchaseClass(int code)=>Exchange.IsSupply(code)?code:Math.Min(code,FirstCopy);
+    bool Locked(Actor p,int code){
+        if(p.Shop.LastPurchase!=Tick)return false;
+        int kind=PurchaseClass(code);
+        return p.PurchasedClass==kind||p.AdditionalPurchases?.Contains(kind)==true;
+    }
+    void RememberPurchase(Actor p,int code){
+        int kind=PurchaseClass(code);
+        if(p.Shop.LastPurchase!=Tick){
+            p.PurchasedClass=kind;p.AdditionalPurchases=null;
+        }else if(!Locked(p,kind))(p.AdditionalPurchases??=[]).Add(kind);
+    }
+    void Put(Actor p,Desk d,int product,long units){
+        if(units<=0)return;
+        var mine=p.Asks??=freeLists.TryPop(out var list)?list:new(4);
+        foreach(var lot in mine)if(lot.Product==product){
+            long target=lot.Seen?checked(lot.Units+units):units;
+            if(target!=lot.Units){d.Count(d.ByProduct[product],target-lot.Units);lot.Units=target;}
+            lot.Seen=true;return;
+        }
+        var shelf=d.Add(product);var queue=shelf.Lots;
+        var ask=freeOffers.TryPop(out var recycled)?recycled:new Consignment();
+        ask.Owner=p;ask.Product=product;ask.Slot=queue.Count;ask.Units=units;ask.Since=Tick;ask.Seen=true;
+        queue.Add(ask);mine.Add(ask);d.Count(shelf,units);d.Posted(Tick,Tick);
+    }
+    public void RefreshOffers(Actor p){
+        if(!OpenShop(p)||!HasKit(p)){LeaveDesk(p);return;}
+        if(p.TradingAt!=p.Site){LeaveDesk(p);p.TradingAt=p.Site;Counter(p.Site).Prices.Traders++;}
+        var d=desks[p.Site];
+        if(p.Asks!=null)foreach(var item in p.Asks)item.Seen=false;
+        if(!p.Withhold){
+            var b=p.Bag;var a=Appraise(p);
+            if(HasSurplusSupplies(b))for(int i=0;i<Exchange.SupplyCount;i++)
+                Put(p,d,Product(Exchange.FirstSupply+i),SupplyStock(p,i).Offered);
+            if(b.Pills>0)Put(p,d,Product(Exchange.Pill),a.Pills().Offered);
+            if(b.Medicines is {Count:>0})for(int i=0;i<Medicine.Count;i++)
+                Put(p,d,Product(Exchange.FirstMedicine+i),MedicineStock(p,i).Offered);
+            if(b.Copies.Count>0){
+                volumes.Clear();
+                foreach(var copy in b.Copies)volumes[copy.Law]=volumes.GetValueOrDefault(copy.Law)+1;
+                foreach(var (law,count) in volumes)Put(p,d,Product(FirstCopy+law),a.Copies(law,count).Offered);
+            }
+            if(b.SecretCopies!=null)foreach(var book in Manuscripts)
+                Put(p,d,Product(ManualCode(book.Art)),OfferedManuals(p,book.Art));
+            foreach(var g in b.Gear)if(!g.Equipped&&a.Equipment(g).Selling)Put(p,d,Product((int)g.Kind,g.Tier,g.Quality),1);
+            foreach(var paper in b.Papers)Put(p,d,Product((int)paper.Kind,paper.Tier,paper.Quality),a.Paper(paper).Offered);
+            if(b.Drawings.AsSpan().ContainsAnyExcept(0L)){
+                for(int i=0;i<b.Drawings.Length;i++)if(b.Drawings[i]>0)
+                    Put(p,d,Product(Exchange.Plan((Design)i)),a.Drawing((Design)i,b.Drawings[i]).Offered);
+            }
+            if(b.AttireItems!=null)foreach(var item in b.AttireItems){
+                if(!SellWeapon(p,item))continue;
+                int product=Product(Armory.MarketCode(item.Info));
+                Put(p,d,product,1);
+                if(item.Grade>1)d.ByProduct[product].MayHaveUpgrades=true;
+            }
+            if(p.Sword!=0||b.Swords.Count>0)Put(p,d,Product(Exchange.Sword),a.Flight(false).Offered);
+            if(p.Boat!=0||b.Boats.Count>0)Put(p,d,Product(Exchange.Boat),a.Flight(true).Offered);
+        }
+        if(p.Asks!=null)for(int i=p.Asks.Count-1;i>=0;--i)
+            if(!p.Asks![i].Seen)Withdraw(p,d,i);
+    }
+    int BasePriceFor(int product){
+        int code=product/32;
+        return code switch{
+            >=Exchange.FirstSupply and <FirstManual=>I(supplyPrices[code-Exchange.FirstSupply]),
+            >=FirstCopy=>I("scrollPrice"),
+            Exchange.Pill=>I("pillCost"),
+            >=Exchange.FirstWeapon=>WearPrice(Armory.Tradable[code-Exchange.FirstWeapon]),
+            >=Exchange.FirstMedicine=>Medicine.Price[code-Exchange.FirstMedicine],
+            Exchange.Sword or Exchange.Boat=>100,
+            _ when code>=Formula.All.Length=>2,
+            _ when Formula.IsGear(code)=>Exchange.GearPrice((Design)code,(product%32)/4,product%4),
+            _=>Exchange.BasePrice((product%32)/4,product%4,0,true)
+        };
+    }
+    int PriceFor(Desk d,int product){
+        int code=product/32,price=BasePriceFor(product);
+        if(IsManualCode(code))return d.Prices.ManualQuote(ManualArt(code),price);
+        if(Exchange.IsSupply(code))return d.Prices.Quote(code,price);
+        return code>=FirstCopy?d.Prices.CopyQuote(code-FirstCopy,price):d.Prices.Quote(code,price);
+    }
+    int PostedPrice(Desk d,Shelf shelf){
+        int code=shelf.Product/32;
+        // Configurable pill / copy prices are checked live.
+        if(code>=Exchange.Pill)return PriceFor(d,shelf.Product);
+        long stock=d.Prices.Stock[code];
+        if(stock!=shelf.Stock||d.Prices.Traders!=shelf.Traders){
+            shelf.Traders=d.Prices.Traders;shelf.Stock=stock;
+            shelf.CachedPrice=PriceFor(d,shelf.Product);
+        }
+        return shelf.CachedPrice;
+    }
+    bool NeedsGear(Actor p,int code,int tier,int grade){
+        var f=Formula.All[code];
+        if(!Fits(p,f)||(p.Shop.Pinned&(1<<(int)f.Slot))!=0)return false;
+        var old=p.Bag.Worn(f.Slot);
+        return old==null||RelativeWorth(p,old.Kind,old.Tier,old.Quality)<RelativeWorth(p,(Design)code,tier,grade);
+    }
+    static bool OwnsCopy(Actor p,int id){
+        foreach(var c in p.Bag.Copies)if(c.Law==id)return true;
+        return false;
+    }
+    bool WantsListedWeapon(Actor p,int key,int code){
+        var design=Armory.Tradable[code-Exchange.FirstWeapon];
+        if(WantsWeapon(p,design))return true;
+        // A design's ordinary stats can be insufficient even when one upgraded
+        // copy beats the buyer's weapon or is the only safe lifespan swap.
+        if(p.ManualWear||p.Rank<design.Rank||!Armory.Allows(p,design)||
+            !desks.TryGetValue(p.Site,out var desk)||!desk.ByProduct.TryGetValue(key,out var shelf)||!shelf.MayHaveUpgrades)return false;
+        foreach(var offer in shelf.Lots){
+            var seller=offer.Owner;
+            if(seller==p||!SellerPresent(seller)||Locked(seller,code)||seller.Bag.AttireItems is not {} bag)continue;
+            foreach(var i in bag)if(i.Key==design.Key&&i.Grade>1&&SellWeapon(seller,i)&&WantsWeapon(p,design,i))return true;
+        }
+        return false;
+    }
+    bool Needs(Actor p,int key,in Appraisal buyer){
+        int code=key/32,tier=key%32/4,grade=key%4;
+        if(IsManualCode(code))return WantsManual(p,ManualArt(code));
+        if(Exchange.IsSupply(code))return NeedsSupply(p,code-Exchange.FirstSupply);
+        if(code>=FirstCopy)return CanStudy(p,Laws[code-FirstCopy])&&!OwnsCopy(p,code-FirstCopy);
+        if(code==Exchange.Pill)return p.Rank==0&&MissingPills(p)>0&&buyer.WantsDose&&RefiningBlock(p)=="";
+        if(code>=Exchange.FirstWeapon)return WantsListedWeapon(p,key,code);
+        if(code>=Exchange.FirstMedicine)return NeedsDrug(p,code-Exchange.FirstMedicine);
+        if(code==Exchange.Sword||code==Exchange.Boat){
+            bool boat=code==Exchange.Boat;
+            return (boat?p.Boat:p.Sword)==0&&buyer.WantsFlight(boat);
+        }
+        if(code>=Formula.All.Length){
+            int i=code-Formula.All.Length;
+            var item=(Design)i;var n=p.Bag.Drawings[i];
+            return n==0&&p.Shop.Job==Formula.All[i].Job&&!p.Shop.Knows(item)&&buyer.Drawing(item,1).Kept>0;
+        }
+        if(!Formula.IsGear(code))return buyer.WantsPaper((Design)code,tier,grade);
+        return NeedsGear(p,code,tier,grade);
+    }
+    // A buyer only visits relevant shelves. A deterministic rotation avoids always
+    // picking the first resident and never consumes the simulation's random stream.
+    bool MatchShelf(Actor buyer,Desk d,Shelf shelf,int budget,int expected=-1){
+        var all=shelf.Lots;
+        int attempts=all.Count;
+        int slot=(int)(IdentityRoll(Seed,buyer.Id,unchecked((int)Tick+shelf.Product))%(uint)attempts);
+        while(attempts-->0&&all.Count>0){
+            if(slot>=all.Count)slot=0;
+            var seller=all[slot].Owner;
+            int price=PriceFor(d,shelf.Product);
+            if(price>budget||expected>=0&&price!=expected)return false;
+            if(seller==buyer||Locked(seller,shelf.Product/32)||seller.Stones>int.MaxValue-price){slot++;continue;}
+            if(seller.Site==buyer.Site&&OpenShop(seller)&&HasKit(seller)&&!seller.Withhold&&
+               TradeGoods(seller,buyer,d.Prices,shelf.Product))return true;
+            // An old order may have been consumed or become private. Removing it
+            // moves the last order here, so retry this slot and reprice.
+            int before=all.Count;
+            RefreshOffers(seller);
+            if(before==all.Count)slot++;
+        }
+        return false;
+    }
+    public bool SeekGoods(Actor buyer,int only=-1){
+        if(IsPossessed(buyer)||!OpenShop(buyer)||buyer.Available<=0||!HasKit(buyer)||
+            (buyer.Shop.LastPurchase>=0&&buyer.Shop.LastPurchase/Month==Tick/Month)||
+            !desks.TryGetValue(buyer.Site,out var d)||d.Prices.Traders<2||d.Orders==0)return false;
+        var demand=Appraise(buyer);
+        int budget=demand.FundsForGoods();
+        if(budget<=0&&(!d.ByProduct.ContainsKey(Product(Exchange.Pill))||only>=0&&only!=Exchange.Pill))return false;
+        Shelf? best=null;
+        int amount=int.MaxValue;
+        var candidates=d.Shopping[(int)buyer.Shop.Job];
+        foreach(var shelf in candidates){
+            if(best!=null&&best.Priority>shelf.Priority)break;
+            int code=shelf.Code;
+            if(only>=0&&code!=only)continue;
+            int funds=code==Exchange.Pill?buyer.Available:budget;
+            if(funds<=0)continue;
+            if(shelf.Job!=Vocation.None){
+                int item=code-Formula.All.Length;
+                if(buyer.Shop.Knows((Design)item)||buyer.Bag.Drawings[item]!=0)continue;
+            }
+            var offers=shelf.Lots;
+            if(offers.Count==1&&offers[0].Owner==buyer)continue;
+            int price=PostedPrice(d,shelf);
+            if(price>funds||price>amount)continue;
+            // Only break ties between equally affordable, equally necessary
+            // designs. Never displace a cheaper lot, a dose or a direct order.
+            if(best!=null&&price==amount){
+                if(code>=Exchange.Sword||only>=0)continue;
+                if(DesignPreference(buyer,(Design)(code%Formula.All.Length))<=
+                    DesignPreference(buyer,(Design)(best.Code%Formula.All.Length)))continue;
+            }
+            if(!Needs(buyer,shelf.Product,in demand))continue;
+            best=shelf;amount=price;
+            if(price==1&&(code>=Exchange.Sword||only>=0))break;
+        }
+        return best!=null&&MatchShelf(buyer,d,best,best.Code==Exchange.Pill?buyer.Available:budget);
+    }
+    void TradeTick(){
+        // At most one routine visit per craft cycle, spread across its ticks.
+        // Matching new listings, a requested design and immediate needs do
+        // not have to wait for this maintenance visit.
+        var batch=windows[(int)(Tick%Month)];
+        int period=I("craftMonths"),phase=(int)(Tick/Month%period);
+        foreach(var p in batch){
+            if(p.Id/Month%period==phase||(p.TradingAt>=0)!=OpenShop(p))
+                RefreshOffers(p);
+        }
+        foreach(var p in batch)if(p.TradingAt>=0&&p.Id/Month%period==phase)SeekGoods(p);
+    }
+    // Direct orders from the player use a fresh local quote. Only an explicit
+    // command refreshes the desk, never looking at the HUD.
+    bool BuyListed(Actor buyer,int law,int expected,bool rescan=true){
+        if(!HasKit(buyer)||!OpenShop(buyer)||law< -1||law>=Laws.Count||buyer.Available<expected)return false;
+        // Programmatic orders may follow direct inventory edits. The live panel
+        // already has a registered shelf and must never rescan the population.
+        if(rescan)foreach(var p in People)if(p.Site==buyer.Site||p.TradingAt==buyer.Site)RefreshOffers(p);
+        if(!desks.TryGetValue(buyer.Site,out var d))return false;
+        int key=Product(law<0?Exchange.Pill:FirstCopy+law);
+        if(!d.ByProduct.TryGetValue(key,out var s)||PriceFor(d,key)!=expected)return false;
+        foreach(var ask in s.Lots){
+            var seller=ask.Owner;
+            if(seller!=buyer&&seller.Site==buyer.Site&&OpenShop(seller)&&HasKit(seller)&&
+                !seller.Withhold&&!Locked(seller,key/32)&&TradePersonal(seller,buyer,d.Prices,key,false))return true;
+        }
+        return false;
+    }
+    // A saved quantity must be backed by private inventory. Transient preference
+    // changes are deliberately rechecked on settlement, never trusted on load.
+    static long Backing(Actor p,int key){
+        var b=p.Bag;
+        int c=key/32,v=key%32;
+        long units=0;
+        if(IsManualCode(c))return b.CopiesOf(ManualArt(c));
+        if(Exchange.IsSupply(c))return Supply(b,c-Exchange.FirstSupply);
+        if(c>=FirstCopy){
+            foreach(var t in b.Copies)if(t.Law==c-FirstCopy)units++;
+            return units;
+        }
+        if(c==Exchange.Pill)return b.Pills;
+        if(c>=Exchange.FirstWeapon){
+            if(b.AttireItems!=null)foreach(var w in b.AttireItems)
+                if(!w.Equipped&&w.Key==Armory.Tradable[c-Exchange.FirstWeapon].Key)units++;
+            return units;
+        }
+        if(c>=Exchange.FirstMedicine)return b.Doses(c-Exchange.FirstMedicine);
+        if(c==Exchange.Sword)return b.Swords.Count+(p.Sword==0?0:1);
+        if(c==Exchange.Boat)return b.Boats.Count+(p.Boat==0?0:1);
+        if(c>=Formula.All.Length)return b.Drawings[c-Formula.All.Length];
+        if(!Formula.IsGear(c)){
+            foreach(var t in b.Papers)if((int)t.Kind==c&&t.Tier*4+t.Quality==v)units=checked(units+t.Count);
+        }else foreach(var t in b.Gear)if(!t.Equipped&&(int)t.Kind==c&&t.Tier*4+t.Quality==v)units++;
+        return units;
+    }
+    internal void RestoreMarket(){
+        desks.Clear();freeDesks.Clear();foreach(var g in windows)g.Clear();
+        static void Require(bool ok){if(!ok)throw new InvalidDataException("交易行挂单异常");}
+        foreach(var p in People){
+            windows[p.Id%Month].Add(p);
+            Require(p.TradingAt==-1||p.TradingAt==p.Site&&!p.Child);
+            Require(p.PurchasedClass is >=-1 and <=FirstCopy||Exchange.IsSupply(p.PurchasedClass));
+            if(p.AdditionalPurchases is {} more)
+                Require(p.PurchasedClass>=0&&more.Count is 1 or 2&&more.All(c=>c is Exchange.Pill or FirstCopy&&c!=p.PurchasedClass)&&
+                    (more.Count==1||more[0]!=more[1]));
+            if(p.TradingAt<0){Require(p.Asks==null);continue;}
+            var d=Counter(p.Site);d.Prices.Traders++;
+            if(p.Asks==null)continue;
+            Require(!p.Withhold&&p.Asks.Count>0);
+            var keys=new HashSet<int>();
+            foreach(var item in p.Asks){
+                if(item==null)throw new InvalidDataException("空挂单");
+                int code=item.Product/32,grade=item.Product%32;
+                Require(item.Product>=0&&(code>=Exchange.FirstSupply||code<FirstCopy+Laws.Count)&&grade<20&&(code<Formula.All.Length||grade==0)&&
+                    item.Units>0&&item.Units<=Backing(p,item.Product)&&item.Since>=0&&item.Since<=Tick&&
+                    item.Slot>=0&&item.Slot<People.Count&&keys.Add(item.Product));
+                item.Owner=p;
+                var shelf=d.Add(item.Product);var queue=shelf.Lots;
+                if(code is >=Exchange.FirstWeapon and <Exchange.Pill&&p.Bag.AttireItems is {} inventory)
+                    foreach(var piece in inventory)if(piece.Grade>1&&!piece.Equipped&&piece.Key==Armory.Tradable[code-Exchange.FirstWeapon].Key){
+                        shelf.MayHaveUpgrades=true;break;
+                    }
+                while(queue.Count<=item.Slot)queue.Add(null!);
+                Require(queue[item.Slot]==null);
+                queue[item.Slot]=item;d.Count(shelf,item.Units);d.Posted(item.Since,Tick);
+            }
+        }
+        foreach(var d in desks.Values)foreach(var s in d.Active)foreach(var lot in s.Lots)Require(lot!=null);
+    }
+}

@@ -1,0 +1,35 @@
+{
+  "key": "watchman",
+  "name": "提灯傀",
+  "scale": 11,
+  "bones": 17,
+  "clips": {
+    "Idle": {
+      "seconds": 3
+    },
+    "Travel": {
+      "seconds": 1.3333333333333333
+    },
+    "Strike": {
+      "seconds": 0.875
+    },
+    "Flinch": {
+      "seconds": 0.6666666666666666
+    },
+    "Fall": {
+      "seconds": 1.6666666666666667
+    },
+    "Threat": {
+      "seconds": 2
+    },
+    "Special": {
+      "seconds": 1.5833333333333333
+    },
+    "Rush": {
+      "seconds": 0.6666666666666666
+    },
+    "Chase": {
+      "seconds": 0.8333333333333334
+    }
+  }
+}

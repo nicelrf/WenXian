@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1080" height="388" viewBox="0 0 1080 388" font-family="Microsoft YaHei" fill="#173e38">
+  <title>修士从山脚矿洞进入山体采矿</title>
+  <desc>以小型极品矿脉为例。峰顶的矿石纹理表示品级，山脚只有一个天然矿洞。三名修士正在洞内采矿，第四名修士在洞外等候。剖面用于说明规则。</desc>
+  <defs>
+    <linearGradient id="rock" x1="0%" x2="0%" y1="0%" y2="100%"><stop stop-color="#54776b"/><stop offset="1" stop-color="#a6bba4"/></linearGradient>
+    <linearGradient id="cave"><stop stop-color="#182f32"/><stop offset=".55" stop-color="#223e3f"/><stop offset="1" stop-color="#112f33"/></linearGradient>
+    <g id="ore">
+      <path d="M-10 0L-22 -19 -21 -29 -10 -22 -4 -12 -4 -35 3 -43 10 -36 9 -15 18 -24 25 -24 21 -11 9 0Z" fill="#ffcb66" stroke="#8f612a" stroke-width="1.2"/>
+      <path d="M-19 -24L-5 -3M3 -40L3 -4M20 -20L8 -4" stroke="#fff7c8" stroke-width="3"/>
+    </g>
+    <g id="person">
+      <path d="M-12 -1L-3 -13 1 -10 8 -2" stroke="#2a4146" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <path d="M-2 -38Q-13 -32 -13 -22L-20 -9 -5 -12 11 -6 8 -18 7 -29 2 -38Z" fill="#69a4a0" stroke="#163f43" stroke-width="1.5"/>
+      <path d="M-6 -35L2 -24 5 -34M-11 -22L7 -22" fill="none" stroke="#feebc0" stroke-width="2.5"/>
+      <path d="M-2 -31L9 -22 19 -28" stroke="#88bdb2" stroke-width="7" stroke-linecap="round" fill="none"/>
+      <circle cx="2" cy="-42" r="8" fill="#efd29f"/>
+      <path d="M-6 -37Q-14 -55 3 -52L11 -47 2 -46 -1 -41 -6 -34 -14 -26Z" fill="#263d44" stroke="#c0d3bb" stroke-width="1"/>
+      <circle cx="-3" cy="-54" r="4.5" fill="#203b40" stroke="#dfc483" stroke-width="1"/>
+    </g>
+    <g id="slot">
+      <circle cy="-15" r="22" fill="#f8cf80" stroke="#fff0ce" stroke-width="2"/>
+      <path d="M-11 -15L-4 -8 11 -24" stroke="#254944" stroke-width="4" stroke-linecap="round" fill="none"/>
+    </g>
+  </defs>
+  <rect width="1080" height="388" rx="16" fill="#faf8f0"/>
+  <path d="M50 264L112 240 150 203 195 211 228 179 275 199 321 147 365 132 412 86 477 161 595 176 721 126 772 139 839 96 865 109 891 111 966 204 1032 231 1053 265Z" fill="#e3ebdb"/>
+  <path d="M206 267L265 225 303 186 354 166 387 126 439 111 480 67 510 61 536 32 563 54 596 97 652 108 690 142 721 129 752 147 832 166 890 222 959 245 1016 267Z" fill="url(#rock)" stroke="#486455" stroke-width="2"/>
+  <path d="M536 34L553 90 525 136 567 125 567 156 647 172 725 187 617 100 596 97 562 53Z" fill="#3b625a"/>
+  <path d="M275 228L374 157 400 139 452 122 488 77 510 64 465 132 393 162 332 222Z" fill="#d3dbc1"/>
+  <path d="M748 149L793 182 841 195 883 224 832 166Z" fill="#d7dfbc"/>
+  <path d="M437 115L480 69 512 61 539 32 563 54 590 90 546 66 528 75 511 70 487 95 472 94Z" fill="#ebc582"/>
+  <use xlink:href="#ore" transform="translate(536 63) scale(1.12)"/>
+  <path d="M324 267L330 225 350 200 384 200 420 210 466 192 487 174 540 165 564 178 626 158 685 180 728 173 792 194 814 223 837 239 841 267Z" fill="url(#cave)"/>
+  <path d="M345 228L392 215 419 226 461 210 493 185 534 177 568 193 623 173 636 187 688 195 735 186 795 217 813 252 760 237 732 218 683 240 626 209 559 220 534 195 469 230 421 241Z" fill="#345457"/>
+  <path d="M295 268L311 225 338 196 363 182 397 187 423 215 434 267 404 267 399 228 377 209 359 213 340 233 334 267Z" fill="#456859"/>
+  <path d="M300 265L315 225 343 198 364 186 362 200 330 228 318 264Z" fill="#94b19b"/>
+  <path d="M39 267H1036" stroke="#5c7864" stroke-width="3.5"/>
+  <path d="M60 279H321L337 273H856L890 280H1028" stroke="#d7d4b8" stroke-width="6" fill="none"/>
+  <g transform="translate(192 263)"><use xlink:href="#person"/></g>
+  <path d="M228 247H278M267 239L278 247 267 255" stroke="#28675c" stroke-width="3.5" fill="none"/>
+  <use xlink:href="#slot" x="510" y="242"/>
+  <use xlink:href="#slot" x="628" y="242"/>
+  <use xlink:href="#slot" x="746" y="242"/>
+  <path d="M246 70H421L509 51M820 73H768L665 157" fill="none" stroke="#58786c" stroke-width="2"/>
+  <path d="M665 157L631 187" fill="none" stroke="#fff0c7" stroke-width="2"/>
+  <circle cx="509" cy="51" r="4" fill="#8d622c"/><circle cx="631" cy="187" r="4" fill="#fff0c7"/>
+  <g font-size="23" font-weight="bold">
+    <text x="47" y="77">峰顶矿石显示品级</text>
+    <text x="833" y="80">洞内才计算工时</text>
+  </g>
+  <g text-anchor="middle" font-size="20" font-weight="bold">
+    <text x="180" y="315">洞外等候 1 人</text>
+    <text x="365" y="315">山脚洞口</text>
+    <text x="628" y="315">矿位已占用 3 / 3</text>
+  </g>
+  <text x="540" y="363" font-size="18" fill="#536b5f" text-anchor="middle">小型极品矿脉示例　·　矿位已满，待有人出洞后按排队顺序补位</text>
+</svg>

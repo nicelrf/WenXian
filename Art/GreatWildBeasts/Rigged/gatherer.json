@@ -1,0 +1,35 @@
+{
+  "key": "gatherer",
+  "name": "背篓伥",
+  "scale": 11,
+  "bones": 18,
+  "clips": {
+    "Idle": {
+      "seconds": 3
+    },
+    "Travel": {
+      "seconds": 1.3333333333333333
+    },
+    "Strike": {
+      "seconds": 0.9166666666666666
+    },
+    "Flinch": {
+      "seconds": 0.6666666666666666
+    },
+    "Fall": {
+      "seconds": 1.6666666666666667
+    },
+    "Threat": {
+      "seconds": 2
+    },
+    "Special": {
+      "seconds": 1.4583333333333333
+    },
+    "Rush": {
+      "seconds": 0.6666666666666666
+    },
+    "Chase": {
+      "seconds": 0.8333333333333334
+    }
+  }
+}
