@@ -4,12 +4,12 @@ public sealed partial class World {
     internal static void CourtSurvey(Rules rules,Action<bool,string> check,int years,int seed,int pop,bool accelerated,bool prosperity){
         var cfg=new Dictionary<string,double>(rules.Default);
         if(accelerated){
-            cfg["visitorLine"]=100;cfg["purse"]=1000;cfg["stipend"]=20;
+            cfg["visitorLine"]=100;cfg["purse"]=1000;
             cfg["life0"]=70;cfg["life1"]=50;cfg["life2"]=100;
             cfg["sectChance"]=10;cfg["annual"]=250;cfg["buildMonths"]=3;
         }
         if(prosperity){
-            cfg["purse"]=1000;cfg["stipend"]=50;cfg["visitorLine"]=160;
+            cfg["purse"]=1000;cfg["visitorLine"]=160;
             cfg["sectChance"]=30;cfg["annual"]=350;cfg["buildMonths"]=3;
         }
         int size=prosperity?128:accelerated?64:96;

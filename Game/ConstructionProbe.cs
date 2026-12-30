@@ -18,7 +18,7 @@ public partial class Main {
                 int seed=1405+worksRound*397,look=series?worksRound:12;
                 while(World.FoundingLook(seed,1,0)!=look)seed++;
                 world=new World(seed,0,rules,new(rules.Default){
-                    ["visitors"]=0,["settle"]=0,["stipend"]=0,["directPay"]=0,["robePrice"]=99999,["courtShare"]=0,["sectChance"]=0,["courtAid"]=0,["shopChance"]=0,["artisanRate"]=0
+                    ["visitors"]=0,["settle"]=0,["directPay"]=0,["robePrice"]=99999,["courtShare"]=0,["sectChance"]=0,["courtAid"]=0,["shopChance"]=0,["artisanRate"]=0
                 },[Region.Generate(315,0,n,n,pixels:Enumerable.Repeat((byte)1,n*n).ToArray())]);
                 var head=world.SpawnAt(0,c);world.Promote(head,true);head.Stones=1000;head.Until=World.Year*2;
                 Expect(world.FoundSect(head),"founding");

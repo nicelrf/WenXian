@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace WenXian.Sim;
 
 public sealed class Distress {
@@ -7,7 +9,8 @@ public sealed class Distress {
 }
 public record Rescuer(int Person,long Due,int Bank,bool Arriving=false);
 public sealed partial class Actor {
-    public Distress? Water;
+    [field:JsonInclude,JsonPropertyName("water")]
+    [JsonIgnore,JsonPropertyName(nameof(Water))] public Distress? Water {get;set{field=value;ChangedActivity();}}
     public int RescueBank=-1;
     public List<Rescuer>? CaveHelp;
     public List<int>? Biographies;
@@ -31,7 +34,7 @@ public sealed partial class World {
                 v.Workers.Any(id=>Get(id)?.InMine!=v.Site)||v.Queue.Any(id=>Get(id)?.QueueMine!=v.Site)||
                 v.Flags.Any(id=>!Sects.ContainsKey(id))||v.Manager>=0&&!v.Flags.Contains(v.Manager))throw new InvalidDataException("矿脉记录异常");
         }
-        foreach(var p in People)if(p.LastSurvey<0||p.LastSurvey>Tick||p.MineRetryAt<0||p.MineRetryAt>Tick+Year+Year/2||p.Reserved<0||p.Available<0||p.Reserved!=Funds.Sum(f=>f.Promises.Where(x=>x.Person==p.Id).Sum(x=>x.Fee+x.Extra))||
+        foreach(var p in People)if(!Enum.IsDefined(p.Errand)||p.LastSurvey<0||p.LastSurvey>Tick||p.MineRetryAt<0||p.MineRetryAt>Tick+Year+Year/2||p.Reserved<0||p.Available<0||p.Reserved!=Funds.Sum(f=>f.Promises.Where(x=>x.Person==p.Id).Sum(x=>x.Fee+x.Extra))||
             p.CaveDelays>MaxCaveDelays||p.CaveDelays!=0&&(p.BuildingUntil<=Tick||p.BuildingUntil>Tick+Month)||
             p.CaveRetryAfter<0||p.CaveRetryAfter>Tick+Year||p.CaveRetryAfter>Tick&&p.BuildingUntil>0||
             p.InMine>=0&&(!Mines.TryGetValue(p.InMine,out var v)||!v.Workers.Contains(p.Id))||p.Cave>=0&&Caves.GetValueOrDefault(p.Cave)?.Owner!=p.Id)
@@ -432,7 +435,7 @@ public sealed partial class World {
             if(a==p||IsPossessed(a)||Solitary(a)||!Free(a)||a.Plan!=null||OnMap(a)<0)continue;
             int d=Distance(a.Site,p.Site);
             bool near=Area[a.Site]==map&&d<=Sense(a);
-            if(!near&&!Friendly(p,a))continue;
+            if(!near&&(!Friendly(p,a)||!CanMessage(p,a.Site)))continue;
             if(FlightForDistance(a,2*RescueSpan(p,m,bank))==Way.Road)continue;
             if(Next(a,bank)<0)continue;
             double intent=50+a.Affinity(p.Id)*.35

@@ -9,7 +9,7 @@ internal static class MeetFixture {
             pixels:Enumerable.Repeat((byte)1,size*size).ToArray())).ToArray();
         var w=new World(seed,0,rules,new(rules.Default){
             ["visitors"]=0,["sectChance"]=0,["shopChance"]=0,["artisanRate"]=0,["risk"]=0,
-            ["stipend"]=0,["insight"]=0,["evadeWill"]=liveDodge?rules.Default["evadeWill"]:0,["plunder"]=0,["sectGiftChance"]=0
+            ["insight"]=0,["evadeWill"]=liveDodge?rules.Default["evadeWill"]:0,["plunder"]=0,["sectGiftChance"]=0
         },terrain);
         if(count>8&&w.PlaceMeetSite(0,size/2*(size+1)) is {Length:>0} error)throw new Exception(error);
         for(int i=0;i<count;i++)Found(w,0,i,i<foundation);

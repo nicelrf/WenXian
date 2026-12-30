@@ -10,15 +10,43 @@ public sealed partial class World {
             Manual!=SecretArt.None?"《"+BookOf(Manual).Name+"》卷册":
             Plan is {} d?Formula.PlanNames[(int)d]:Paper!.Title;
     }
-    VisitGift? GiftFor(Actor from,Actor to,string? chosen=null,List<string>? choices=null){
-        if(from==to||from.Withhold&&chosen==null&&choices==null||Solitary(from)||Solitary(to)||!HasKit(from)||!HasKit(to)||Shuns(from,to.Id)||Shuns(to,from.Id)||
+    VisitGift? GiftFor(Actor from,Actor to,string? chosen=null,List<string>? choices=null,bool receiving=false){
+        if(!KnownGuest(from,to)||from==to||from.Withhold&&chosen==null&&choices==null||Solitary(from)||!HasKit(from)||Shuns(from,to.Id)||
             !Friendly(from,to)&&Owed(from,to.Id)==null)return null;
         VisitGift? Consider(VisitGift gift){
             if(choices==null)return chosen==null||gift.Name(this)==chosen?gift:null;
             choices.Add(gift.Name(this));
             return null;
         }
-        var bag=from.Bag;var dest=to.Bag;
+        var bag=from.Bag;
+        // A remote proposal names surplus from the sender's own bag. The recipient
+        // checks their needs only when the offer arrives.
+        if(!receiving&&!InConversation(from,to)){
+            var surplus=Appraise(from);
+            foreach(var g in bag.Gear){
+                if(g.Equipped||g.Ready>Tick||g.Charge<GearCost(g)||Locked(from,(int)g.Kind))continue;
+                if(bag.Worn(g.Info.Slot) is {} worn&&Worth(worn)>=Worth(g)&&surplus.Equipment(g).Selling&&
+                    Consider(new(Gear:g)) is {} gear)return gear;
+            }
+            if(!Locked(from,FirstCopy)){
+                foreach(var c in bag.Copies)
+                    if(from.Arts.Contains(c.Law)&&surplus.Copies(c.Law,1).Selling&&Consider(new(Copy:c)) is {} copy)return copy;
+                if(bag.SecretCopies!=null)foreach(var book in Manuscripts)
+                    if(OfferedManuals(from,book.Art)>0&&Consider(new(Manual:book.Art)) is {} manual)return manual;
+                if(bag.Arrays!=null)foreach(var v in bag.Arrays)
+                    if((!v.Copied||v.Copy)&&Consider(new(ArrayVolume:v)) is {} volume)return volume;
+            }
+            for(int i=0;i<bag.Drawings.Length;i++){
+                var d=(Design)i;
+                if(bag.Drawings[i]>0&&from.Shop.Knows(d)&&!Locked(from,Exchange.Plan(d))&&
+                    surplus.Drawing(d,bag.Drawings[i]).Selling&&Consider(new(Plan:d)) is {} plan)return plan;
+            }
+            foreach(var s in bag.Papers)
+                if(s.Count>=2&&!Locked(from,(int)s.Kind)&&surplus.Paper(s).Selling&&Consider(new(Paper:s)) is {} paper)return paper;
+            return null;
+        }
+        if(Solitary(to)||!HasKit(to)||Shuns(to,from.Id))return null;
+        var dest=to.Bag;
         if(bag.Arrays!=null&&!Locked(from,FirstCopy))foreach(var v in bag.Arrays)
             if((!v.Copied||v.Copy)&&MemberOf(to) is {} sect&&!sect.ArrayLibrary.ContainsKey(v.Grade)&&
                 dest.Arrays?.Any(b=>b.Grade==v.Grade)!=true&&MemberOf(from)!=sect&&
@@ -82,7 +110,7 @@ public sealed partial class World {
         GiftFor(from,to,o.Gift)!=null:o.Gift==OfferedGiftName(from,to);
     bool WillTakeGift(Actor from,Actor to,Outing? o=null,string? direct=null){
         if(to.Mind.Bias[(int)Work.Keep]==2||direct==null&&from.Mind.Bias[(int)Work.Keep]==2||
-            GiftFor(from,to,direct??(o?.SelectedGift==true?o.Gift:null)) is not {} gift)return false;
+            GiftFor(from,to,direct??o?.Gift,receiving:true) is not {} gift)return false;
         if(to.Mind.Bias[(int)Work.Keep]==1)return true;
         return Chance(GiftAcceptanceRate(from,to,gift.Paper==null));
     }
@@ -93,9 +121,9 @@ public sealed partial class World {
         return PersonalChance(Math.Clamp(basis,5,97),50+.15*(to.Values[7]-50),
             (2*n.Trust+n.Loyalty+100-n.Independence)/4);
     }
-    bool FinishGiftVisit(Actor from,Actor to,string? chosen=null,bool direct=false){
-        if(from.Site!=to.Site||from.Moving||to.Moving||from.BusyField||to.BusyField||
-            from.Encounter!=null||to.Encounter!=null||GiftFor(from,to,chosen) is not {} gift)return false;
+    bool FinishGiftVisit(Actor from,Actor to,string? chosen=null,bool direct=false,bool gathered=false){
+        if(!Together(from,to)||!gathered&&!InConversation(from,to)||from.BusyField||to.BusyField||
+            from.Encounter!=null||to.Encounter!=null||GiftFor(from,to,chosen,receiving:true) is not {} gift)return false;
         var bag=from.Bag;var dest=to.Bag;
         if(gift.ArrayVolume is {} v){
             if(!bag.Arrays!.Remove(v))return false;

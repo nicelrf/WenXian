@@ -60,7 +60,7 @@ public sealed record Duel(long Tick,int Site,DuelMotive Motive,bool Guided,int F
     [JsonIgnore] public string Verdict=>Unit!=null&&Chase==null&&!Stayed?(Ongoing?(Unit.Out?"已退阵":"混战中"):Unit.Escaped?"脱身退阵":Fallen!=0?"阵亡":Unit.Out?"败退":"收兵"):Stayed?"天道止戈":Ongoing?(Chase==null?"交锋中":"追击中"):Winner==0?"未分胜负":(Winner==First?Challenger:Opponent)+"胜";
 }
 public sealed partial class Actor {
-    [JsonIgnore] public Duel? Encounter;
+    [JsonIgnore] public Duel? Encounter {get;set{field=value;ChangedActivity();}}
     public long DuelReady;
     public bool SevereWound;
 }
@@ -132,7 +132,7 @@ public sealed partial class World {
             if(CellsApart(at.X-from.X,at.Y-from.Y)>3||!Sight(Area[a.Site],from.X,from.Y,at.X,at.Y))continue;
             if(Wild&&RaidStrength(a)<RaidStrength(b)&&CovetedPrize(a,b)!=null)continue;
             double temptation=b.Available>a.Available||b.Bag.Gear.Exists(g=>!g.Equipped)?1.5:1;
-            double rate=C("plunder");
+            double rate=PlunderInterest(a);
             if(rate<100&&IdentityRoll(Seed,a.Id,unchecked((int)Tick+38917))%10000>=rate*temptation*100)return false;
             if(Fight(a,b,DuelMotive.Wealth,false)==null)continue;
             FactOf(a,Deed.Duel,"见财起意，拦下"+b.Name+"索要财物",b.Id,personal:true);
@@ -140,6 +140,7 @@ public sealed partial class World {
         }
         return false;
     }
+    double PlunderInterest(Actor p)=>Odds(C("plunder"),Wild?.7*StonePressure(p,StoneTarget(p))/100d:0);
     bool TemperedRoll(Actor p,string key,double adjustment){
         double rate=C(key);
         if(rate<=0||rate>=100)return rate>=100;

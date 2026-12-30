@@ -5,13 +5,22 @@ namespace WenXian.Sim;
 // The committed segment for [Start,Start+1]. It belongs to the world clock,
 // never the viewport. The next step starts exactly where this one ends.
 public sealed class WalkingStep {
+    internal object? CheckedPassage;
+    internal WalkingStep Copy(){
+        var copy=(WalkingStep)MemberwiseClone();
+        copy.Passage=Passage?.Copy();
+        return copy;
+    }
     public long Start;
     public int Site,Target,NextCell;
     public double AnchorX,AnchorY,X,Y,NextX,NextY;
     public bool Wait,ClearRoad;
-    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool MineAside;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public PassageWalk? Passage;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public long CourtPauseUntil;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool Recoiling;
     public int Stopped,Delayed;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int MineWait;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int GateWait;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public byte Detours;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public byte YieldSteps;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public byte StreetTries;
@@ -30,6 +39,9 @@ public sealed class WalkingStep {
         AnchorX==a.X&&AnchorY==a.Y&&a.Encounter==null&&a.Water==null&&a.CrossingId==0&&a.Rescue==null&&a.Rescuing==0;
     internal bool Valid(long tick)=>Start==tick&&double.IsFinite(AnchorX+AnchorY+X+Y+NextX+NextY)&&
         Math.Abs(X)<500000&&Math.Abs(Y)<500000&&Math.Abs(NextX)<500000&&Math.Abs(NextY)<500000&&double.IsFinite(Bias+Missed)&&
+        MineWait>=0&&GateWait>=0&&CourtPauseUntil>=0&&CourtPauseUntil<=tick+World.Month&&
+        (Passage==null||Passage is {Turn:>=-1,Stalled:>=0 and <=6,Extra:>=0 and <=4,Retry:>=0}&&
+            Passage.Retry<=tick+World.TickRate&&Passage.Remaining>=0&&Passage.Remaining<=(Passage.Path?.Length??0))&&
         (WalkedPixels==null||WalkedPixels>=0&&double.IsFinite(WalkedPixels.Value))&&Stopped>=0&&Delayed>=0&&Facing<=Facing.NorthWest;
 }
 public sealed partial class Actor {
@@ -41,7 +53,7 @@ public sealed partial class Actor {
 public sealed partial class World {
     public bool WalkingNow(Actor a)=>a.Step is {} step&&step.Matches(a,Tick);
     public bool SteppingAside(Actor a)=>a.Step is {Recoiling:false,HasStride:true} step&&
-        (step.ClearRoad||step.MineAside)&&step.Matches(a,Tick);
+        (step.ClearRoad||step.Passage!=null)&&step.Matches(a,Tick);
     public Motion MotionAt(Actor a,double fraction=0){
         if(a.Step is {} s&&s.Matches(a,s.Start)&&Tick>=s.Start&&Tick<=s.Start+1){
             double t=(Tick-s.Start)+fraction;
@@ -66,7 +78,27 @@ public sealed partial class World {
     }
     void HoldWalkers(){
         if(!walking.MayWait)return;
-        foreach(var p in People){
+        SyncActivity();
+        for(int k=0;k<rowCount;k++){
+            ref readonly var row=ref rows[k];
+            if(row.Step is not {} s)continue;
+            bool gate=row.Moving&&MountainApproach(row.Person);
+            bool mining=row.Moving&&MineApproachOnFoot(row.Person);
+            if(!mining&&!gate&&!s.Wait&&!s.Recoiling&&!s.ClearRoad&&s.Passage==null)continue;
+            var p=row.Person;
+            if(mining&&s.Matches(p,Tick-1)&&AtMineDoor(p,p.Target,s.NextX,s.NextY)){
+                p.Until=Tick;
+                if(p.Wards!=null)foreach(var child in p.Wards)if(child.Passenger)child.Until=Tick;
+                continue;
+            }
+            if(gate&&s.Matches(p,Tick-1)&&AtMountainDoor(p,s)){
+                p.Until=Tick;
+                continue;
+            }
+            if(p.Step is {Passage:not null,HasStride:true} leaving&&!p.Moving&&leaving.Matches(p,Tick-1)){
+                CommitPassageStep(p,leaving);
+                continue;
+            }
             if(p.Step is {Recoiling:true} hit&&hit.Matches(p,Tick-1)&&!p.Moving&&IsGreatWild(Area[p.Site])){
                 int area=Area[p.Site],end=Maps[area].CellAt(hit.NextX,hit.NextY);
                 if(Maps[area].Land(end)){
@@ -75,11 +107,11 @@ public sealed partial class World {
                 }
             }
             if(p.Step is {HasStride:true} moving&&moving.Matches(p,Tick-1)&&
-                (moving.MineAside||moving.ClearRoad&&p.Act==Work.Rest)){
+                moving.ClearRoad&&p.Act==Work.Rest){
                 int map=Area[p.Site],cell=Maps[map].CellAt(moving.NextX,moving.NextY);
                 if(Maps[map].Land(cell)){
                     LeaveDesk(p);
-                    if(!moving.MineAside||p.QueueMine<0)p.Site=Locate(map,cell);
+                    p.Site=Locate(map,cell);
                     p.X=p.FromX=p.ToX=moving.NextX;p.Y=p.FromY=p.ToY=moving.NextY;
                     if(!p.Settled)p.Home=WildHome(p);
                     KeepFoot(p);
@@ -87,6 +119,10 @@ public sealed partial class World {
                 }
             }
             if(p.Step is not {Wait:true} step||!step.Matches(p,Tick-1)||!p.OwnJourney)continue;
+            // Followers can be held still even as the leader advances. The
+            // individual limit counts waiting ticks only, never travel time.
+            if(mining)step.MineWait++;
+            if(gate)step.GateWait++;
             if(p.Party!=null&&step.Delayed>=8&&ReachedCompany(p,step)){
                 p.Until=Tick;
                 if(p.Wards!=null)foreach(var child in p.Wards)if(child.Passenger)child.Until=Tick;
@@ -94,18 +130,23 @@ public sealed partial class World {
             }
             // A completely sealed approach must not pin a normal journey
             // forever. Use the usual failed-route decision at the real foot.
-            if((step.YieldSteps>0||step.Delayed>=Month&&step.Missed>=32||
+            // The lane clock is shared with the head of a file. Keep a
+            // personal limit as well, even when that head is still moving.
+            bool exhausted=mining&&step.MineWait>=6*Month||gate&&step.GateWait>=6*Month;
+            if(!exhausted&&(step.YieldSteps>0||mining&&step.MineWait>=Month||
+                gate&&step.Stopped>=2*Month||step.Delayed>=Month&&step.Missed>=32||
                 step.Delayed>=2*TickRate&&step.Missed>=12&&p.GiftFrom!=null)&&YieldStreet(p,step)){
                 if(step.Wait)DelayFootClock(p);
                 continue;
             }
-            if(step.Delayed>=Month*2&&step.Missed>=32&&p.Act!=Work.Heal){
+            if((exhausted||step.Delayed>=Month*2&&step.Missed>=32||gate&&step.Stopped>=4*Month)&&p.Act!=Work.Heal){
                 int map=Area[p.Site],cell=Maps[Area[p.Site]].CellAt(step.NextX,step.NextY);
                 if(Maps[map].Land(cell)){
                     LeaveDesk(p);p.Site=Locate(map,cell);
                     p.X=p.FromX=p.ToX=step.NextX;p.Y=p.FromY=p.ToY=step.NextY;
                     p.Route=null;p.Footpath=null;p.Entry=p.Exit=p.AirRatio=0;p.AirStep=-1;p.Mode=Way.Road;p.Leg=null;
                     if(!p.Settled)p.Home=WildHome(p);
+                    if(gate&&TryWiderMountainGate(p))continue;
                     // A new assignment may have arrived while the worker was
                     // travelling elsewhere. Release that slot as well.
                     if(p.TaskMine>=0||p.Act==Work.Wander&&HeadingToVault(p))
@@ -139,7 +180,7 @@ public sealed partial class World {
     }
     readonly FootTraffic walking=new();
     void PlanWalks(){walking.Plan(this);CheckArraySteps();}
-    bool UnderRoof(Actor p)=>IndoorAt(p)!=null;
+    bool UnderRoof(Actor p)=>IndoorAt(p)!=null||WorksiteAt(p)!=null;
 
     sealed partial class FootTraffic {
         internal bool MayWait=true;
@@ -151,7 +192,10 @@ public sealed partial class World {
             public int Map,Next,Key,NextCell,Waypoint,Line,Column,Row;
             public double X,Y,DX,DY,AX,AY,VX,VY,Speed;
             public Facing Facing;
-            public bool Walk,ReuseClaim,QueuedWait,Direct;
+            public bool Walk,ReuseClaim,QueuedWait,Direct,Resting;
+            public bool Prepared,PlainTrail;
+            public int Id;
+            public bool ClearLane,SharedEntry;
             public int BlockedCell;
             public WalkingStep? WalkStep;
             public Claim Claim;
@@ -182,6 +226,7 @@ public sealed partial class World {
         FixedBounds[] fixedBounds=[];
         void Insert(int i){
             ref Body b=ref people[i];
+            if(b.SharedEntry)return;
             b.Column=Grid(b.X);b.Row=Grid(b.Y);
             int key=Bin(b.Column,b.Row,b.Map);
             b.Next=heads[key]-1;heads[key]=i+1;
@@ -194,6 +239,8 @@ public sealed partial class World {
         public bool ClearWalkers(World w,int map,CombatBody body,double tx,double ty)=>
             ClearWalkers(w,map,body.X,body.Y,tx,ty,null);
         public bool ClearWalkers(World w,int map,double fromX,double fromY,double tx,double ty,Actor? except,List<Actor>? nearby=null,bool posts=false){
+            if(except!=null&&except.Encounter==null&&w.Passages(map).SharedEntry(tx,ty)&&
+                (fromX==tx&&fromY==ty||w.Passages(map).SharedEntry(fromX,fromY)))return true;
             bool Hit(Actor p){
                 if(p==except||w.Area[p.Site]!=map)return false;
                 double x,y,dx,dy;
@@ -405,7 +452,43 @@ public sealed partial class World {
             }
             return false;
         }
+        // Only ordinary unescorted ground legs can be sampled independently.
+        // Each worker owns its assigned array slots. It never writes an actor,
+        // rolls a decision or claims space. Reservations remain in actor order.
+        (int Slot,int Body)[] samples=[];
+        int sampleCount;
+        // Compact worklists. Bodies are still inserted in the ordering used
+        // by the spatial queries. Quiescent posts stay visible to all sweeps.
+        int[] mobile=[],passageChecks=[],sideSteps=[];
+        int mobileCount,passageCount,sideCount;
+        World? source;
+        void SampleRange(int batch){
+            var w=source!;
+            int end=Math.Min(sampleCount,(batch+1)*128);
+            for(int k=batch*128;k<end;k++){
+                var pair=samples[k];
+                ref readonly var row=ref w.rows[pair.Slot];
+                var p=row.Person;var s=row.Step!;
+                ref var b=ref people[pair.Body];
+                int hint=s.NextCell-1;
+                var at=w.RouteMotion(p,0,ref hint);
+                var next=w.RouteMotion(p,1,ref hint,out double distance);
+                if(p.Leg is {Length:>0,Style:not Gait.Stroll} leg)
+                    w.activity.Stamina[pair.Slot]=(w.Tick+1,leg.Spent(distance));
+                double vx=next.X-at.X,vy=next.Y-at.Y;
+                b=default;
+                b.Person=p;b.Map=row.Map;b.X=s.NextX;b.Y=s.NextY;
+                b.AX=at.X;b.AY=at.Y;b.VX=vx;b.VY=vy;
+                b.Speed=Math.Sqrt(vx*vx+vy*vy);b.Walk=true;b.Waypoint=at.NextCell;
+                b.Facing=next.Facing;b.NextCell=next.NextCell;b.Key=1;
+                b.Prepared=true;b.WalkStep=s;b.Id=row.Id;
+                var path=p.Route!;var m=w.Maps[row.Map];
+                b.PlainTrail=path.LaneTerrain==m.LandVersion&&path.LaneRevision==m.Revision&&
+                    path.LaneStart==0&&s.Detours==0;
+            }
+        }
         public void Plan(World w){
+            w.SyncActivity();
             int n=w.People.Count;
             if(n==0)return;
             if(people.Length<n){
@@ -416,6 +499,8 @@ public sealed partial class World {
             if(width!=spiralWidth){nextSpiral=0;spiralWidth=width;}
             coverMap=-1;trials=0;laterReady=false;
             if(placementGround.Length!=w.Maps.Length)placementGround=new PlacementGround?[w.Maps.Length];
+            if(passages.Length!=w.Maps.Length)passages=new PassageGrid[w.Maps.Length];
+            for(int map=0;map<passages.Length;map++)passages[map]=w.Passages(map);
             foreach(var ground in placementGround)ground?.StartPlan();
             MayWait=false;maxStep=0;stalls.Clear();spread.Clear();
             if(sweep.Length<w.Maps.Length)sweep=new SweepBounds[w.Maps.Length];
@@ -429,9 +514,41 @@ public sealed partial class World {
             int oldCount=count;count=0;bool fixedPosts=false,clearRoad=false;
             bool homes=w.Sects.Count!=0||w.Caves.Count!=0;
             int priorities=0;
+            sampleCount=mobileCount=passageCount=sideCount=0;
+            if(mobile.Length<n){
+                mobile=new int[people.Length];passageChecks=new int[people.Length];sideSteps=new int[people.Length];
+            }
+            if(samples.Length<n)samples=new (int,int)[people.Length];
             // Reserve established positions before admitting newcomers. Separate
             // buckets per map. Active combatants use their own movement solver.
-            foreach(var p in w.People){
+            w.BuildWolfIndex();
+            for(int slot=0;slot<n;slot++){
+                ref readonly var row=ref w.rows[slot];
+                var p=row.Person;
+                if(!row.Moving&&!row.Special&&!homes&&stalls.Count==0&&w.Control?.Id!=row.Id&&
+                    row.Step is {Wait:false,ClearRoad:false,Passage:null,Recoiling:false,WalkedPixels:null} rest&&
+                    rest.Start==w.Tick-1&&rest.Site==row.Site&&rest.Target==row.Target&&
+                    rest.AnchorX==row.X&&rest.AnchorY==row.Y&&!rest.HasStride){
+                    var land=w.Maps[row.Map];
+                    if(!land.Land(land.CellAt(row.X,row.Y))){p.Step=null;continue;}
+                    ref var seat=ref people[count++];
+                    if(!seat.Resting||seat.Person!=p||seat.Map!=row.Map||seat.X!=rest.X||seat.Y!=rest.Y){
+                        seat=default;seat.Person=p;seat.Id=row.Id;seat.Map=row.Map;
+                        seat.X=rest.X;seat.Y=rest.Y;
+                    }
+                    seat.ClearLane=rest.CheckedPassage==passages[row.Map];
+                    seat.Key=1;seat.Resting=true;seat.WalkStep=rest;seat.DX=seat.DY=0;
+                    seat.AX=row.X;seat.AY=row.Y;seat.Facing=row.Facing;
+                    priorities|=2;
+                    continue;
+                }
+                if(row.Ground&&!row.Special&&stalls.Count==0&&row.Step is {YieldSteps:0,WalkedPixels:not null} priorStep&&
+                    priorStep.Start==w.Tick-1&&priorStep.Site==row.Site&&priorStep.Target==row.Target&&
+                    priorStep.AnchorX==row.X&&priorStep.AnchorY==row.Y&&(!priorStep.Wait||people[count].HeldPath==null)){
+                    samples[sampleCount++]=(slot,count++);
+                    priorities|=2;
+                    continue;
+                }
                 bool boarding=p.Rescue is {Store:not null} ride&&w.Tick<ride.Grip;
                 // Once play has begun, pin the child's actual spot in the same
                 // grid that steers passers-by. Never displace a child per frame.
@@ -452,7 +569,7 @@ public sealed partial class World {
                 int map=w.Area[p.Site];
                 var terrain=w.Maps[map];
                 if(at.Airborne||next.Airborne||!walk&&p.Encounter==null&&!terrain.Land(terrain.CellAt(p.X,p.Y))){p.Step=null;continue;}
-                bool direct=w.DirectFoot(p);
+                bool direct=w.DirectFoot(p)&&(w.DirectWalking(p)||!passages[map].Contains(p.X,p.Y));
                 bool fixedFoot=p.Act==Work.Construct&&!walk||boarding||stalls.Count!=0&&stalls.Contains(p.Id)||
                     p.Encounter!=null||direct||p.MineExitedAt==w.Tick;
                 fixedPosts|=fixedFoot;
@@ -463,11 +580,20 @@ public sealed partial class World {
                 // Initialize the reused slot in place. Copying a temporary
                 // body invokes reference write barriers across the whole row.
                 ref var body=ref people[count++];body=default;
-                body.Person=p;body.Map=map;body.X=x;body.Y=y;body.Direct=direct;
+                body.Person=p;body.Id=row.Id;body.Map=map;body.X=x;body.Y=y;body.Direct=direct;
                 body.AX=at.X;body.AY=at.Y;body.VX=vx;body.VY=vy;
                 body.Speed=Math.Sqrt(vx*vx+vy*vy);body.Walk=walk;body.Waypoint=at.NextCell;
                 body.Facing=next.Facing;body.NextCell=next.NextCell;body.Key=fixedFoot?0:active?1:walk?3:2;
                 priorities|=1<<body.Key;
+            }
+            if(sampleCount>0){
+                source=w;
+                int batches=(sampleCount+127)/128;
+                try{
+                    if(sampleCount>=1024&&Environment.ProcessorCount>=4)
+                        Parallel.For(0,batches,fieldWorkers,SampleRange);
+                    else for(int k=0;k<batches;k++)SampleRange(k);
+                }finally{source=null;}
             }
             if(oldCount>count)Array.Clear(people,count,oldCount-count);
             // With only established feet the insertion order already is
@@ -476,6 +602,28 @@ public sealed partial class World {
             if(inOrder)BeginLines();
             for(int priority=0;priority<=3;priority++)if((priorities&(1<<priority))!=0)for(int i=0;i<count;i++){
                 ref Body b=ref people[i];if(b.Key!=priority)continue;
+                // Keep individual terrain checks and stride clocks. A crowd at
+                // an entrance neither blocks the next arrival nor forms a line.
+                b.SharedEntry=b.Person.Encounter==null&&passages[b.Map].SharedEntry(b.X,b.Y);
+                if(b.SharedEntry){b.ReuseClaim=false;b.HeldPath=null;b.Line=0;b.QueuedWait=false;}
+                if(b.Prepared&&w.solidWolves[b.Map] is not {Count:>0}&&(!fixedPosts||Free(b.Map,b.X,b.Y,true))){
+                    Insert(i);
+                    var prior=b.WalkStep!;
+                    prior.WalkedPixels=prior.WalkedPixels!.Value+prior.StridePixels;
+                    prior.NextCell=b.NextCell;prior.Start=w.Tick;
+                    prior.X=prior.NextX=b.X;prior.Y=prior.NextY=b.Y;
+                    prior.Wait=prior.Recoiling=prior.ClearRoad=false;
+                    prior.Passage=null;prior.CourtPauseUntil=0;prior.CheckedPassage=null;prior.Facing=b.Facing;
+                    if(inOrder)IndexLine(w,i);
+                    continue;
+                }
+                if(b.Resting&&w.solidWolves[b.Map] is not {Count:>0}&&(!fixedPosts||Free(b.Map,b.X,b.Y,true))){
+                    Insert(i);
+                    var rest=b.WalkStep!;
+                    rest.Start=w.Tick;rest.NextCell=0;rest.Facing=b.Facing;
+                    continue;
+                }
+                if(b.Resting)b.Resting=false;
                 if(b.ReuseClaim&&(!fixedPosts||Free(b.Map,b.X,b.Y,true))){
                     Insert(i);
                     if(inOrder)AddClaim(w,i);
@@ -486,9 +634,9 @@ public sealed partial class World {
                 bool inLane=!b.Walk&&priority!=0&&stalls.Count>0&&BlocksLane(b.Map,b.X,b.Y);
                 // Keep an established stride inside the spacing margin.
                 // Only an actual footprint overlap can move its starting point.
-                bool blocked=(priority>1?!Free(b.Map,b.X,b.Y):fixedPosts&&priority==1&&
+                bool blocked=!b.SharedEntry&&(priority>1?!Free(b.Map,b.X,b.Y):fixedPosts&&priority==1&&
                     !Free(b.Map,b.X,b.Y,true,bodyOnly:b.Walk&&p.Party?.Kind==OutingKind.Ramble))||
-                    priority>0&&!w.ClearOfWolves(b.Map,b.X,b.Y,b.X,b.Y,w.PersonRadius(p));
+                    priority>0&&w.solidWolves[b.Map] is {Count:>0}&&!w.ClearOfWolves(b.Map,b.X,b.Y,b.X,b.Y,w.PersonRadius(p));
                 // A returning fighter already has a committed foot at the
                 // end of the pursuit. Steer out of overlap from that point.
                 if((blocked||inLane)&&!(b.Walk&&w.ResumingMarch(p.Id))){
@@ -499,29 +647,41 @@ public sealed partial class World {
                 Insert(i);
                 if(priority==0){fixedBounds[b.Map].Include(b.X,b.Y);p.Step=null;continue;}
                 var step=b.WalkStep=p.Step??=new();
-                if(priority!=1||p.Target!=step.Target){step.KeepRight=false;step.Stopped=step.Delayed=step.YieldSteps=step.StreetTries=step.Detours=0;step.Bias=step.Missed=0;}
+                step.CheckedPassage=null;
+                if(priority!=1||p.Target!=step.Target){step.KeepRight=false;step.GateWait=step.MineWait=step.Stopped=step.Delayed=step.YieldSteps=step.StreetTries=step.Detours=0;step.Bias=step.Missed=0;}
                 if(priority!=1||p.Act!=Work.Rest||b.Walk||p.BusyField||p.Plan!=null||p.OnDuty||p.Until<=w.Tick+1||w.IsPossessed(p))step.ClearRoad=false;
                 // The gait follows each committed stride, including slow steps
                 // during a route hold and steps aside after a trip ends.
                 bool groundLeg=b.Walk&&p.OwnJourney&&p.Leg is {Flight:0};
-                if(groundLeg||step.ClearRoad||step.MineAside){
+                if(groundLeg||step.ClearRoad||step.Passage!=null){
                     if(step.WalkedPixels is double walked&&step.Matches(p,w.Tick-1))
                         step.WalkedPixels=walked+step.StridePixels;
                     else step.WalkedPixels=groundLeg?LegDistance(p,p.Leg!,w.Tick)*CellSpan:0;
                 }else step.WalkedPixels=null;
-                step.MineAside=false;
+                if(b.Walk||priority!=1){step.Passage=null;step.CourtPauseUntil=0;}
                 clearRoad|=step.ClearRoad;
                 step.NextCell=b.NextCell;
                 step.Start=w.Tick;step.Site=p.Site;step.Target=p.Target;step.AnchorX=p.X;step.AnchorY=p.Y;
                 step.X=step.NextX=b.X;step.Y=step.NextY=b.Y;step.Wait=false;step.Recoiling=false;step.Facing=b.Facing;
                 if(inOrder)IndexLine(w,i);
             }
-            if(!inOrder)IndexLines(w);
+            if(!inOrder)BeginLines();
+            for(int i=0;i<count;i++){
+                ref var b=ref people[i];
+                if(b.Walk){
+                    if(b.WalkStep==null)continue;
+                    mobile[mobileCount++]=i;
+                    if(!inOrder)IndexLine(w,i);
+                }else if(b.WalkStep!=null&&(!b.Resting||!b.ClearLane)){
+                    passageChecks[passageCount++]=i;
+                }
+                if(clearRoad&&b.WalkStep is {ClearRoad:true})sideSteps[sideCount++]=i;
+            }
             if(w.WildFighters is {Count:>0} fighters)
             for(int i=0;i<count;i++){
                 ref Body b=ref people[i];
                 if(b.WalkStep is not {} step||
-                   !fighters.TryGetValue(b.Person.Id,out var f)||w.Tick-f.Struck is <0 or >=4||
+                   !fighters.TryGetValue(b.Id,out var f)||w.Tick-f.Struck is <0 or >=4||
                    f.PushX==0&&f.PushY==0)continue;
                 double scale=(4-(w.Tick-f.Struck))*.1;
                 for(int j=0;j<5;j++,scale*=.5){
@@ -531,14 +691,21 @@ public sealed partial class World {
                     break;
                 }
             }
-            for(int i=0;i<count;i++)if(people[i].Walk&&people[i].WalkStep is {} step){
+            for(int k=0;k<mobileCount;k++){
+                int i=mobile[k];var step=people[i].WalkStep!;
+                if(!MayWait&&(w.MountainApproach(people[i].Person)||w.MineApproachOnFoot(people[i].Person)))MayWait=true;
                 if(step.Recoiling)continue;
-                if(step.YieldSteps>0){step.Wait=MayWait=true;StepAside(w,i);}
+                // Sharing a gate removes pedestrian queues. A detour already
+                // requested for a blocked path must still finish on terrain.
+                if(people[i].SharedEntry&&(step.YieldSteps==0||!w.MountainApproach(people[i].Person))){step.YieldSteps=0;Steer(w,i);}
+                else if(step.YieldSteps>0){step.Wait=MayWait=true;StepAside(w,i);}
                 else if(!QueueStep(w,i))Steer(w,i);
             }
             RefreshLines();indexedAt=w.Tick;
-            if(clearRoad&&(w.Tick+1)%Month!=0)for(int i=0;i<count;i++)if(people[i].WalkStep is {ClearRoad:true})StepAside(w,i);
-            ClearMineLanes(w);
+            ClearPassages(w);
+            if(clearRoad&&(w.Tick+1)%Month!=0)for(int k=0;k<sideCount;k++){
+                int i=sideSteps[k];if(people[i].WalkStep is {ClearRoad:true})StepAside(w,i);
+            }
         }
         // Predict closing trajectories using the unshifted route. For an
         // oncoming pair the two local right vectors point in opposite directions.
@@ -612,6 +779,7 @@ public sealed partial class World {
         bool Clear(int i,double dx,double dy,bool separating=false){
             const double width=BodyWidth,depth=BodyDepth;
             ref Body b=ref people[i];
+            if(b.SharedEntry)return true;
             double overlapChange=0;
             // Only committed moves on this map can enter the search box.
             // The exact pairwise sweep below remains the final test.
@@ -648,7 +816,7 @@ public sealed partial class World {
             if(!Clear(i,dx,dy,separating))return false;
             double x=b.X+dx,y=b.Y+dy;
             if(!w.Maps[b.Map].LandSegment(b.X,b.Y,x,y))return false;
-            if(!w.ClearOfWolves(b.Map,b.X,b.Y,x,y,w.PersonRadius(b.Person),separate:true))return false;
+            if(w.solidWolves[b.Map] is {Count:>0}&&!w.ClearOfWolves(b.Map,b.X,b.Y,x,y,w.PersonRadius(b.Person),separate:true))return false;
             if(w.IsGreatWild(b.Map)&&(!w.BossPassage(b.X,b.Y,x,y)||!w.HouseClear(b.Map,b.X,b.Y,x,y)))return false;
             if(!w.MountainBossPassage(b.Map,b.X,b.Y,x,y))return false;
             if(Math.Abs(x-b.AX-b.VX)+Math.Abs(y-b.AY-b.VY)+Math.Abs(b.X-b.AX)+Math.Abs(b.Y-b.AY)>.001&&
@@ -693,11 +861,11 @@ public sealed partial class World {
             return Try(w,i,dx,dy,separating);
         }
         void Steer(World w,int i){
-            ref Body b=ref people[i];var p=b.Person;var step=p.Step!;
+            ref Body b=ref people[i];var p=b.Person;var step=b.WalkStep!;
             if(b.Speed<.00001)return;
             // In a packed queue a walker at rest watches for a gap every
             // 0.3 s. The stationary body remains in every neighbour sweep.
-            if(count>=1200&&step.Stopped>=5&&step.Delayed>=5&&(w.Tick+p.Id)%3!=0){
+            if(!b.SharedEntry&&count>=1200&&step.Stopped>=5&&step.Delayed>=5&&(w.Tick+b.Id)%3!=0){
                 step.Wait=MayWait=true;step.Delayed++;step.Missed+=b.Speed;step.Stopped++;
                 return;
             }
@@ -707,7 +875,8 @@ public sealed partial class World {
             // Stagger prediction by speed in a crowd. The swept
             // collision test still runs on every step, regardless of load.
             int mask=count<1200?0:b.Speed<.45?15:b.Speed<2?7:b.Speed<4?3:b.Speed<8?1:0;
-            if(((p.Id+w.Tick)&mask)==0||b.Key!=1){
+            if(b.SharedEntry)step.Bias=0;
+            else if(((b.Id+w.Tick)&mask)==0||b.Key!=1){
                 double lane=Lead(i,ux,uy);
                 step.Bias=lane==0?0:AroundStanders(i,ux,uy,lane,side);
             }
@@ -740,9 +909,11 @@ public sealed partial class World {
             double along=b.DX*ux+b.DY*uy;
             double lag=behind+b.Speed-along;
             step.Stopped=along<b.Speed*.15?step.Stopped+1:0;
-            double gx=p.ToX-step.NextX,gy=p.ToY-step.NextY;
-            bool close=gx*gx+gy*gy<34*34;
-            step.Wait=lag>b.Speed*.62&&!(close&&p.Until<=w.Tick+Math.Max(1,Math.Ceiling(34/b.Speed)));
+            step.Wait=lag>b.Speed*.62;
+            if(step.Wait){
+                double gx=p.ToX-step.NextX,gy=p.ToY-step.NextY;
+                if(gx*gx+gy*gy<34*34&&p.Until<=w.Tick+Math.Max(1,Math.Ceiling(34/b.Speed)))step.Wait=false;
+            }
             if(step.Wait){MayWait=true;step.Delayed++;step.Missed+=b.Speed;}
             else {step.Delayed=Math.Max(0,step.Delayed-2);step.Missed=Math.Max(0,step.Missed-2*b.Speed);}
             if(along>0)step.Facing=Motion.Direction(b.DX,b.DY,b.Facing);

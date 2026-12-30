@@ -9,7 +9,7 @@ internal sealed class TimelineWorker : IDisposable {
     readonly Thread thread;
     World? model;
     int requested,budget,left;
-    bool stopping;
+    bool stopping,yieldAtMonth;
     volatile bool complete=true;
     volatile bool yieldRequested;
     ExceptionDispatchInfo? fault;
@@ -19,12 +19,14 @@ internal sealed class TimelineWorker : IDisposable {
         thread.Start();
     }
 
+    internal Action<long,long>? TickCompleted {get;set;}
     public bool IsCompleted=>complete;
     public void RequestYield()=>yieldRequested=true;
-    public void Start(World world,int steps,int milliseconds){
+    public void Start(World world,int steps,int milliseconds,bool yieldAtMonth=true){
         lock(gate){
             if(!complete||stopping)throw new InvalidOperationException("时间线仍在运行或已结束");
             requested=steps;budget=milliseconds;
+            this.yieldAtMonth=yieldAtMonth;
             model=world;fault=null;yieldRequested=false;complete=false;
             Monitor.Pulse(gate);
         }
@@ -62,11 +64,14 @@ internal sealed class TimelineWorker : IDisposable {
         // Yield only at a committed tick and return the untouched remainder.
         long start=System.Diagnostics.Stopwatch.GetTimestamp();
         for(int done=1;done<=n;done++){
+            var observe=TickCompleted;
+            long before=observe==null?0:System.Diagnostics.Stopwatch.GetTimestamp();
             world.Advance(1);
+            observe?.Invoke(world.Tick,before);
             // Show the last complete tick before settlement, and publish the
             // settled state before running any further catch-up work.
-            if(done==n||yieldRequested||world.Tick%World.Month==0||(world.Tick+1)%World.Month==0||
-               System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds>=milliseconds)
+            if(done==n||yieldRequested||yieldAtMonth&&(world.Tick%World.Month==0||(world.Tick+1)%World.Month==0)||
+               milliseconds!=Timeout.Infinite&&System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds>=milliseconds)
                 return n-done;
         }
         return 0;

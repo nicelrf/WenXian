@@ -121,7 +121,7 @@ public sealed partial class World {
         string err=TravelLeg(p,site,Work.Wander,"前往"+h.Habitat+"采"+Medicine.Names[h.Kind],true,false);
         if(err.Length!=0)return err;
         p.HerbTrip=new(site,h.Kind);p.Focus=site;
-        Local[p.Site].Remove(p);
+        RemoveLocal(p);
         if(IsPossessed(p))Control!.Order="采药";
         return "";
     }

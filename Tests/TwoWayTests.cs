@@ -19,8 +19,7 @@ static class TwoWayTests {
                       w.Maps[0].DistanceSquared(pair.First,pair.Second)<=2&&w.Maps[0].ClearPatch(pair.First,pair.Second)),
                   $"incoming bend clears the other bank's outbound turn vertical={vertical}");
         }
-        // A stationary person can close the whole lane. The first blocked
-        // traveller may reconsider the trip, but followers do not fail en masse.
+        // Even with opposing traffic the idle post must leave the lane.
         foreach(bool vertical in new[]{false,true}){
             var blocked=Create(rules,count:64,twoWay:true,vertical:vertical);
             int[] goals=blocked.People.Select(p=>p.Target).ToArray();
@@ -42,9 +41,9 @@ static class TwoWayTests {
                 peak=Math.Max(peak,count);failures+=count;
             }
             var foot=blocked.MotionAt(post);
-            check(peak<=4&&failures>0&&failures<16&&initial==(foot.X,foot.Y)&&
+            check(peak<=4&&failures<16&&initial!=(foot.X,foot.Y)&&!blocked.InPassage(0,foot.X,foot.Y)&&
                   watch.Collisions+watch.Jumps+watch.Wet+watch.Air==0,
-                  $"closed lane vertical={vertical} keeps the queue intact and the post still, peak={peak} failures={failures} {watch}");
+                  $"post clears the lane between opposing queues vertical={vertical}, peak={peak} failures={failures} {watch}");
         }
 
         Run(rules,64,3000,7,3000,32,155);

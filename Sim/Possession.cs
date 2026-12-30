@@ -112,8 +112,9 @@ public sealed partial class World {
     }
     string ReviewFormerOrder(Actor p,Possession c){
         if(c.Person>0){
-            if(Get(c.Person) is not {} q)return Who(c.Person)+"已故，原定"+Lore.Actions[(int)c.Previous]+"作罢";
-            if(c.Destination>=0&&q.Site!=c.Destination)return q.Name+"已离开原地，旧约不再适用";
+            if(Get(c.Person) is not {} q)return p.KnowsDeath(c.Person)?
+                Who(c.Person)+"已故，原定"+Lore.Actions[(int)c.Previous]+"作罢":"未能联系上"+Who(c.Person)+"，另作打算";
+            if(c.Destination>=0&&CanRecognize(p,q)&&q.Site!=c.Destination)return q.Name+"已离开原地，旧约不再适用";
         }
         if(c.Destination>=0&&Wild&&!Maps[Area[c.Destination]].Land(Cell(c.Destination)))
             return "旧目的地已不可到达，另作打算";
@@ -163,6 +164,7 @@ public sealed partial class World {
             if(prep.Ready>Tick)return $"调息 {(prep.Ready-Tick)/10d:0.0} 秒";
         }
         if(Steering)return c.Run?"跑步":"行走";
+        if(p.Step?.Passage!=null&&!p.Moving)return p.Action();
         if(p.Encounter!=null||p.BusyField)return p.Action();
         if(p.Party is {} o)return OutingInfo(o);
         if(p.Plan is {} m)return PromiseText(p,m,Tick);

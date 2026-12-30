@@ -9,7 +9,7 @@ internal static class HouseWarTests {
         var map=Region.Generate(315,0,Width,Width,pixels:land);
         var config=new Dictionary<string,double>(rules.Default){
             ["visitors"]=0,["sectChance"]=0,["shopChance"]=0,["artisanRate"]=0,["risk"]=0,
-            ["stipend"]=0,["insight"]=0,["buildMonths"]=growth,["warKill"]=0
+            ["insight"]=0,["buildMonths"]=growth,["warKill"]=0
         };
         var w=new World(seed,0,rules,config,[map]);
         var founder=w.SpawnAt(0,Mid,new BirthPlan{Roots=1});

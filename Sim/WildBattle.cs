@@ -108,34 +108,40 @@ public sealed partial class World {
     bool WildExposed(Actor p,int map)=>!p.Child&&p.End>Tick&&OnMap(p)==map&&p.Encounter==null&&
         !p.BusyField&&!p.Passenger&&!p.InRealm&&p.Act is not (Heal or Retreat or Aid or Teach or Learn)&&
         p.AirStep<0&&!MotionAt(p).Airborne&&!UnderRoof(p)&&!InCampaign(p);
-    readonly Dictionary<(int Map,int Zone),List<Actor>> wildTargetZones=[];
-    readonly Stack<List<Actor>> spareWildTargetZones=[];
+    // A dense zone directory stores one linked list per occupied region.
+    // Insert in reverse order to preserve the original forward target order.
+    int[][] beastHeads=[];
+    (Actor Person,int Next)[] beastRows=[];
     long wildTargetTick=-1;
-    IEnumerable<Actor> NearbyWildTargets(int map,int cell,int radius){
-        if(wildTargetTick!=Tick){
-            wildTargetTick=Tick;
-            foreach(var zone in wildTargetZones.Values){zone.Clear();spareWildTargetZones.Push(zone);}
-            wildTargetZones.Clear();
-            foreach(var p in People){
-                if(p.Child||p.End<=Tick)continue;
-                int area=OnMap(p);
-                if(area<0)continue;
-                int foot=ActualCell(p);
-                if(foot<0)continue;
-                var key=(area,Maps[area].Zone(foot));
-                if(!wildTargetZones.TryGetValue(key,out var zone)){
-                    zone=spareWildTargetZones.Count>0?spareWildTargetZones.Pop():[];
-                    wildTargetZones.Add(key,zone);
-                }
-                zone.Add(p);
-            }
+    void CaptureWildTargets(){
+        wildTargetTick=Tick;
+        SyncActivity();
+        if(beastHeads.Length!=Maps.Length)beastHeads=new int[Maps.Length][];
+        for(int map=0;map<Maps.Length;map++){
+            var m=Maps[map];
+            int zones=m.Columns*((m.Height+15)/16);
+            if(beastHeads[map]==null||beastHeads[map].Length<zones)beastHeads[map]=new int[zones];
+            else Array.Clear(beastHeads[map]);
         }
+        if(beastRows.Length<rowCount)beastRows=new (Actor,int)[rows.Length];
+        for(int i=rowCount-1;i>=0;i--){
+            ref readonly var row=ref rows[i];
+            if(row.Child||row.End<=Tick)continue;
+            int map=row.Special?OnMap(row.Person):row.Map;
+            if(map<0)continue;
+            int cell=row.FootCell(this);
+            if(cell<0)continue;
+            ref int first=ref beastHeads[map][Maps[map].Zone(cell)];
+            beastRows[i]=(row.Person,first);first=i+1;
+        }
+    }
+    IEnumerable<Actor> NearbyWildTargets(int map,int cell,int radius){
+        if(wildTargetTick!=Tick)CaptureWildTargets();
         var m=Maps[map];int x=cell%m.Width,y=cell/m.Width;
-        // Sample by actual foot position, then recheck live exposure when a beast chooses a target.
         for(int row=Math.Max(0,y-radius)/16;row<=Math.Min(m.Height-1,y+radius)/16;row++)
         for(int col=Math.Max(0,x-radius)/16;col<=Math.Min(m.Width-1,x+radius)/16;col++)
-            if(wildTargetZones.TryGetValue((map,row*m.Columns+col),out var zone))
-                foreach(var p in zone)yield return p;
+        for(int j=beastHeads[map][row*m.Columns+col];j!=0;j=beastRows[j-1].Next)
+            yield return beastRows[j-1].Person;
     }
     static int BeastDirection(Region m,int from,int to){
         var a=m.Point(from);var b=m.Point(to);

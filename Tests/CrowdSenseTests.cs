@@ -48,6 +48,8 @@ static class CrowdSenseTests {
         for(int i=0;i<10000;i++){
             int cell=map.CellAt(((i%125-62)*10.42+(i/125%2)*4)/.52,((i/125-39.5)*7.76+30)/.52);
             var a=w.SpawnAt(0,cell);
+            // Include longer sight ranges so the storage stress case exceeds half a million rolls.
+            if(i%32==0)w.Promote(a,true);
             a.Act=Work.Rest;a.Until=2400;
         }
         w.Advance(World.Month);
@@ -163,6 +165,7 @@ namespace WenXian.Sim {
             var spot=m.Point(500);
             actor.Step=new WalkingStep{NextX=spot.X,NextY=spot.Y};
             w.batchPeers=true;
+            w.SyncActivity();
             w.peerColumns.Begin(w);
             try{
                 const int remoteSlot=69;
@@ -180,9 +183,13 @@ namespace WenXian.Sim {
                     var map=w.Maps[id];
                     w.walkedAt=-1;
                     var indexed=new Dictionary<int,int>(w.Walkers(map,id));
-                    w.walkedAt=-1;w.batchPeers=false;
-                    var all=w.Walkers(map,id);
-                    w.batchPeers=true;
+                    // Walkers uses the activity index even outside a batch. Compare to live actors.
+                    var all=new Dictionary<int,int>();
+                    foreach(var person in w.People){
+                        if(w.Area[person.Site]!=id||person.Step is not {} step)continue;
+                        int cell=map.CellAt(step.NextX,step.NextY);
+                        if(cell>=0)all[cell]=all.GetValueOrDefault(cell)+(step.Wait?32:person.Moving?8:25);
+                    }
                     check(all.Count==indexed.Count&&all.All(pair=>indexed.GetValueOrDefault(pair.Key)==pair.Value),label);
                 }
                 CompareCosts(1,"route costs on original map");
@@ -193,11 +200,12 @@ namespace WenXian.Sim {
                 CompareCosts(0,"a cancelled step leaves the previous map");
                 CompareCosts(1,"a new waiting step enters the index");
                 w.People.RemoveAt(w.People.Count-1);
-                check(w.peerColumns.Footsteps(w,1).IsEmpty,"traffic index falls back after population change");
+                CompareCosts(1,"traffic index rebuilds after population change");
             }finally{w.peerColumns.End(w);w.batchPeers=false;}
         }
         internal void CheckPeerColumns(World other,Action<bool,string> check){
             batchPeers=true;
+            SyncActivity();
             peerColumns.Begin(this);
             try{
                 Groups(true);other.Groups();
@@ -217,6 +225,7 @@ namespace WenXian.Sim {
             for(int i=65;i<=68;i++){
                 var q=People[i];q.X=5000;q.Step=null;q.Guardian=0;
             }
+            SyncActivity();
             peerColumns.Begin(this);
             bool Listed(int i){
                 var row=peerColumns.Candidates(this,observer,0,-5000,576);
@@ -235,6 +244,7 @@ namespace WenXian.Sim {
             check(People.TrueForAll(p=>p.PeerChanges==null),"release peer index");
             People[130].X=-320000;
             People[131].X=320000;
+            SyncActivity();
             peerColumns.Begin(this);
             try{
                 check(Listed(130)&&Listed(131),"outlying coordinates retain a live check on both sides");

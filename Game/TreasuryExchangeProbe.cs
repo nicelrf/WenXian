@@ -14,7 +14,7 @@ public partial class Main {
             var seller=world.Get(1)!;var buyer=world.Get(2)!;
             switch(++probeStep){
                 case 1:
-                    world=new World(418,0,rules,new(rules.Default){["visitors"]=0,["artisanRate"]=0,["sectChance"]=0,["shopChance"]=0,["stipend"]=0},
+                    world=new World(418,0,rules,new(rules.Default){["visitors"]=0,["artisanRate"]=0,["sectChance"]=0,["shopChance"]=0},
                         maps:[Region.Generate(418,0,96,96)]);
                     EnterWorld();Speed(0);
                     seller=SpawnForPanel(new BirthPlan{Name="顾清河",Roots=1});

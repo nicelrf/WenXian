@@ -10,6 +10,7 @@ public sealed partial class World {
         var s=w.Leads(chief)!;
         Actor Visitor()=>w.SpawnAt(0,mid+7);
         var host=Visitor();var guest=Visitor();var remote=w.SpawnAt(0,mid+24);
+        check(!w.CanOfferSect(host,remote),"陌生人不能直接相邀");host.PreviouslyMet(remote);host.PreviouslyMet(guest);
         check(w.Admit(s,host)&&w.CanOfferSect(host,remote)&&!w.FinishSectVisit(host,remote)&&
             w.MemberOf(remote)==null,"普通弟子能引荐远方散修，未会合不能先入宗");
         guest.Mind.Bias[(int)Work.Keep]=2;
@@ -39,7 +40,7 @@ public sealed partial class World {
             guest.Teacher==0&&host.History.Any(e=>e.Type==Deed.Membership&&e.Other==guest.Id)&&
             guest.History.Any(e=>e.Type==Deed.Membership&&e.Other==chief.Id)&&
             !w.FinishSectVisit(host,guest)&&s.Used(Hall.Dorm)==2,"引荐落籍占一床、双方记入生平，不重复入宗或自动拜师");
-        var next=Visitor();next.Mind.Bias[(int)Work.Keep]=1;
+        var next=Visitor();next.PreviouslyMet(host);next.Mind.Bias[(int)Work.Keep]=1;
         w.Config["disciples"]=1;w.State=1;
         check(w.WillVisitSect(host,next)&&!w.FinishSectVisit(host,next)&&w.MemberOf(next)==null&&
             next.History.Any(e=>e.Type==Deed.Refusal&&e.Other==host.Id),"应邀后仍受宗门超员招募意愿限制");

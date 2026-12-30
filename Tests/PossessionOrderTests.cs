@@ -19,7 +19,7 @@ public sealed partial class World {
             p.Until=p.Shop.Next=10*Year;p.Stones=100;return p;
         }
         static void Like(World w,Actor a,Actor b){
-            w.Link(a,b).Like=w.Link(b,a).Like=86;w.Attune(b,Keep,1);
+            a.PreviouslyMet(b);w.Link(a,b).Like=w.Link(b,a).Like=86;w.Attune(b,Keep,1);
         }
         static void ArmedTest(World w,Actor a){
             a.Bag.AddPaper(Design.Fire,0,2,24);w.RefreshOffers(a);
@@ -171,7 +171,7 @@ public sealed partial class World {
         {
             var w=New();var a=w.SpawnAt(0,mid,new BirthPlan{Woman=true});var b=w.SpawnAt(0,mid,new BirthPlan{Woman=false});
             w.Apply(rules,new(w.Config){["consentChild"]=100});
-            w.Link(a,b).Like=w.Link(b,a).Like=w.Link(a,b).Trust=w.Link(b,a).Trust=100;b.Until=50*Year;
+            a.PreviouslyMet(b);w.Link(a,b).Like=w.Link(b,a).Like=w.Link(a,b).Trust=w.Link(b,a).Trust=100;b.Until=50*Year;
             w.Possess(a);Ok(w.ControlSocial(b,Court),"结缘");
             w.Advance(w.NextChild(a.Family!)-w.Tick);Ok(w.ControlSocial(b,Raise),"育子");w.ReleasePossession();
             var child=w.Get(a.Family!.Children.Single())!;

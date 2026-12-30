@@ -6,21 +6,24 @@ public sealed partial class World {
     // space for oncoming traffic before picking up the same trip on foot.
     bool YieldStreet(Actor p,WalkingStep step){
         var tour=p.Party is {} o&&(o is {Kind:OutingKind.Ramble,Stage:OutingStage.Walk} or
-            {Kind:OutingKind.Mountain,Stage:OutingStage.Gather or OutingStage.Walk})&&p.Target==o.Target&&
+            {Kind:OutingKind.Mountain,Stage:OutingStage.Gather or OutingStage.Walk})&&
+            p.Target==(o.Stage==OutingStage.Gather?o.Origin:o.Target)&&
             p.Act==OutingRole(o,p)&&Tick<=o.GraceLimit&&!p.Mind.Interrupted&&!(p.Alert?.Delivered<=Tick)&&
             !Solitary(p)&&!(MemberOf(p) is {} s&&RequiredDuty(s,p))?o:null;
         bool pedestrian=p.AirStep<0?p.Mode==Way.Field:p.GiftFrom!=null;
+        bool mining=MineApproachOnFoot(p);
         if(tour==null&&(p.Party!=null||p.Act is not (Work.Wander or Work.Return or Work.Away)||p.Leg is not {Style:Gait.Travel})||
            !pedestrian||
-           p.Plan!=null||p.TaskMine>=0||p.Cargo.Count!=0||p.Wards is {Count:>0}||
+           p.Plan!=null||p.TaskMine>=0&&!mining||p.Cargo.Count!=0||p.Wards is {Count:>0}||
            p.Footpath is not {Length:>0} path||path.Length==1&&p.GiftFrom==null||InCampaign(p)){
             step.YieldSteps=0;return false;
         }
+        bool mountain=tour?.Kind==OutingKind.Mountain||p.Party==null&&MountainApproach(p);
         int map=Area[p.Site];var m=Maps[map];
         if(step.YieldSteps==0){
-            int limit=tour!=null?2:p.GiftFrom!=null&&LocalFlight(p)?StreetRetryLimit+1:StreetRetryLimit;
+            int limit=tour!=null||mountain||mining?2:p.GiftFrom!=null&&LocalFlight(p)?StreetRetryLimit+1:StreetRetryLimit;
             if(step.StreetTries>=limit||Area[p.Target]!=map)return false;
-            if(tour==null&&p.GiftFrom==null){
+            if(!mountain&&!mining&&tour==null&&p.GiftFrom==null){
                 var doors=Trees(map).StreetsByDoor;
                 if(!doors.ContainsKey(m.Center(p.Site))&&!doors.ContainsKey(m.Center(p.Target)))return false;
             }
@@ -32,9 +35,9 @@ public sealed partial class World {
         if(p.GiftFrom!=null)return ResumeGiftRoute(p,step);
         if(Houses(map) is not {} houses)return false;
         int cell=m.CellAt(step.NextX,step.NextY),end=path[^1];
-        int start=tour?.Kind==OutingKind.Mountain?-1:houses.Approach(m,cell,step.NextX,step.NextY,true);
+        int start=mountain||mining?-1:houses.Approach(m,cell,step.NextX,step.NextY,true);
         int[]? route;
-        if(tour?.Kind==OutingKind.Mountain){
+        if(mountain||mining){
             route=MountainDetour(p,step,path,map,m,houses);
             if(route==null)return false;
         }else if(start<0)return false;
@@ -57,14 +60,16 @@ public sealed partial class World {
         }
         p.X=step.AnchorX=step.NextX;p.Y=step.AnchorY=step.NextY;
         string reason=tour is {Kind:OutingKind.Mountain,Stage:OutingStage.Gather}
-            ?"避开拥堵，改道前往"+MountainGateName(tour.Origin)+"与同伴会合":p.Why;
+            ?"避开拥堵，改道前往"+MountainGateName(tour.Origin)+"入山":p.Why;
+        var errand=p.Errand;
         FollowField(p,p.Target,p.ToX,p.ToY,route,p.Act,reason,
-            purpose:tour?.Kind==OutingKind.Ramble?JourneyPurpose.Patrol:JourneyPurpose.Routine);
+            purpose:mining?JourneyPurpose.Mining:tour?.Kind==OutingKind.Ramble?JourneyPurpose.Patrol:JourneyPurpose.Routine);
+        p.Errand=errand;
         if(tour!=null){
             // Recompute the meeting time on a real change of route. StreetTries
             // stays attached to the traveller and target (at most two detours).
             long eta=p.Until+I("messageGrace")*Month;
-            if(step.StreetTries==1||tour.Kind==OutingKind.Mountain)
+            if(step.StreetTries==1&&tour.Kind!=OutingKind.Mountain)
                 tour.GraceLimit=Math.Max(tour.GraceLimit,eta+2*Month);
             tour.Deadline=Math.Min(tour.GraceLimit,Math.Max(tour.Deadline,eta));
         }

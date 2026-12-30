@@ -35,12 +35,13 @@ public sealed partial class World {
     }
     void SuccessionTies(Sect s,Actor head){
         foreach(var peer in Sects.Values){
-            if(peer==s||Get(peer.Leader) is not {} other)continue;
+            if(peer==s||Get(peer.Leader) is not {} other||!KnownGuest(head,other)||
+                !CanMessage(head,other.Site)||!CanMessage(other,head.Site))continue;
             static bool Blood(Actor p,Actor q)=>p.Ties?.Cases?.Any(d=>d.Active&&d.Cause==Offense.Blood&&d.Target==q.Id)==true;
             if(Blood(head,other)||Blood(other,head))
-                CourtEncounter(head,other,$"新任宗主{head.Name}与{other.Name}有血仇",-12);
+                CourtEncounter(head,other,$"新任宗主{head.Name}与{other.Name}互通名帖，旧日血仇未消",-12);
             else if(IsCloseFriend(head,other.Id))
-                CourtEncounter(head,other,$"新任宗主{head.Name}与{other.Name}是挚友",6);
+                CourtEncounter(head,other,$"新任宗主{head.Name}与挚友{other.Name}互通名帖",6);
         }
     }
     void DeclineInvite(Sect from,Sect to,Sect declined){

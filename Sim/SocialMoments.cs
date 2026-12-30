@@ -12,7 +12,8 @@ public enum Gesture : byte {
 public readonly record struct SocialMoment(Gesture Kind,int Lead,int Peer,long Start,int Duration);
 
 public sealed partial class Actor {
-    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public SocialMoment Moment;
+    [field:JsonInclude,JsonPropertyName("moment"),JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonIgnore,JsonPropertyName(nameof(Moment))] public SocialMoment Moment {get;set{field=value;Wake();}}
 }
 
 public sealed partial class World {

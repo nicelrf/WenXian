@@ -37,13 +37,18 @@ static class SettlementTests {
         check(pills.BuyPills(patient),"wild pill refinement");pills.Advance(patient.Until);check(patient.Rank==1,"wild pill promotion");
         var high=Make();var adult=Rich(high,c,0);adult.Xp=high.Need(adult);high.Advance(Month);high.Advance(adult.Until-high.Tick);
         check(adult.Rank==2,"wild higher breakthrough");
-        var home=Make();var owner=Rich(home,c);var child=home.SpawnAt(0,c);
+        var home=Make();var owner=Rich(home,c);var child=home.SpawnAt(0,c,new(){Woman=!home.Woman(owner.Id)});
+        owner.PreviouslyMet(child);
+        check(home.EditTie(owner,child,DivineTie.Pair)=="","the designated heir shares the owner's room");
+        // This guest stays for the inheritance and the two decay ticks.
+        child.Until=Month+3;
         check(home.BuildCave(owner)&&!owner.Settled,"building not yet settled");
         Continue(home,Month,"building");
         check(owner.Settled&&home.Efficiency(owner)==.7&&home.Upgrade(owner)&&home.Upgrade(owner)&&home.Upgrade(owner)&&!home.Upgrade(owner)&&home.Efficiency(owner)==1&&owner.Stones==0,"four levels and exact costs");
         home.Caves[owner.Cave].Heir=child.Id;home.Die(owner,"实测");
-        check(child.Cave==child.Site&&child.Rank==0,"Qi designated heir");
+        check(child.KnowsDeath(owner.Id)&&child.Cave==child.Site&&child.Rank==0,"Qi designated heir witnesses the death");
         home.Relinquish(child);var abandoned=home.Caves[child.Site];abandoned.Decay=40*Year-2;
+        check(home.CultivationNeeds(child).Housing==50,"borrowing a vacant room only partly resolves housing pressure");
         home.Advance(1);check(abandoned.Level==4&&home.Efficiency(child)==1&&!child.Settled,"temporary stay halves decay");
         home.Advance(1);check(abandoned.Level==3,"one level decays");
         Continue(home,200,"inherit");
@@ -63,6 +68,7 @@ static class SettlementTests {
         returnedDisciple.Act=Work.Meditate;returnedDisciple.Until=lodging.Tick+100;
         check(!returnedDisciple.Moving&&lodging.InResidence(returnedDisciple)&&lodging.Efficiency(returnedDisciple)==1,
             "a walk to the new front steps enters the dorm");
+        check(lodging.CultivationNeeds(returnedDisciple).Housing==0,"a real dorm bed removes housing pressure");
         // The preferred landing is now inside the address cell. Also test
         // the neighbouring clear step on the same stair explicitly.
         var who=returnedDisciple;
@@ -77,7 +83,11 @@ static class SettlementTests {
             "indoor practice counts at the dorm even when its entrance lies one cell away");
         var f=Make();var founders=Enumerable.Range(0,5).Select(i=>Rich(f,c+i,200)).ToArray();
         var fund=f.StartFund(founders[0])!;
-        foreach(var q in founders){founders[0].Friend=q.Id;q.Friend=founders[0].Id;check(f.PledgeTo(fund,q,200,founder:true)&&q.Available==0,"reserve share "+q.Id);}
+        foreach(var q in founders){
+            if(q!=founders[0]){founders[0].PreviouslyMet(q);founders[0].Friend=q.Id;q.Friend=founders[0].Id;}
+            check(f.PledgeTo(fund,q,200,founder:true)&&q.Available==0,"reserve share "+q.Id);
+            check(f.CultivationNeeds(q).Target==Math.Max(fund.Short,f.I("stoneFloor")),"only the remaining charter cost counts");
+        }
         var leader=f.Get(f.Elect(fund))!;
         if(leader.Site!=fund.Site){f.Withdraw(fund,founders[0]);check(founders[0].Available==200,"withdraw releases");fund.Site=leader.Site;f.PledgeTo(fund,founders[0],200,founder:true);}
         fund.Site=f.Get(f.Elect(fund))!.Site;
@@ -100,6 +110,7 @@ static class SettlementTests {
         // Keep the original site for one annual cycle, and never charge twice.
         var crowded=Make();var organizer=Rich(crowded,c);
         var plotVisitor=crowded.SpawnAt(0,c-w-1);
+        plotVisitor.Until=3*Year; // Keep this visitor stationary during the resurvey and the walk.
         var delayed=crowded.StartFund(organizer)!;
         check(crowded.PledgeTo(delayed,organizer,1000)&&!crowded.CompleteFund(delayed)&&
             delayed.Site==organizer.Site&&delayed.RecheckPlot==Year&&organizer.Reserved==1000,"occupied opening keeps its location and money");
@@ -134,13 +145,21 @@ static class SettlementTests {
             return new(155,0,rules,config,[m]);
         }
         var ore=Mountain();var mine=ore.Mines.Values.Single();var miner=Rich(ore,c+1,0);
+        void WaitForExit(World world,Actor actor){
+            int limit=actor.InMine<0?0:4*world.Mines[actor.InMine].Workers.Count;
+            for(int i=0;i<limit&&actor.MineExitPending;i++)world.Advance(1);
+            check(!actor.MineExitPending&&actor.InMine<0,"first free exit after a shift");
+        }
         check(mine.Capacity==24&&mine.Full==1600*Year&&ore.QueueShift(miner,mine,false),"manual mine and free entry");
         Continue(ore,75,"mining");ore.Advance(75);
+        check(miner.Worked==150&&mine.Remaining==mine.Full-150,"exact shift length before queuing to leave");
+        WaitForExit(ore,miner);
         check(miner.Stones==80&&mine.Remaining==mine.Full-150,"quarter year 80 stones from actual work");
         var claimed=Mountain();var v=claimed.Mines.Values.Single();var chief=Rich(claimed,c+1);claimed.FoundSect(chief);
         var s=claimed.Sects[chief.Site];var worker=Rich(claimed,c+1,0);
         check(claimed.Admit(s,worker)&&claimed.RaiseFlag(chief,v)&&claimed.QueueShift(worker,v,true),"plant flag at entrance and dispatch");
         chief.Until=10000;claimed.Advance(150);
+        WaitForExit(claimed,worker);
         check(s.Stones==0&&worker.Stones==0&&worker.Cargo.Single().Amount==56,"personal delivery pending");
         // Check the first handover itself. Within 300 ticks the worker can now
         // deliver a second shift and the court can spend its receipts.
@@ -165,7 +184,8 @@ static class SettlementTests {
                 var forked=Storage.Decode(fork,rules);var person=forked.Get(contractor.Id)!;
                 person.NatureIds=names.Select(name=>Array.FindIndex(Natures,n=>n.Name==name)).Order().ToArray();
                 int stones=person.Stones,earned=person.ShiftStones,due=earned*person.Percent/100;
-                forked.State=75;forked.FinishShift(person,forked.Mines[contractMine.Site]);
+                forked.FinishShift(person,forked.Mines[contractMine.Site]);
+                forked.State=75;WaitForExit(forked,person);
                 var load=person.Cargo.Single();
                 return (load.Missing,load.Amount+load.Missing==due&&person.Stones-stones+load.Amount==earned);
             }
@@ -221,7 +241,7 @@ static class SettlementTests {
         check(buyer.Land.Contains(c+9)&&buyer.Claims.Contains(c+8)&&prior.Land.Contains(c+8)&&!buyer.Land.Contains(c+8),"unresolved overlap controlled by original sect");
         Continue(fees,Year+1,"border");
         var pending=Make();var backer=pending.SpawnAt(0,c);backer.Stones=500;var proposer=Rich(pending,c+5,500);
-        proposer.Friend=backer.Id;var pledge=pending.StartFund(proposer)!;
+        proposer.PreviouslyMet(backer);proposer.Friend=backer.Id;var pledge=pending.StartFund(proposer)!;
         check(pending.PledgeTo(pledge,backer,500)&&!pending.PledgeTo(pledge,backer,0,founder:true)&&backer.Available==0,"Qi sponsor cannot vote");
         pending.Withdraw(pledge,proposer);check(backer.Available==500&&pending.Funds.Count==0,"last founder withdraws");
         var bed=Make();var resident=Rich(bed,c+3,100);resident.Goal=4;
@@ -231,6 +251,7 @@ static class SettlementTests {
         var head=bed.SpawnAt(0,c,new BirthPlan{Type=0,Goal=0,NatureIds=[Array.FindIndex(Natures,n=>n.Name=="谦和")]});
         bed.Promote(head,true);head.Stones=1000;
         head.Links[resident.Id]=new(){Like=100,Trust=100};
+        head.PreviouslyMet(resident);
         check(bed.FoundSect(head),"friendly founder opens a court");var school=bed.Sects[head.Site];bed.Apply(rules,new(config){["disciples"]=2});
         check(bed.AtSect(resident,school)&&(bed.MemberOf(resident)==school||bed.Admit(school,resident))&&
             resident.Cave>=0&&resident.CaveHome&&bed.Caves[resident.Cave].Owner==resident.Id,"owner joins with dwelling");
@@ -414,15 +435,15 @@ static class SettlementTests {
             a.Until=5000;return a;
         }
         void AtMouth(Actor a){
-            a.Site=target.Mouth;(a.X,a.Y)=busy.Maps[0].Point(c+1);
+            a.Step=null;a.Site=target.Mouth;(a.X,a.Y)=busy.Maps[0].Point(c+1);
             a.FromX=a.ToX=a.X;a.FromY=a.ToY=a.Y;busy.RefreshOffers(a);
         }
         var red=Arrive(c-22);var blue=Arrive(c+22);var green=Arrive(c+w*22);var gold=Arrive(c-w*22);
         var one=busy.Leads(red)!;var two=busy.Leads(blue)!;var three=busy.Leads(green)!;var four=busy.Leads(gold)!;
         check(!busy.RaiseFlag(red,target),"no remote flag");
-        AtMouth(red);AtMouth(blue);AtMouth(green);AtMouth(gold);
         var local=busy.SpawnAt(0,c+1);busy.QueueShift(local,target,false);busy.Advance(1);
-        check(busy.RaiseFlag(red,target)&&local.Percent==0&&!one.Land.Contains(c),"started freelance shift protected, flag gives no territory");
+        AtMouth(red);AtMouth(blue);AtMouth(green);AtMouth(gold);
+        check(local.InMine==target.Site&&busy.RaiseFlag(red,target)&&local.Percent==0&&!one.Land.Contains(c),"started freelance shift protected, flag gives no territory");
         target.Replies.Add(new(two.Site,one.Site,red.Id,true,4000));
         check(busy.ApplyJoint(two,target)&&busy.RaiseFlag(blue,target),"unanimous joint arrival");
         target.Replies.Add(new(three.Site,one.Site,red.Id,true,4000));
@@ -432,15 +453,23 @@ static class SettlementTests {
         check(busy.RaiseFlag(green,target)&&target.Manager==one.Site,"first flag retains management");
         var next=busy.SpawnAt(0,c+1);next.Stones=100;next.Until=5000;
         check(!busy.QueueShift(next,target,false)&&busy.QueueShift(next,target,true)&&busy.QueueShift(red,target,true)&&busy.QueueShift(blue,target,true),"freelancer quote required");
-        target.Last=one.Site;busy.Advance(1);
-        check(target.Workers.SequenceEqual([local.Id,blue.Id,red.Id])&&next.QueueMine==target.Site,"rotating priority leaves earlier freelancer waiting");
+        target.Last=one.Site;
+        for(int i=0;i<Month&&target.Workers.Count<3;i++)busy.Advance(1);
+        check(target.Workers.SequenceEqual([local.Id,blue.Id,red.Id])&&next.QueueMine<0&&next.InMine<0&&target.Queue.Count==0,"rotating priority decides this shift only");
         busy.RemoveFlag(one,target);check(target.Manager==-1&&target.Quote>0,"equal power consultation retains price");
-        busy.FinishShift(local,target);local.Until=5000;busy.Advance(1);
+        next.Until=5000; // The second application below is explicit.
+        busy.FinishShift(local,target);WaitForExit(busy,local);local.Until=5000;
+        AtMouth(next);check(busy.QueueShift(next,target,true),"freelancer applies again after a vacancy");
+        for(int i=0;i<Month&&next.InMine<0;i++)busy.Advance(1);
+        check(next.InMine==target.Site,"returning freelancer takes the place vacated at the exit");
         int agreed=next.Percent;next.ShiftStones=100;busy.FinishShift(next,target);
+        WaitForExit(busy,next);
         check(next.Cargo.Single().Recipient<0&&next.Cargo[0].Amount==agreed,"waiting cargo retained by miner");
         next.Until=5000;Continue(busy,Month,"handoff");int former=target.Manager;
         check(former>=0&&next.Cargo.Single().Recipient==former,"recipient locked on succession");
-        var wanderer=busy.SpawnAt(0,c+1);wanderer.Stones=100;busy.QueueShift(wanderer,target,true);busy.Advance(1);
+        var wanderer=busy.SpawnAt(0,c+1);wanderer.Stones=100;busy.QueueShift(wanderer,target,true);
+        for(int i=0;i<Month&&wanderer.InMine<0;i++)busy.Advance(1);
+        AtMouth(green);AtMouth(gold);
         check(wanderer.InMine==target.Site,"freelancer started before takeover");int oldQuote=wanderer.Percent;target.Guards.Add(green.Id);
         // Fork before promotion so both sides still have to contest the entrance.
         {
@@ -469,6 +498,7 @@ static class SettlementTests {
         busy.Promote(gold,true);
         check(busy.RaiseFlag(gold,target,true)&&target.Flags.SequenceEqual([four.Site])&&target.Guards.Count==0,"overpower guard and replace all flags");
         wanderer.ShiftStones=100;busy.FinishShift(wanderer,target);
+        WaitForExit(busy,wanderer);
         var shipment=wanderer.Cargo.Single();
         check(shipment.Amount+shipment.Missing==oldQuote&&shipment.Recipient==four.Site&&next.Cargo.Single().Recipient==former,"change flag honors accepted quote and already exited shipment");
         Continue(busy,Year,"takeover");
@@ -476,8 +506,9 @@ static class SettlementTests {
         check(brush.PlaceOre(c,0,0),"first painted mine");brush.End();
         check(brush.PlaceOre(c+2,3,2)&&brush.Additions.Select(x=>x.Entrance).Distinct().Count()==2,"manual peaks within 30 use separate entrances");
         brush.End();check(brush.Additions.ToArray().All(d=>!brush.PlaceOre(d.Entrance,2,1)),"both actual entrances already reserved");
-        var none=Make();var vacant=none.SpawnAt(0,c);none.Advance(Year);
-        check(none.Mines.Count==0&&none.Sects.Count==0&&!vacant.Settled&&vacant.Stones>0,"no synthetic ore on first placement, annual income in field");
+        var none=Make();var vacant=none.SpawnAt(0,c);
+        vacant.Until=2*Year;none.Apply(rules,new(config){["shopChance"]=0,["artisanRate"]=0});none.Advance(Year);
+        check(none.Mines.Count==0&&none.Sects.Count==0&&!vacant.Settled&&vacant.Stones==none.I("purse"),"no synthetic ore or annual grant on empty land");
         var store=Make();var keeper=Rich(store,c);store.FoundSect(keeper);
         var warehouse=store.Sects.Values.Single();warehouse.Pills=10;warehouse.Stones=100;warehouse.Stock.Ore=100;
         int locker=warehouse.Buildings.Single(b=>b.Kind==Hall.Store).Cell(store.Maps[0],keeper.Site);
@@ -493,6 +524,7 @@ static class SettlementTests {
         var adjusted=Mountain(0,1);var miner2=Rich(adjusted,c+1,0);var mineral=adjusted.Mines.Values.Single();
         adjusted.Apply(rules,new(config){["yield0"]=1.5});
         adjusted.QueueShift(miner2,mineral,false);adjusted.Advance(150);
+        WaitForExit(adjusted,miner2);
         check(miner2.Stones==60&&mineral.Full-mineral.Remaining==150,"yield scales independently from work");
         var slow=Make();var wet=slow.SpawnAt(0,c);
         slow.Apply(rules,new(config){["swimCost"]=.5});slow.Reshape(0,new byte[w*w]);slow.Advance(20);
@@ -571,7 +603,11 @@ static class SettlementTests {
         report.FieldMail.Add(new(informer.Id,report.Tick+4,Mine:dispatch,Report:guild.Site));report.Advance(3);
         check(guild.Intel.Count==0&&peer.Prospects.Count==0,"no omniscient report before arrival");
         Continue(report,1,"report");
-        check(guild.Intel.ContainsKey(source.Site)&&peer.Prospects.ContainsKey(source.Site),"sect receives and broadcasts on same tick");
+        var bulletin=report.FieldMail.Single(l=>l.Bulletin==guild.Id&&l.To==peer.Id&&l.Mine?.Site==source.Site);
+        check(guild.Intel.ContainsKey(source.Site)&&bulletin.Due>report.Tick&&!peer.Prospects.ContainsKey(source.Site),
+            "sect receives the dispatch and sends a bulletin without revealing the mine in advance");
+        Continue(report,(int)(bulletin.Due-report.Tick),"mine-bulletin");
+        check(peer.Prospects.ContainsKey(source.Site),"a disciple learns of the mine on delivery");
         var encounters=Make();var fixedObserver=encounters.SpawnAt(0,c);fixedObserver.Until=Year*5;
         var traveler=Rich(encounters,c+4);traveler.Hidden=true;
         check(!encounters.Detect(fixedObserver,traveler)&&fixedObserver.Pierced.ContainsKey(traveler.Id),"concealed visitor detected once");

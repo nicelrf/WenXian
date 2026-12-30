@@ -39,7 +39,7 @@ public sealed partial class World {
             Reading(p,(Se,Fi,"知足"),(Ne,Fe,"善良"),(Ti,Si,"质朴"),(Te,Ni,"进取"),(Si,Fe,"重情"));
         Shape(p,Experience.Bond,heart,(first?"初为人"+(Woman(p.Id)?"母":"父")+"，迎来":"家中再添孩子")+child.Name+(guardian?"，接下照料之责":""),2,child.Id);
     }
-    void LostFamily(Actor p,Actor lost,string relation){
+    void LostFamily(Actor p,Dead lost,string relation){
         string heart=Reading(p,(Fi,Si,"重情"),(Fe,Se,"仁慈"),(Ni,Ti,"深沉"),(Ne,Ti,"淡泊"),(Ni,Te,"独立"));
         Shape(p,Experience.Bond,heart,"痛失"+relation+lost.Name,2,lost.Id);
     }
@@ -103,7 +103,7 @@ public sealed partial class World {
         if(p.LeanYears<0||++p.LeanYears<I("heartPoverty"))return;
         string heart=Reading(p,(Ni,Te,"进取"),(Ti,Si,"吝啬"),(Fi,Ne,"知足"),(Fe,Si,"质朴"),
             (Se,Te,"贪婪"),(Ti,Ne,"独立"));
-        Shape(p,Experience.Interest,heart,$"连续{p.LeanYears}年领灵石前身无分文",2);
+        Shape(p,Experience.Interest,heart,$"连续{p.LeanYears}年盘点时都身无分文",2);
         p.LeanYears=-1; // Already counted. A better year ends this episode.
     }
     void Windfall(Actor p,int amount,string source,int other){

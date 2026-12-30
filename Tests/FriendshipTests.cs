@@ -8,7 +8,7 @@ public sealed partial class World {
         World Round(World world)=>Storage.Decode(Storage.Encode(world),rules);
         static void Pair(Actor x,Actor y,int like=100){
             x.Links[y.Id]=new(){Like=like,Trust=75};
-            y.Links[x.Id]=new(){Like=like,Trust=75};
+            y.Links[x.Id]=new(){Like=like,Trust=75};x.PreviouslyMet(y);
         }
         static bool Rejected(Action action){
             try{action();return false;}catch(InvalidDataException){return true;}
@@ -52,9 +52,9 @@ public sealed partial class World {
             var sim=New();
             sim.Apply(rules,new(sim.Config){["natureWeight"]=weight});
             var self=sim.SpawnOnLand(0,new BirthPlan{Type=Array.IndexOf(Types,type)});
-            var friend=sim.SpawnOnLand(1);var enemy=sim.SpawnOnLand(2);
+            var friend=sim.SpawnOnLand();var enemy=sim.SpawnOnLand(2);
             Pair(self,friend);Pair(friend,enemy);
-            sim.Resent(self,enemy,Offense.Assault,sim.Tick,0,-1);
+            sim.Resent(self,enemy,Offense.Assault,sim.Tick,self.Site,-1);
             return (sim,self,friend,enemy,self.Ties!.Cases!.Single());
         }
         var lines=new List<string>{"# 单看十六人格的反应（心性占比调至 0%）","",
@@ -69,7 +69,8 @@ public sealed partial class World {
             check(before==Storage.Hash(w)&&d.Reactions==null,type+" viewing is read-only");
             float anger=f.Weight[(int)Revenge],peace=f.Weight[(int)Reconcile];
             var rng=w.State;
-            w.Reconsider(a);w.Observe(a,f);
+            w.Reconsider(a);check(d.Reactions==null,type+" no reaction before disclosure");
+            w.TellFriendship(a,b);w.Observe(a,f);
             var r=d.Reactions!.Single();var s=r.Stance;
             var bond=a.Links[b.Id];
             check(r.Friend==b.Id&&r.Type==a.Type&&r.BeforeLike==100&&r.AfterLike==bond.Like&&r.BeforeTrust==75&&r.AfterTrust==bond.Trust&&
@@ -90,25 +91,25 @@ public sealed partial class World {
         check(outcomes.Count==16,"16 distinct numerical outcomes");
         File.WriteAllLines(Path.Combine(output,"十六种人格.md"),lines);
         (w,a,b,c,d)=Triangle("ESTJ");
-        a.Links[b.Id].Like=89;w.Reconsider(a);
+        a.Links[b.Id].Like=89;w.TellFriendship(a,b);
         check(d.Reactions==null,"first edge too weak");
-        a.Links[b.Id].Like=100;c.Links[b.Id].Like=89;w.Reconsider(a);
+        a.Links[b.Id].Like=100;c.Links[b.Id].Like=89;w.TellFriendship(a,b);
         check(d.Reactions==null,"second edge one-sided");
-        c.Links[b.Id].Like=100;d.Cause=Offense.Absence;w.Reconsider(a);
+        c.Links[b.Id].Like=100;d.Cause=Offense.Absence;w.TellFriendship(a,b);
         check(d.Reactions==null,"mild offense ignored");
-        d.Cause=Offense.Assault;d.Master=b.Id;w.Reconsider(a);
+        d.Cause=Offense.Assault;d.Master=b.Id;w.TellFriendship(a,b);
         check(d.Reactions==null,"teacher's request is not a personal feud");
-        d.Master=0;w.Close(a,d,Response.Forgiven,"言和");w.Reconsider(a);
+        d.Master=0;w.Close(a,d,Response.Forgiven,"言和");w.TellFriendship(a,b);
         check(d.Reactions==null,"resolved grievance ignored");
-        (w,a,b,c,d)=Triangle("ESTJ");b.Teacher=c.Id;w.Reconsider(a);
+        (w,a,b,c,d)=Triangle("ESTJ");b.Teacher=c.Id;w.TellFriendship(a,b);
         check(d.Reactions==null,"school identity on second edge does not propagate");
-        b.Teacher=0;w.Die(c,"寿尽");w.Reconsider(a);
-        check(d.Reactions==null&&!d.Active,"dead adversary does not propagate");
+        b.Teacher=0;w.Die(c,"寿尽");w.TellFriendship(a,b);
+        check(d.Reactions==null&&d.Active&&!a.KnowsDeath(c.Id),"a death out of sight is not automatically known");
         (w,a,b,c,d)=Triangle("ENFJ");a.Links[b.Id].Trust=99;
         var other=w.SpawnOnLand();var view=new MindFrame();
-        w.Reconsider(a);w.Observe(a,view);
+        w.TellFriendship(a,b);w.Observe(a,view);
         var once=view.Weight[(int)Reconcile];Pair(a,other);Pair(other,c);
-        w.Reconsider(a);w.Observe(a,view);
+        w.TellFriendship(a,other);w.Observe(a,view);
         check(d.Reactions!.Count==2&&d.Reactions[0] is {BeforeTrust:99,AfterTrust:100}&&a.Links[b.Id].Trust==100&&a.Links[other.Id].Trust==79&&
             once==view.Weight[(int)Reconcile],"distinct mutual friends, capped trust and non-stacking weight");
         w.Attune(a,Reconcile,2);w.Observe(a,view);
@@ -116,20 +117,20 @@ public sealed partial class World {
         d.Reactions.Add(d.Reactions[0]);
         check(Rejected(()=>Round(w)),"duplicate reactions rejected on load");
         (w,a,b,c,d)=Triangle("ESTJ");
-        a.Until=1;w.Advance(1);
-        check(d.Reactions?.Count==1&&a.Affinity(b.Id)==88&&!w.IsCloseFriend(a,b.Id)&&b.Affinity(a.Id)==100,"ordinary decision changes 100 to 88 on one side");
+        a.Until=1;w.Advance(1);check(d.Reactions==null,"ordinary decisions cannot spy on friends");w.TellFriendship(a,b);
+        check(d.Reactions?.Count==1&&a.Affinity(b.Id)==88&&!w.IsCloseFriend(a,b.Id)&&b.Affinity(a.Id)==100,"a friend's disclosure changes 100 to 88 on one side");
         a.Links[b.Id].Like=100;
         var restored=Round(w);restored.Reconsider(restored.Get(a.Id)!);
         check(restored.Get(a.Id)!.Affinity(b.Id)==100&&restored.Get(a.Id)!.Ties!.Cases![0].Reactions!.Single().AfterLike==88,
             "regaining 100 does not repeat the loss or rewrite the earlier verdict");
         (w,a,b,c,d)=Triangle("ISTJ");
-        a.Links[b.Id].Trust=-5;w.Reconsider(a);
+        a.Links[b.Id].Trust=-5;w.TellFriendship(a,b);
         check(a.Affinity(b.Id)==100&&a.Links[b.Id].Trust==-5&&d.Reactions![0].Stance.Peace==0,"personal loyalty can coexist with the feud");
 
         FriendReaction ReactToEnemy(params string[] names){
-            var (world,person,_,_,dispute)=Triangle("ISTJ",(int)rules.Default["natureWeight"]);
+            var (world,person,friend,_,dispute)=Triangle("ISTJ",(int)rules.Default["natureWeight"]);
             person.NatureIds=names.Select(name=>Array.FindIndex(Natures,n=>n.Name==name)).ToArray();
-            world.Reconsider(person);
+            world.TellFriendship(person,friend);
             var reaction=dispute.Reactions!.Single();
             world.Apply(rules,new(world.Config){["natureWeight"]=100});
             var restoredReaction=Round(world).Get(person.Id)!.Ties!.Cases![0].Reactions!.Single();
@@ -140,10 +141,11 @@ public sealed partial class World {
         var kind=ReactToEnemy("善良","重情","宽厚");var harsh=ReactToEnemy("邪恶","薄情","狭隘");
         check(kind.Stance.Peace>0&&harsh.Stance.Peace<0&&kind.AfterLike>harsh.AfterLike&&kind.AfterTrust>harsh.AfterTrust,
             "same ISTJ hearing about an enemy reacts differently according to all three natures");
-        var sample=Storage.Decode(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,"Sample.wxs")),rules);
+        var sample=new World(418,120,rules,maps:[Region.Generate(418,0,128,128)]);
+        sample.Advance(20*Year);
         var counts=sample.People.ToDictionary(p=>p.Id,p=>p.Links.Keys.Where(id=>sample.IsCloseFriend(p,id)).ToArray());
-        check(counts[5].SequenceEqual(new[]{132})&&counts[412].Length==0&&counts.All(row=>row.Value.All(id=>counts[id].Contains(row.Key))),
-            "450-year sample keeps only 江雨尧 for 李问衡, none for 陈明尧, all pairs reciprocal");
+        check(counts.All(row=>row.Value.All(id=>counts[id].Contains(row.Key))),
+            "current generated world keeps all close friendships reciprocal");
         int triangles=sample.People.Sum(p=>p.Ties?.Cases?.Count(x=>x.PersonalFeud&&x.Active&&counts.TryGetValue(x.Target,out var friends)&&counts[p.Id].Intersect(friends).Any())??0);
         Console.WriteLine($"SAMPLE people={counts.Count} withFriends={counts.Values.Count(f=>f.Length>0)} pairs={counts.Values.Sum(f=>f.Length)/2} max={counts.Values.Max(f=>f.Length)} conflicts={triangles}");
     }

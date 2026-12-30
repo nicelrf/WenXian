@@ -10,18 +10,40 @@ public partial class Main
         if(++captureFrame%5!=0)return;
         try{
             string[] types=["ESTJ","ISTJ","ENFJ"];
+            if(probeStep>=types.Length*6){
+                switch(probeStep++-types.Length*6){
+                    case 0:{
+                        world=new World(418,0,rules,maps:[Region.Generate(418,0,128,128)]);
+                        var a=world.SpawnOnLand(0,new BirthPlan{Name="沈砚"});
+                        var b=world.SpawnOnLand(0,new BirthPlan{Name="许怀玉"});
+                        var c=world.SpawnOnLand(2,new BirthPlan{Name="霍凌川"});
+                        Expect(world.BeginTalk(a,b,1),"introduce");world.Advance(1);
+                        world.WarningForPanel(a,b,c);
+                        EnterWorld();Speed(0);Select(a.Id);ShowBonds();pointer=new(610,260);toastLife=0;
+                        savedState=Storage.Hash(world);break;
+                    }
+                    case 1:Expect(bondList!.All.Length==1&&bondList.Heard.Length==1,"separate lists");
+                        Snapshot("contacts");Click(DetailX+185,472);break;
+                    case 2:Expect(bondTab==BondTab.Heard,"hearsay tab");
+                        Snapshot("heard");Click(DetailX+185,472);break;
+                    case 3:Expect(bondTab==BondTab.All&&Storage.Hash(world)==savedState,"hearsay is read only");
+                        GD.Print("FRIEND CONFLICT COMPLETE");running=false;GetTree().Quit();return;
+                }
+                QueueRedraw();return;
+            }
             string type=types[probeStep/6];
             switch(probeStep++%6){
                 case 0:{
                     world=new World(418,0,rules,maps:[Region.Generate(418,0,128,128)]);
                     var a=world.SpawnOnLand(0,new BirthPlan{Name="沈砚",Type=Array.IndexOf(Lore.Types,type),
                         NatureIds=type=="ESTJ"?[7,19,25]:[6,18,24]});
-                    var b=world.SpawnOnLand(1,new BirthPlan{Name="许怀玉"});
+                    var b=world.SpawnOnLand(0,new BirthPlan{Name="许怀玉"});
                     var c=world.SpawnOnLand(2,new BirthPlan{Name="霍凌川"});
                     a.Links[b.Id]=new(){Like=100,Trust=75};b.Links[a.Id]=new(){Like=100,Trust=75};
                     b.Links[c.Id]=new(){Like=100,Trust=75};c.Links[b.Id]=new(){Like=100,Trust=75};
-                    a.Ties=new(){Cases=[new(){Target=c.Id,Cause=Offense.Assault,Site=0}]};
-                    a.Until=1;world.Advance(1);
+                    b.Links[c.Id].Talked=c.Links[b.Id].Talked=new(c.Site,world.Tick);
+                    a.Ties=new(){Cases=[new(){Target=c.Id,Cause=Offense.Assault,Site=a.Site}]};
+                    Expect(world.BeginTalk(a,b,1),"begin conversation");world.Advance(1);
                     Expect(a.Ties.Cases[0].Reactions?.Single().Friend==b.Id,"decision registers mutual friend");
                     EnterWorld();Speed(0);Select(a.Id);pointer=new(610,260);toastLife=0;
                     savedState=Storage.Hash(world);break;
@@ -33,7 +55,6 @@ public partial class Main
                 case 5:
                     Expect(part==2&&bondList!.Friends.Length==(type=="ESTJ"?0:1),"friend list updates");
                     Expect(savedState==Storage.Hash(world),"viewing outcomes never repeats a reaction");
-                    if(probeStep==types.Length*6){GD.Print("FRIEND CONFLICT COMPLETE");running=false;GetTree().Quit();return;}
                     break;
             }
             QueueRedraw();

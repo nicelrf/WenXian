@@ -11,7 +11,7 @@ static class CourtRightsTests {
             if(mountain)m.Manual.Add(new(c-1,c,1,1));
             return new(418,0,rules,new(rules.Default){
                 ["visitors"]=0,["sectChance"]=0,["settle"]=0,["shopChance"]=0,["artisanRate"]=0,
-                ["stipend"]=0,["insight"]=0,["findWear"]=0,["annual"]=5,["courtShare"]=0,["buildMonths"]=120
+                ["insight"]=0,["findWear"]=0,["annual"]=5,["courtShare"]=0,["buildMonths"]=120
             },[m]);
         }
         Actor Person(World w,int cell,int roots=3){
@@ -45,6 +45,13 @@ static class CourtRightsTests {
             return p;
         }
         World Round(World w)=>Storage.Decode(Storage.Encode(w),rules);
+        void StartIndoors(World w,Actor p){
+            // Time the shifts from the first month on site, clear of approach traffic.
+            p.Site=p.Home;
+            var at=w.Sites[p.Home];
+            p.X=p.FromX=p.ToX=at.X;p.Y=p.FromY=p.ToY=at.Y;
+            check(w.IndoorAt(p)!=null,"worker starts in assigned quarters");
+        }
         void Replay(World w,int ticks,string name){
             var copy=Round(w);
             check(Storage.Hash(w)==Storage.Hash(copy),name+" roundtrip");
@@ -56,6 +63,35 @@ static class CourtRightsTests {
             w.Advance(ticks);copy.Advance(ticks);
             check(Storage.Hash(w)==Storage.Hash(copy),name+" deterministic replay");
             check(Storage.Hash(w)==Storage.Hash(Round(w)),name+" roundtrip after replay");
+        }
+        {
+            var w=Make();var s=Found(w);var chief=w.Get(s.Leader)!;
+            var disciple=Join(w,s);var second=Join(w,s);
+            w.Config["courtShare"]=20;
+            s.Stones=0;w.Tick=Year;w.CourtPayday(s);
+            check(s.Distributed==0&&disciple.Stones==0&&second.Stones==0&&s.Due.Count==0,"空公库不发灵石，不积欠俸");
+            s.Stones=5000;w.Tick+=Year;
+            long vault=s.Stones,expense=s.Expense,budget=w.RegularBudget(s);
+            w.CourtPayday(s);
+            long wages=disciple.Stones+second.Stones;
+            check(budget>0&&disciple.Stones>0&&second.Stones>0&&chief.Stones==0&&
+                wages==budget&&s.Distributed==wages&&vault-s.Stones==wages&&s.Expense-expense==wages&&
+                s.Accounts.Where(e=>e.Tick==w.Tick&&e.Reason=="岁末发俸").Sum(e=>-e.Change)==wages,
+                $"弟子实收 {wages} 枚，公库从 {vault} 减至 {s.Stones}，支出和公账逐笔相符");
+            w.CourtPayday(s);
+            check(vault-s.Stones==wages&&disciple.Stones+second.Stones==wages,"同一岁末不会二次结算");
+        }
+        {
+            var w=Make();var s=Found(w);var disciple=Join(w,s);
+            // Let the chief take the building job. The disciple receives no construction wages.
+            StartIndoors(w,disciple);disciple.Act=Work.Calm;w.Config["courtShare"]=20;
+            s.Stones=5000;w.Advance(Year-1);
+            long before=s.Stones,expense=s.Expense;
+            check(disciple.Stones==0&&s.Distributed==0,"岁末前未领俸");
+            Replay(w,1,"岁末发俸");
+            check(s.LastShare==Year&&s.Distributed>0&&disciple.Stones==s.Distributed&&
+                before-s.Stones==s.Distributed&&s.Expense-expense==s.Distributed,
+                $"自然跨年只从本宗公库领俸 {s.Distributed} 枚");
         }
         {
             var w=Make();var s=Found(w);var head=w.Get(s.Leader)!;var elder=Join(w,s,3,true);
@@ -177,6 +213,7 @@ static class CourtRightsTests {
         {
             var w=Make();var s=Found(w);House(w,s,Hall.Forge);
             var worker=Join(w,s);w.SetVocation(worker,Vocation.Forge);
+            StartIndoors(w,worker);
             s.Stones=1500;w.Config["craftMonths"]=1;worker.Shop.Next=Month;
             check(w.SectForge(s,worker,Design.Needle)&&s.Orders.Count==1,"paid raw materials, public work begins");
             s.Orders[worker.Id].Roll=99;s.Orders[worker.Id].Chance=5;
@@ -224,6 +261,7 @@ static class CourtRightsTests {
         {
             var w=Make();var s=Found(w);House(w,s,Hall.Forge);
             var first=Join(w,s);var second=Join(w,s);
+            StartIndoors(w,second);
             w.SetVocation(first,Vocation.Forge);w.SetVocation(second,Vocation.Forge);
             s.Stones=1700;w.Config["craftMonths"]=1;w.Config["courtAid"]=0;
             check(w.SectForge(s,first,Design.Needle),"real public order before a vocation change");
@@ -236,10 +274,15 @@ static class CourtRightsTests {
         }
         {
             var w=Make();var s=Found(w);var elder=Join(w,s,3,true);
-            s.Stones=2000;elder.Until=1;w.Advance(1);
+            // Compare the same free elder before a voluntary journey can begin.
+            s.Stones=2000;elder.Until=1;
+            var shortfall=Round(w);
+            w.Advance(1);
             check(elder.LastSurvey==0,"elder exempt when cash exactly meets threshold");
-            elder.Until=2;s.Stones=1999;w.Advance(1);
-            check(elder.LastSurvey==2&&elder.Moving,"mandatory prospecting when no mine is known");
+            shortfall.Sects[s.Site].Stones=1999;
+            var worker=shortfall.Get(elder.Id)!;
+            shortfall.Advance(1);
+            check(worker.LastSurvey==1&&worker.Moving,"mandatory prospecting when no mine is known");
         }
         {
             var w=Make(true);var s=Found(w);var m=w.Mines.Values.Single();var chief=w.Get(s.Leader)!;

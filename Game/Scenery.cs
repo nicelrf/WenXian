@@ -35,7 +35,7 @@ public partial class Main
     bool Distant(Actor a)=>zoom<.34f&&a.Id!=selected&&!a.Star&&
         !(zoom>=ActivityZoom&&a.Party is {Stage:OutingStage.Walk or OutingStage.Pause}||
           VisibleExchanges&&(a.Encounter!=null||a.TalkWith!=0||a.Act is Work.Teach or Work.Learn||a.Moment.Kind!=Gesture.None));
-    static bool Sitting(Actor a)=>a.Act is Work.Meditate or Work.Retreat or Work.Calm||a.Pastime==Pastime.Breathe;
+    static bool Sitting(Actor a)=>a.Step?.Passage==null&&(a.Act is Work.Meditate or Work.Retreat or Work.Calm||a.Pastime==Pastime.Breathe);
     Interior? watchedRoom;
     readonly HashSet<int> visibleResidents=[];
     readonly Dictionary<int,V> socialFeet=[];
@@ -65,6 +65,7 @@ public partial class Main
     static float PassPhase(double frame)=>1-Math.Abs((float)((frame%World.Month)/World.TickRate%2)-1);
     V? focusFoot,focusContact;
     readonly Dictionary<int,V> flightMarks=[];
+    readonly List<(V Foot,V Stride,int Id)> mountainMarkers=[];
     readonly List<V> visibleGoods=[];
     void KeepVisible(V v){
         if(zoom>=1.1f&&visibleGoods.Count<48)visibleGoods.Add(v);
@@ -405,6 +406,8 @@ public partial class Main
         // order as the building that can hide them. Flying actors draw later.
         int next=0;
         var marker=art.Marker.AtScale(1);
+        bool aboveTrees=world.IsGreatWild(current);
+        mountainMarkers.Clear();
         if(agents.Count>0&&terrainBrush==null&&figureMask!=null&&
            (scenery.Exists(static p=>p.Canopy)||wildStack.Count!=0)){
             figureMask.Begin(GetViewport(),displayBounds,art.Atlas);
@@ -421,6 +424,10 @@ public partial class Main
             if(depth>v.Y)FootRing(v,a,true);
             batch.Stride=FootDelta(a);
             bool distant=Distant(a);
+            if(distant&&aboveTrees){
+                mountainMarkers.Add((v,batch.Stride,a.Id));
+                continue;
+            }
             // The contact shadow and the body use the same depth and the
             // same committed step, including frames rendered by the shader.
             if(!dense&&!distant&&!flying)DrawContactShade(v,a,size);
@@ -470,6 +477,13 @@ public partial class Main
         DrawPropsTo(ref next,float.MaxValue);
         batch.Mask?.Finish();
         batch.Mask=null;
+        // Match the beasts' map layer. Record picks after the foreground too.
+        foreach(var (foot,stride,id) in mountainMarkers){
+            batch.Stride=stride;
+            batch.Draw(marker,foot,MountainMarkerScale,Colors.White,true);
+            rendered.Add((foot,id,true));
+        }
+        batch.Stride=V.Zero;
         foreach(var (v,a,facing,flying) in agents){
             if(!flying||Distant(a)||a.Rescue!=null||a.Rescuing!=0)continue;
             var escort=a.Guardian!=0?world.Get(a.Guardian):null;

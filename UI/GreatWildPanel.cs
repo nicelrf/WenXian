@@ -46,8 +46,7 @@ public partial class Main {
         var beast=world.WildThreat(p);var h=world.WildCombat.GetValueOrDefault(p.Id);
         bool inside=world.IsGreatWild(world.OnMap(p));
         void Order(int x,int width,string title,Action action,string tip)=>Shortcut(x,737,width,45,"",title,action,tip,false,16);
-        if(inside)Order(31,138,"山图  Y",OpenGreatWild,"选择兽巢，查看遗材再生与危险程度。");
-        else Order(31,138,"山野妖兽",()=>OpenField(6),"查看本界出没的妖兽。");
+        Order(31,138,inside?"山图  Y":"十万大山  Y",OpenGreatWild,"查看山界的界门、兽巢和妖兽。");
         Order(171,130,"停步  Z",()=>ControlKey(Key.Z),"右键走位，按 Z 停步。停步后可拾取遗材。");
         if(inside)Order(303,143,"拾取遗材",()=>OrderResult(world.GatherWild(p),"遗材已收入储物袋"),"停在巢穴三格内，拾取妖兽留下的材料。");
         else Order(303,143,"储物袋",()=>{FocusControl(p);OpenPouch();},"查看狩猎所得的百工材料与灵石。");

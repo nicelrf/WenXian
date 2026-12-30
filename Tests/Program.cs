@@ -12,7 +12,9 @@ if(argsMap.ContainsKey("--produce-audit")){World.AuditProduction(settings,argsMa
 if(argsMap.ContainsKey("--livelihood-survey")){World.SurveyLivelihood(settings,Option("seed",418),Option("population",300),Option("size",128),Option("years",30),argsMap.ContainsKey("--cluster"));return;}
 int count=0;
 void Check(bool good,string note){if(!good)throw new Exception(note);++count;Console.WriteLine("PASS   "+note);}
+if(argsMap.ContainsKey("--livelihood")){World.CheckLivelihood(settings,Check);Console.WriteLine($"{count} livelihood checks passed");return;}
 if(argsMap.ContainsKey("--narrative")){World.CheckNarrative(settings,Check);Console.WriteLine($"{count} narrative checks passed");return;}
+if(argsMap.ContainsKey("--knowledge")){World.CheckKnowledge(settings,Check);Console.WriteLine($"{count} knowledge checks passed");return;}
 if(argsMap.ContainsKey("--reunions")){World.CheckReunions(settings,Check);Console.WriteLine($"{count} reunion checks passed");return;}
 if(argsMap.ContainsKey("--herb-journey")){World.CheckHerbJourney(settings,Check);Console.WriteLine($"{count} herb journey checks passed");return;}
 if(argsMap.ContainsKey("--treasury")){TreasuryTests.Run(settings,Check);World.CheckTreasuryExchange(settings,Check);PillFateTests.Run(settings,Check);Console.WriteLine($"{count} treasury checks passed");return;}
@@ -90,6 +92,7 @@ if(argsMap.ContainsKey("--social-nature")){CheckSocialNature(settings,Check,outp
 if(argsMap.ContainsKey("--outing-survey")){SurveyOutings(settings,Check,Option("years",12),Option("seed",418),Option("population",180));return;}
 if(argsMap.ContainsKey("--ramble-survey")){World.SurveyRambles(settings,Check,Option("years",20),Option("seed",777),Option("population",245));return;}
 if(argsMap.ContainsKey("--rambles")){World.CheckRambles(settings,Check);Console.WriteLine($"{count} ramble checks passed");return;}
+if(argsMap.ContainsKey("--passages")){World.CheckPassages(settings,Check);Console.WriteLine($"{count} passage checks passed");return;}
 if(argsMap.ContainsKey("--leisure-ground")){World.CheckLeisureGround(settings,Check);Console.WriteLine($"{count} leisure ground checks passed");return;}
 void TestOutings(){
     CheckOutingSect(settings,Check);
@@ -202,7 +205,7 @@ if(argsMap.ContainsKey("--court-lives")){
     int courtSeed=Option("seed",fast?184:418),size=fast?192:128;
     var startRules=new Dictionary<string,double>(settings.Default);
     if(fast){
-        startRules["visitorLine"]=160;startRules["purse"]=1000;startRules["stipend"]=20;
+        startRules["visitorLine"]=160;startRules["purse"]=1000;
         startRules["life0"]=70;startRules["life1"]=50;startRules["life2"]=100;
         startRules["sectChance"]=10;startRules["annual"]=250;startRules["buildMonths"]=3;
     }

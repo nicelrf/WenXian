@@ -44,5 +44,21 @@ static class TimelineTests {
         }
         using(var worker=new TimelineWorker()){worker.Start(w,1,90);}
         check(Storage.Hash(w)==Storage.Hash(reference),"timeline shutdown joins an in-flight job");
+        using(var worker=new TimelineWorker()){
+            int committed=0;
+            long start=w.Tick;
+            worker.TickCompleted=(tick,_)=>{
+                if(tick!=start+(++committed))throw new Exception("unexpected completed tick");
+                if(committed==7)worker.RequestYield();
+            };
+            const int batch=120;
+            worker.Start(w,batch,Timeout.Infinite,yieldAtMonth:false);
+            int remaining=worker.Result();
+            check(remaining==batch-7&&committed==7&&w.Tick==start+7,"fast timeline handles input after a complete tick");
+            worker.Start(w,remaining,Timeout.Infinite,yieldAtMonth:false);
+            check(worker.Result()==0&&committed==batch&&w.Tick==start+batch,"fast timeline crosses settlements without dropping ticks");
+            reference.Advance(batch);
+            check(Storage.Hash(w)==Storage.Hash(reference),"fast timeline matches direct advance after input and catch-up");
+        }
     }
 }

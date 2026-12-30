@@ -85,8 +85,8 @@ public partial class Main {
                     world.Advance(10);Press(Key.F3);break;
                 case 41:ClickGroup("山野与矿脉");break;
                 case 42:
-                    Expect(group=="山野与矿脉"&&rows.Count(r=>r.Group==group)==9&&world.I("mineDensity")==3200&&
-                        rows.Any(r=>r.Group==group&&r.Id=="buildWage")&&world.I("buildWage")==60,"nine field settings, default density and construction wage");
+                    Expect(group=="山野与矿脉"&&rows.Count(r=>r.Group==group)==10&&rows.Any(r=>r.Group==group&&r.Id=="mineWill")&&world.I("mineDensity")==3200&&
+                        rows.Any(r=>r.Group==group&&r.Id=="buildWage")&&world.I("buildWage")==60,"field settings, personal mining, default density and construction wage");
                     Snapshot("field-rules");break;
                 case 43:
                     ClickGroup("营建与洞府");break;

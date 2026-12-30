@@ -64,13 +64,13 @@ public sealed partial class World {
         if(p.DarkPath)return new(V.Lucid);
         if(p.GriefUntil>Tick&&p.Teacher!=0)return new(V.Grief);
         if(p.Ties?.Cases is {} cases)foreach(var d in cases){
-            if(!d.Active||d.Known>Tick||d.Master!=0&&Get(d.Master)!=null)continue;
+            if(!d.Active||d.Known>Tick||d.Master!=0&&!p.KnowsDeath(d.Master))continue;
             if(d.Proof is {} proof)return proof.Role==LostBond.Master?new(V.Blood,Who(d.Target),d.Target):new(V.None,BloodThought(p,d));
             if(d.Master!=0)return new(V.None,$"师父临终托付的事，还得找{Who(d.Target)}问个明白。");
             if(d.Severity>=3)return new(V.Resent,Who(d.Target),d.Target);
         }
         if(p.Left(Tick)<=I("legacy")){
-            foreach(int id in p.Arts)if(Laws[id].Holders==1)return new(V.Legacy,Laws[id].Name);
+            foreach(int id in p.Arts)if(AwaitingPupil(p,id))return new(V.Legacy,Laws[id].Name);
             return new(V.Late);
         }
         if(p.InjuryUntil>Tick)return new(V.OldWound);
@@ -97,14 +97,14 @@ public sealed partial class World {
             return id==p.Teacher?new(V.Grief):new(V.Remember,Who(id),id);
         }
         if(p.Wards is {Count:>0} children)return new(V.None,$"等{children[0].Name}长大，会愿意走我这条路么？");
-        if(p.Family?.Mate>0&&Get(p.Family.Mate) is {} mate)return new(V.Companion,mate.Name,mate.Id);
-        if(p.Friend!=0&&Get(p.Friend) is {} friend&&!Shuns(p,friend.Id)){
-            if(Owed(p,friend.Id)!=null)return new(V.Owe,friend.Name,friend.Id);
-            if(friend.Id==p.Teacher)return new(V.Teacher);
-            if(friend.Teacher==p.Id)return new(V.None,$"下次指点{friend.Name}，得留些余地让徒儿自己悟。");
-            return new(V.Friend,friend.Name,friend.Id);
+        if(p.Family?.Mate>0&&!p.KnowsDeath(p.Family.Mate))return new(V.Companion,Who(p.Family.Mate),p.Family.Mate);
+        if(p.KnowsPerson(p.Friend)&&!p.KnowsDeath(p.Friend)&&!Shuns(p,p.Friend)){
+            if(Owed(p,p.Friend)!=null)return new(V.Owe,Who(p.Friend),p.Friend);
+            if(p.Friend==p.Teacher)return new(V.Teacher);
+            if(p.Pupils.Contains(p.Friend))return new(V.None,$"下次指点{Who(p.Friend)}，得留些余地让徒儿自己悟。");
+            return new(V.Friend,Who(p.Friend),p.Friend);
         }
-        if(Get(p.Teacher)!=null&&!Shuns(p,p.Teacher))return new(V.Teacher);
+        if(p.Teacher>0&&!p.KnowsDeath(p.Teacher)&&!Shuns(p,p.Teacher))return new(V.Teacher);
         if(p.Teacher==0)return new(V.Alone);
         if(p.Friend==0)return new(V.Confidant);
         return null;

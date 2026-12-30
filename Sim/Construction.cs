@@ -29,6 +29,13 @@ public sealed partial class Sect {
 }
 
 public sealed partial class World {
+    // The crew works on the reserved foundation. It is not yet habitable.
+    // Keep the exterior approach for entry, departure and wage validation.
+    Interior? WorksiteAt(Actor p){
+        if(p.Act==Work.Construct&&!p.Moving&&p.Encounter==null&&MemberOf(p) is {} court&&
+            court.SiteWork is {} job&&job.Builder==p.Id&&InPassage(Area[p.Site],p.X,p.Y))return new(court.Site,job.Plot);
+        return null;
+    }
     bool ReadyToBuild(Actor p,int map)=>!IsPossessed(p)&&p.End>Tick&&Free(p)&&p.Act is Work.Rest or Work.Meditate&&
         p.Plan==null&&p.Party==null&&!InCampaign(p)&&!p.Mind.Guided&&!p.Refining&&!AtBench(p)&&MemberOf(p)?.Orders.ContainsKey(p.Id)!=true&&p.TaskMine<0&&p.Cargo.Count==0&&!p.Guard&&
         p.Alert==null&&p.RescueBank<0&&p.WarReturn==0&&!OutdoorPost(p)&&OnMap(p)==map;

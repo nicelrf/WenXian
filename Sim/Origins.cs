@@ -122,6 +122,7 @@ public sealed partial class World {
         if(a.Child)return "尚未成年";
         if(a.Refining)return "正在炼化筑基丹";
         if(!Free(a)||a.Plan!=null||Get(a.Id)!=a)return "须先结束行程、约定或手头要事";
+        if(OnPassage(a))return PassageNotice;
         if(a.End<=Tick+RefiningTicks)return "余寿不足以完成炼化";
         return "";
     }

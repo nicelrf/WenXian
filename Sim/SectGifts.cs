@@ -95,7 +95,7 @@ public sealed partial class World {
         issue=BeginGiftTrip(s,trip,site,$"奉{s.Name}之命，携{gift.Amount}枚灵石前往{peer.Name}库房{purpose}（{trip.Travel}）");
         if(issue!="")return issue;
         p.Journey=1;p.Depth=0;p.Focus=site;
-        Local[p.Site].Remove(p);
+        RemoveLocal(p);
         p.GiftFrom=s;s.Gift=gift;
         s.Stones-=gift.Amount;
         PostVault(s,-gift.Amount,"送礼予"+peer.Name,p.Id);

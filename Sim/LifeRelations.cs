@@ -107,10 +107,11 @@ public sealed partial class World {
                     Include(id,memories.Any(m=>m.Kind==Grace.Absence&&m.Returned==0)?"失约":"失约已解",LifeCircle.Feud);
             }
         }
+        if(p.Heard!=null)foreach(int id in p.Heard.Keys)Include(id,"听说过");
         if(p.Ties?.Cases!=null)foreach(var d in p.Ties.Cases){
             if(d.Known>Tick)continue;
             string state=d.Master>0?"师嘱":d.State==Response.Severed?"断交":
-                d.Active&&Get(d.Target)!=null?d.PersonalFeud?"仇人":d.Cause==Offense.Absence?"失约":"纠葛":
+                d.Active&&!p.KnowsDeath(d.Target)?d.PersonalFeud?"仇人":d.Cause==Offense.Absence?"失约":"纠葛":
                 d.Cause==Offense.Absence?d.State is Response.Forgiven or Response.Paid?"失约已解":"曾失约":"旧怨";
             Include(d.Target,state,LifeCircle.Feud);
         }
@@ -123,7 +124,7 @@ public sealed partial class World {
             int id=pair.Key;
             var (title,circles)=pair.Value;
             var seen=facts.GetValueOrDefault(id);
-            if(title=="")title=p.Links.ContainsKey(id)?p.Friend==id?"好友":"相识":"往事所及";
+            if(title=="")title=p.KnowsPerson(id)?p.Friend==id?"好友":"相识":"往事所及";
             return new LifeContact(id,title,circles,Get(id)!=null,seen.count,seen.first,seen.last);
         }).ToArray();
     }

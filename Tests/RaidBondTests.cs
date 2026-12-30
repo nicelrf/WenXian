@@ -49,7 +49,7 @@ public sealed partial class World {
     static void CheckGrownKin(Rules rules,Action<bool,string> check){
         var w=new World(418,0,rules,new(rules.Default){
             ["visitors"]=0,["risk"]=0,["shopChance"]=0,["sectChance"]=0,["artisanRate"]=0,["insight"]=0,
-            ["harmChance"]=10,["raidRate"]=100,["plunder"]=0,["stipend"]=0
+            ["harmChance"]=10,["raidRate"]=100,["plunder"]=0
         });
         var father=w.SpawnOnLand(0,new BirthPlan{Woman=false});
         var mother=w.SpawnOnLand(0,new BirthPlan{Woman=true});
@@ -75,17 +75,20 @@ public sealed partial class World {
         var f=new MindFrame();w.Observe(a,f);
         check(new[]{Talk,Teach,Learn,Seek,Visit,Aid,Keep,Invite,Plea,Summon,Court,Raise}.All(k=>
             f.Block(k)==Inhibit.Solitary&&!w.Receptive(a,k))&&!w.CanAsk(a,b)&&!w.CanAsk(b,a)&&
-            !w.SendLetter(a,b,f)&&!w.SendLetter(b,a,f),"心魔满层不主动、不应约，鼓励赴约也不能绕过");
+            !w.SendLetter(a,b,f)&&w.SendLetter(b,a,f)&&a.Plan==null,"心魔满层不主动，旁人仍可寄信，信未抵达尚无应约");
+        w.BreakPromise(b.Invitation!,b,"取消拜访");b.Mind.Again[(int)Keep]=0;
         w.Haunt(a,-1,"测试");
         check(!Solitary(a)&&w.SendLetter(b,a,f),"退至九层又能收到拜帖");
         w.Haunt(a,1,"测试");
-        check(a.Plan==null&&b.Plan==null&&!b.Corresponding,"收信人入魔，来访者即刻放下拜帖");
+        check(a.Plan==null&&b.Corresponding,"收信人入魔不会隔空撤回在途拜帖");
+        w.Advance(b.Invitation!.Reply-w.Tick);
+        check(a.Incoming==null&&b.Invitation?.Host!=a.Id,"拜帖到达时，入魔者不应约");
 
         w=sample(423,3);a=w.Get(1)!;b=w.Get(2)!;
         var mark=w.Get(5)!;w.Haunt(mark,10,"测试");
         check(w.SeekPlunder(a)&&a.Party is {Subject:5,Asked.Count:3},"独行宝主照常会遭多人围劫");
         w.Haunt(b,10,"测试");
-        check(a.Party is {Asked.Count:2} party&&!party.Asked.Contains(b.Id),"收信人入魔，仅撤去给他的邀约");
+        check(a.Party is {Asked.Count:3} party&&party.Asked.Contains(b.Id),"收信人入魔时，在途同行邀约不被隔空撤回");
         w.Haunt(a,10,"测试");
         check(a.Party==null&&w.Outings.Count==0&&a.Act==Rest,"发起人入魔，撤销整队邀约");
 
@@ -111,7 +114,8 @@ public sealed partial class World {
 
         w=sample(418,3);a=w.Get(1)!;b=w.Get(2)!;
         w.Set(b,Heal,Year,"负伤");w.Attune(b,Plea,1);w.Forced(b,Heal);w.NotifyWound(b);
-        bool sent=a.Alert!=null&&b.Mind.Request!=null;
+        bool sent=a.Alert==null&&b.Mind.Request!=null;
+        if(sent)w.Advance(b.Mind.Request!.Delivered-w.Tick);
         w.Haunt(a,10,"测试");
         check(sent&&a.Alert==null&&b.Mind.Request==null&&b.Mind.Rescuer==0,"收到求援后入魔，解除救援约定");
         w.Haunt(a,-1,"测试");w.Haunt(b,10,"测试");w.Forced(b,Heal);w.NotifyWound(b);

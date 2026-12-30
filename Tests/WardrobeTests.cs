@@ -5,7 +5,7 @@ static class WardrobeTests {
     public static void Run(Rules schema,Action<bool,string> check){
         World Fresh(int enthusiasm=0)=>new(418,0,schema,new(schema.Default){
             ["robeShare"]=enthusiasm,["visitors"]=0,["shopChance"]=0,["sectChance"]=0,
-            ["pillPrice"]=10,["stipend"]=0,["insight"]=0,["artisanRate"]=0
+            ["pillPrice"]=10,["insight"]=0,["artisanRate"]=0
         });
         World Round(World w)=>Storage.Decode(Storage.Encode(w),schema);
         void Reject(Action act,string message){

@@ -164,8 +164,17 @@ public partial class Main
             if(sect==null&&world.IndoorAt(p) is {Room:null} lodging&&
                 world.Caves.TryGetValue(lodging.Site,out var homeCave)&&homeCave.Owner>0&&homeCave.Owner!=p.Id&&
                 world.CaveAccess(p,homeCave))home="借居   "+world.Who(homeCave.Owner)+"的洞府";
-            T(x,541,home,16,mute,w-4);
-            if(ProfileHover(x,515,w,43))ProfileNote(home,"出身   "+world.Place(p.Birthplace),location);
+            bool needsHome=world.Wild&&!p.Child;
+            int span=needsHome?w-155:w;
+            T(x,541,home,16,mute,span-4);
+            if(ProfileHover(x,515,span,43))ProfileNote(home,"出身   "+world.Place(p.Birthplace),location);
+            if(needsHome){
+                var needs=world.CultivationNeeds(p);
+                bool hot=Hit(end-155,515,155,41,()=>OpenField());
+                T(end,541,"修仙压力  "+needs.Total+"  ›",17,hot?ink:needs.Total>=75?red:jade,155,2,true);
+                if(hot)ProfileNote("修仙压力   "+needs.Total+" / 100",
+                    $"居所压力 {needs.Housing}    灵石压力 {needs.Stones}    寿限压力 {needs.Time}\n"+world.SavingFor(p),"查看山野见闻 · 修士行止");
+            }
         }
         JadeDivider(x,557,w);
         LatestThought(p);
@@ -446,7 +455,7 @@ public partial class Main
         if(bondList?.Friends.Contains(id)==true)return "挚友";
         int visits=p.Links.TryGetValue(id,out var bond)?bond.ChildhoodMeetings:0;
         if(visits>=World.FriendsAfter)return "儿时好友";
-        return p.Friend==id?"好友":visits>0?"玩伴":"相识";
+        return !p.KnowsPerson(id)?p.Heard?.ContainsKey(id)==true?"听说过":"未相识":p.Friend==id?"好友":visits>0?"玩伴":"相识";
     }
 
     void ProfileArts(Actor p){

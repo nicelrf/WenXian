@@ -19,15 +19,21 @@ public sealed class Mine {
     [JsonIgnore] public string Name=>(Size switch{0=>"小型",1=>"中型",_=>"大型"})+"次中上极"[Grade]+"品灵石矿";
 }
 public sealed partial class Actor {
-    public int InMine=-1,QueueMine=-1,TaskMine=-1,Shift,Percent,Employer=-1,Worked,ShiftStones;
+    [field:JsonInclude,JsonPropertyName("inMine")]
+    [JsonIgnore,JsonPropertyName(nameof(InMine))] public int InMine {get;set{field=value;ChangedActivity();}}=-1;
+    [field:JsonInclude,JsonPropertyName("queueMine")]
+    [JsonIgnore,JsonPropertyName(nameof(QueueMine))] public int QueueMine {get;set{field=value;ChangedActivity();}}=-1;
+    public int TaskMine=-1,Shift,Percent,Employer=-1,Worked,ShiftStones;
     public long MineFraction,LastSurvey;
     public long MineRetryAt;
-    public bool Trapped,Seize,Guard;
+    [field:JsonInclude,JsonPropertyName("trapped")]
+    [JsonIgnore,JsonPropertyName(nameof(Trapped))] public bool Trapped {get;set{field=value;ChangedActivity();}}
+    public bool Seize,Guard;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool MineExitPending;
-    [JsonIgnore] internal long MineExitedAt=-1;
+    [JsonIgnore] internal long MineExitedAt {get;set{field=value;ChangedActivity();}}=-1;
     public List<Cargo> Cargo=[];
     // Present only during the same-tick transaction. Navigation keeps the outside foot.
-    [JsonIgnore] internal Interior? Unloading;
+    [JsonIgnore] internal Interior? Unloading {get;set{field=value;ChangedActivity();}}
     public Dictionary<int,MiningDecision> Reports=[];
     public int Assault=-1;
 }
@@ -56,7 +62,6 @@ public sealed partial class World {
     public SortedDictionary<int,Mine> Mines=[];
     internal int MineFlagRevision;
     // Count commitments before departure, including orders issued earlier this tick.
-    // A short inbound queue leaves the mouth free for workers coming out.
     long countedApproaches=-1;
     void CountMineTrips(){
         if(countedApproaches==Tick)return;
@@ -68,8 +73,18 @@ public sealed partial class World {
     }
     bool RoomForShift(Mine v){
         CountMineTrips();
-        return v.Approaching+v.Queue.Count<=(v.Capacity-1)/3&&
-            v.Workers.Count+v.Queue.Count+v.Approaching<v.Capacity;
+        // Reserve work positions, not space on the road to the mine.
+        return v.Workers.Count+v.Queue.Count+v.Approaching<v.Capacity;
+    }
+    bool MineApproachOnFoot(Actor p)=>p.TaskMine>=0&&p.Act==Work.Wander&&p.Mode==Way.Field&&
+        p.Target>=0&&p.OwnJourney&&p.Party==null&&p.AirStep<0&&!IsPossessed(p)&&
+        Mines.TryGetValue(p.TaskMine,out var shift)&&shift.Mouth==p.Target;
+    bool AtMineDoor(Actor p,int mouth,double x,double y){
+        int map=Area[mouth];
+        if(map!=Area[p.Site])return false;
+        var door=Sites[mouth];
+        return CellsApart(x-door.X,y-door.Y)<=1.5&&Maps[map].LandSegment(x,y,door.X,door.Y)&&
+            GroundClear(map,x,y,door.X,door.Y)&&!ArrayWall(map,x,y,door.X,door.Y,p);
     }
     void RestMineRoute(Actor p){
         p.TaskMine=-1;p.Guard=p.Seize=false;
@@ -292,9 +307,9 @@ public sealed partial class World {
         FactOf(attacker,Deed.Membership,"击退守矿修士"+guard.Name+"，继续争夺矿口");
     }
     public bool QueueShift(Actor p,Mine v,bool accept){
-        if(!Free(p)||p.Plan!=null||p.Site!=v.Mouth||p.QueueMine>=0||v.Remaining==0||v.Banned.Contains(p.Id)||
+        if(!Free(p)||p.Plan!=null||p.Site!=v.Mouth||p.QueueMine>=0||v.Workers.Count>=v.Capacity||v.Remaining==0||v.Banned.Contains(p.Id)||
             (MemberOf(p) is {} s?!v.Flags.Contains(s.Site):v.Flags.Count>0&&!accept))return false;
-        p.QueueMine=v.Site;p.Percent=v.Quote;v.Queue.Add(p.Id);Set(p,Work.Rest,Month,"在矿洞入口等候空位");return true;
+        p.QueueMine=v.Site;p.Percent=v.Quote;v.Queue.Add(p.Id);Set(p,Work.Rest,1,"抵达矿口，登记本班矿位");return true;
     }
     double QuoteWill(Actor p,double basis){
         var n=p.Temper;
@@ -308,20 +323,31 @@ public sealed partial class World {
                 (MemberOf(p) is {} s?v.Flags.Contains(s.Site):p.Percent==v.Quote||Chance(QuoteWill(p,95-v.Quote)))){
                 p.Percent=v.Quote;continue;
             }
-            v.Queue.Remove(id);if(p!=null)p.QueueMine=-1;
+            v.Queue.Remove(id);
+            if(p!=null)p.QueueMine=-1;
         }
         while(v.Workers.Count<v.Capacity&&v.Queue.Count>0){
             int id=0,idx=v.Flags.IndexOf(v.Last);
-            for(int i=1;i<=v.Flags.Count;i++){
+            for(int i=1;id==0&&i<=v.Flags.Count;i++){
                 int flag=v.Flags[(idx+i)%v.Flags.Count];
                 id=v.Queue.Find(x=>MemberOf(Get(x)!)?.Site==flag);
                 if(id>0){v.Last=flag;break;}
             }
-            if(id==0)id=v.Queue[0];v.Queue.Remove(id);v.Workers.Add(id);
-            var p=Get(id)!;p.QueueMine=-1;p.InMine=v.Site;p.Employer=MemberOf(p)?.Site??-1;
+            if(id==0)id=v.Queue[0];
+            var p=Get(id)!;
+            v.Queue.Remove(id);v.Workers.Add(id);
+            p.QueueMine=-1;p.InMine=v.Site;p.Employer=MemberOf(p)?.Site??-1;
             p.Percent=p.Employer<0?v.Flags.Count==0?0:v.Quote:70;p.Shift=p.ShiftStones=0;
             Set(p,Work.Rest,3*Month,"从山脚入洞采矿");
         }
+        // Only simultaneous applications compete, retaining the joint
+        // operators' rotation. Nobody queues outside for a later shift.
+        foreach(int id in v.Queue){
+            var p=Get(id)!;p.QueueMine=-1;
+            if(!IsPossessed(p))RestMineRoute(p);
+            Set(p,Work.Rest,1,"这班矿位已满，另谋生计");
+        }
+        v.Queue.Clear();
     }
     // FinishShift removes the active miner. Keep the original worker order
     // until this pass ends, without allocating a snapshot for every deposit.
@@ -364,18 +390,21 @@ public sealed partial class World {
     }
     void LeaveMine(Actor p){
         if(Mines.TryGetValue(p.InMine,out var v))v.Workers.Remove(p.Id);
-        if(Mines.TryGetValue(p.QueueMine,out var q))q.Queue.Remove(p.Id);
+        if(Mines.TryGetValue(p.QueueMine,out var q)){
+            q.Queue.Remove(p.Id);
+        }
         p.QueueMine=p.InMine=-1;p.Trapped=p.MineExitPending=false;
     }
     public void FinishShift(Actor p,Mine v){
         if(p.InMine!=v.Site)return;
         p.MineExitPending=true;
-        if(!p.Trapped)p.Why="采掘已结束，在洞内等候出口空位";
+        if(!p.Trapped)p.Why="采掘已结束，准备出洞交割";
     }
     void WorkMineExits(){
         foreach(var mine in Mines.Values){
-            if(mine.Mouth<0||(Tick+mine.Site)%4!=0)continue;
-            foreach(int id in mine.Workers){
+            if(mine.Mouth<0||mine.Workers.Count==0)continue;
+            shiftWorkers.Clear();shiftWorkers.AddRange(mine.Workers);
+            foreach(int id in shiftWorkers){
                 if(Get(id) is not {MineExitPending:true,Trapped:false} person)continue;
                 if(MineExitFoot(person,mine,out var foot)){
                     int map=Area[mine.Mouth];
@@ -383,7 +412,6 @@ public sealed partial class World {
                     person.MineExitedAt=Tick;
                     CompleteMineShift(person,mine);
                 }
-                break;
             }
         }
     }
@@ -507,17 +535,27 @@ public sealed partial class World {
         if(AtSect(p,s))Broadcast(s,n);
         else if(CanMessage(p,leader.Site)){
             if(!FieldMail.Any(l=>l.Report==s.Site&&l.Mine?.Site==n.Site&&SameMine(l.Mine,n)))
-                FieldMail.Add(new(leader.Id,Tick+HelpDelay(p,leader),Mine:n,Report:s.Site));
+                FieldMail.Add(new(leader.Id,Tick+HelpDelay(p,leader),Mine:n,Report:s.Site,From:p.Id));
         }else if(Free(p)&&p.Cargo.Count==0)Go(p,s.Site,"回宗禀报灵石矿脉");
     }
     void Broadcast(Sect s,MineNews n,bool relay=true){
         if(s.Intel.TryGetValue(n.Site,out var old)&&(old.Seen>n.Seen||old.Seen==n.Seen&&SameMine(old,n)))return;
         if(old!=null&&old.Flags.Contains(s.Site)&&!n.Flags.Contains(s.Site)&&Sects.TryGetValue(n.Owner,out var rival))Conflict(s,rival,"夺矿换旗",n.Mouth);
         s.Intel[n.Site]=n;
-        foreach(int id in s.Roster)if(Get(id) is {} p)LearnMine(p,n);
+        // The sect archive is not every disciple's personal memory.
+        if(Get(s.Leader) is not {} sender)return;
+        LearnMine(sender,n);
+        foreach(int id in s.Roster){
+            if(id==sender.Id||Get(id) is not {} p||!CanMessage(sender,p.Site)||
+                p.Prospects.TryGetValue(n.Site,out var seen)&&SameMine(n,seen)||
+                FieldMail.Any(l=>l.Bulletin==s.Id&&l.To==id&&l.Mine?.Site==n.Site&&SameMine(l.Mine,n)))continue;
+            FieldMail.Add(new(id,Tick+HelpDelay(sender,p),Mine:n,From:sender.Id,Bulletin:s.Id));
+        }
         if(relay&&LeagueOf(s) is {} alliance){
             foreach(int peer in alliance.Members.Keys)
-                if(peer!=s.Id&&CourtById(peer) is {} ally)Broadcast(ally,n,false);
+                if(peer!=s.Id&&CourtById(peer) is {} ally&&Get(ally.Leader) is {} chief&&CanMessage(sender,chief.Site)&&
+                    (!ally.Intel.TryGetValue(n.Site,out var known)||known.Seen<n.Seen))
+                    FieldMail.Add(new(chief.Id,Tick+HelpDelay(sender,chief),Mine:n,Report:ally.Site,From:sender.Id,Relay:false));
         }
         // A newer observation of the same flag is not a fresh provocation.
         if((old==null||old.Owner!=n.Owner||!old.Flags.SequenceEqual(n.Flags))&&Area[n.Site]==Area[s.Site]&&
@@ -588,33 +626,52 @@ public sealed partial class World {
         if(dest<0||!Go(p,dest,"奉命巡山探矿",JourneyPurpose.Mining))return false;
         p.LastSurvey=Tick;return true;
     }
-    bool HandleMineIntent(Actor p){
-        if(p.QueueMine>=0){Set(p,Work.Rest,Month,"洞口等候");return true;}
+    bool HandleMineIntent(Actor p,bool allowSurvey=true){
+        if(p.QueueMine>=0){Set(p,Work.Rest,1,"抵达矿口，登记本班矿位");return true;}
         if(p.MineRetryAt>Tick)return false;
         foreach(var load in p.Cargo)if(load.Recipient>=0)return false;
         if(p.TaskMine<0){
-            int budget=MineBudget(p);
-            double desire=(p.Available<(p.Rank==0?250:100)?33:7)/(1+Math.Max(0,p.Worked-budget)/(double)budget);
             var s=MemberOf(p);
             bool forced=s!=null&&RequiredDuty(s,p);
-            // Keep the personal inclination roll even when an obligation overrides it.
-            if(!Chance(desire)&&!forced)return false;
+            int pressure=StonePressure(p,StoneTarget(p));
+            if(!forced){
+                int budget=MineBudget(p);
+                bool exposed=p.Rank>0&&HousingPressure(p)==100;
+                double desire=pressure==0?C("mineWill")*.08:
+                    Odds(C("mineWill"),(pressure-50)/85d+(exposed?.85:0)+(p.Worked>0&&p.Worked<budget?.75:0));
+                desire=PersonalChance(desire,50+(p.Values[2]-50)*.10,50+(p.Temper.Discipline+p.Temper.Prudence-100)*.12);
+                // A poor worker may take an extra quarter while already on
+                // site. Keep the personality budget and the usual taper.
+                int extra=pressure>0&&p.Worked>0?3*Month*pressure/100:0;
+                if(!Chance(desire/(1+Math.Max(0,p.Worked-budget-extra)*2d/budget)))return false;
+            }
             MineNews? known=null;double best=0;
             foreach(var n in p.Prospects.Values){
                 if(n.Mouth<0||s!=null&&!n.Flags.Contains(s.Site)&&!(forced&&n.Flags.Length==0)||
                    !Mines.TryGetValue(n.Site,out var stock)||stock.Remaining<=0||stock.Banned.Contains(p.Id)||
-                   !RoomForShift(stock)||!CanBringOre(p,stock,s)||Next(p,n.Mouth)<0)continue;
-                double score=(1<<n.Grade)/(1+Distance(p.Site,n.Mouth)/40d);
+                   stock.Mouth<0||!CanBringOre(p,stock,s)||Next(p,n.Mouth)<0)continue;
+                if(!RoomForShift(stock))continue;
+                double income=MineYield(p,stock)*(s!=null?.3:n.Flags.Length==0?1:1-stock.Quote/100d);
+                if(income<=0&&!forced)continue;
+                double score=income/(1+Distance(p.Site,n.Mouth)/12d)/(1+(stock.Workers.Count+stock.Approaching)/(double)stock.Capacity);
                 if(known==null||score>best){known=n;best=score;}
             }
-            if(known==null)return false;
+            if(known==null)return allowSurvey&&!forced&&pressure>0&&s==null&&SeekOre(p);
             p.TaskMine=known.Site;p.Seize=p.Guard=false;
-            Mines[known.Site].Approaching++;
+            if(p.Site!=known.Mouth)Mines[known.Site].Approaching++;
         }
         if(!Mines.TryGetValue(p.TaskMine,out var v)||v.Mouth<0||v.Remaining<=0){p.TaskMine=-1;return false;}
         if(p.Site!=v.Mouth){
-            if(Go(p,v.Mouth,"前往山脚矿洞",JourneyPurpose.Mining))return true;
-            RestMineRoute(p);return false;
+            // An exit can lie in the adjacent cell. Use the actual foot,
+            // never a second trip through the exact centre of the doorway.
+            if(AtMineDoor(p,v.Mouth,p.X,p.Y)&&!p.Guard&&!p.Seize&&(MemberOf(p) is not {} court||v.Flags.Contains(court.Site))){
+                LeaveDesk(p);p.Site=v.Mouth;KeepFoot(p);
+                if(!p.Settled)p.Home=WildHome(p);
+            }else{
+                string motive=p.Guard||p.Seize||MemberOf(p)!=null||p.Available>=StoneTarget(p)?"":"为"+SavingsPurpose(p)+"筹资，";
+                if(Go(p,v.Mouth,motive+"前往山脚矿洞",JourneyPurpose.Mining))return true;
+                RestMineRoute(p);return false;
+            }
         }
         p.TaskMine=-1;
         if(MemberOf(p) is {} owner&&!v.Flags.Contains(owner.Site)){

@@ -6,7 +6,7 @@ static class WorldHistoryTests {
         const int side=96,center=48*side+48;
         var config=new Dictionary<string,double>(rules.Default){
             ["visitors"]=0,["sectChance"]=0,["shopChance"]=0,["artisanRate"]=0,["risk"]=0,
-            ["settle"]=0,["insight"]=0,["stipend"]=0,["warMuster"]=2,["warDuration"]=3
+            ["settle"]=0,["insight"]=0,["warMuster"]=2,["warDuration"]=3
         };
         Region Board(int index=0,bool ore=false){
             var cells=Enumerable.Repeat((byte)1,side*side).ToArray();

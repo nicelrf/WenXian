@@ -4,7 +4,10 @@ namespace WenXian.Sim;
 
 public sealed partial class Actor {
     // Missing distance, in cells. One li of escape counts as one cell.
-    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public double ToolSpent,EscapeSpent;
+    [field:JsonInclude,JsonPropertyName("toolSpent"),JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonIgnore,JsonPropertyName(nameof(ToolSpent))] public double ToolSpent {get;set{field=value;Wake();}}
+    [field:JsonInclude,JsonPropertyName("escapeSpent"),JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonIgnore,JsonPropertyName(nameof(EscapeSpent))] public double EscapeSpent {get;set{field=value;Wake();}}
     [JsonIgnore] internal long FlightSpentAt=-1;
 }
 

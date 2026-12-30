@@ -64,14 +64,16 @@ public sealed partial class World {
         }
         bool personal=total>0||brush;
         uint roll=IdentityRoll(Seed,p.Id,unchecked((int)(Tick/Month)+57181));
-        p.NextProduce=Tick+Month*(personal?1:9);
+        int pressure=StonePressure(p,StoneTarget(p));
+        p.NextProduce=Tick+Month*(personal?1:pressure>0?4:9);
         if(!personal){
             // Only take a speculative gathering trip with room to sell a
             // surplus. Never keep taking a loss on an already full satchel.
-            if(p.Withhold||j.Paused||p.Available>Math.Max(30,I("pillCost"))||
-                HasSurplusSupplies(p.Bag)||p.Shop.Project!=null||p.SavedRecipe!=0||NeedsRestoring(p))return false;
+            if(p.Withhold||j.Paused||pressure==0&&p.Available>Math.Max(30,I("pillCost"))||
+                p.Shop.Project!=null||p.SavedRecipe!=0||NeedsRestoring(p))return false;
+            if(HasSurplusSupplies(p.Bag)&&(pressure==0||Enumerable.Range(0,4).Count(i=>SupplyStock(p,i).Selling)>=2))return false;
         }
-        int willingness=personal?90:p.Available<10?20:6;
+        int willingness=personal?90:pressure==0?6:20+pressure/3+(p.Aim==Aspiration.Trade?20:0);
         if(roll%100>=willingness*I("produceEffort")/100)return false;
         if(brush&&BuyNearbySupply(p,4,fee))return false;
         if(brush&&p.Bag.Ore>0&&p.Bag.Hide>0)return MakeBrush(p)=="";
@@ -87,7 +89,8 @@ public sealed partial class World {
         int best=int.MaxValue,index=-1;
         for(int n=0;n<localProduce.Count;n++){
             var h=localProduce[n];int i=h.Supply;
-            if(!h.Ready(Tick)||personal&&lack[i]==0||!personal&&(h.Distance2>64||Locked(p,Exchange.FirstSupply+i))||
+            if(!h.Ready(Tick)||PassageCell(map,h.Cell)||personal&&lack[i]==0||!personal&&
+                (h.Distance2>64||Locked(p,Exchange.FirstSupply+i)||SupplyStock(p,i).Selling||Supply(p.Bag,i)>=SupplyTarget(p,i)+3)||
                 h.Distance2>Math.Max(24*24,ProduceRange(p)*ProduceRange(p)*4))continue;
             int cost=h.Distance2+(h.Seen<Tick?25:0)+(h.Kind>=ProduceKind.Grass?36:0)
                 -12*Math.Min(h.Yield,personal?lack[i]:h.Yield);

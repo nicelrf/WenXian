@@ -42,7 +42,8 @@ public sealed partial class World {
     static bool Detour(Work k)=>k is Away or Wander or Stroll or Explore;
     void Admit(Actor writer,Actor recipient,Offense cause,int site){
         var d=new Dispute{Target=writer.Id,Origin=Tick,Site=site,Cause=cause};
-        if(writer.Site==recipient.Site&&!recipient.Moving)HearAdmission(recipient,writer,d);
+        if(!KnownGuest(writer,recipient))return;
+        if(InConversation(writer,recipient))HearAdmission(recipient,writer,d);
         else if(CanMessage(writer,recipient.Site))Dispatch(writer,recipient,d,NoticeKind.Admission);
     }
     void HearAdmission(Actor a,Actor b,Dispute d){

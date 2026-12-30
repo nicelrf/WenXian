@@ -8,7 +8,7 @@ static class PossessionTests {
         byte[] land=Enumerable.Repeat((byte)1,w*w).ToArray();
         Region Map(int id)=>Region.Generate(418,id,w,w,pixels:land);
         World New()=>new(418,0,rules,new(rules.Default){
-            ["visitors"]=0,["sectChance"]=0,["risk"]=0,["stipend"]=0,
+            ["visitors"]=0,["sectChance"]=0,["risk"]=0,
             ["insight"]=0,["chance0"]=100,["accept"]=100,["consent"]=100
         },[Map(0),Map(1)]);
         Actor Add(World world,int at=cell)=>world.SpawnAt(0,at,new BirthPlan{Roots=1});
@@ -48,17 +48,17 @@ static class PossessionTests {
         a.Die(teacher,"试验");
         a.Advance(2*Year);
         check(pupil.Mood==12&&pupil.Goal==2&&pupil.Voice==null&&a.OnMap(pupil)==1&&!pupil.Moving&&pupil.Stones==1400-price&&
-            pupil.History.Count(f=>f.Type==Deed.Grief&&f.Other==master)==1,"丧师不改志、不变心情、不代购、不返乡");
-        b=Round(a,"闻讯之后");
+            !pupil.KnowsDeath(master)&&!pupil.History.Any(f=>f.Type==Deed.Grief&&f.Other==master),"无人跨界报丧，未闻死讯不哀悼、不代购、不返乡");
+        b=Round(a,"未闻死讯");
         a.Advance(Month);for(int i=0;i<Month;i++)b.Advance(1);
         check(Storage.Hash(a)==Storage.Hash(b),"分批与逐刻推进相同");
-        check(b.ReleasePossession()&&b.PossessionNote.Contains("已故")&&b.PossessedId==0,"退出识别师亡不再访师");
+        check(b.ReleasePossession()&&!b.PossessionNote.Contains("已故")&&b.PossessedId==0,"退出附身也不泄漏师亡");
         var q=b.Get(id)!;
         check(q.Mood==12&&q.Goal==2&&q.Voice==voice&&q.VisitWho==0&&q.Act!=Visit,"只恢复原志向、心情和心声");
         check(!b.ReleasePossession()&&b.Possess(q)&&b.ReleasePossession(),"重复退出接管无副作用");
         b=Round(b,"反复进出后");
         q=b.Get(id)!;
-        check(q.Stones==1400-price&&q.Bag.Pills==1&&q.History.Count(f=>f.Type==Deed.Grief&&f.Other==master)==1&&
+        check(q.Stones==1400-price&&q.Bag.Pills==1&&!q.History.Any(f=>f.Type==Deed.Grief&&f.Other==master)&&
             q.History.Count(f=>f.Type==Deed.Cross)==1&&q.Mood==12&&b.Sold==sold+1,"无重复扣费、渡界、悲伤和讣告");
         // A gathering trip can precede a weighted choice. Exercise both paths from the same save.
         var noHerbs=Read(b);
@@ -112,7 +112,7 @@ static class PossessionTests {
         }
         var mate=family.SpawnAt(0,cell,new BirthPlan{Woman=false});
         family.Apply(rules,new(family.Config){["consentChild"]=100});
-        parent.Links[mate.Id]=new(){Like=100,Trust=100};mate.Links[parent.Id]=new(){Like=100,Trust=100};
+        parent.Links[mate.Id]=new(){Like=100,Trust=100};mate.Links[parent.Id]=new(){Like=100,Trust=100};parent.PreviouslyMet(mate);
         mate.Until=50*Year;
         check(family.Possess(parent)&&family.ControlSocial(mate,Court)==""&&parent.Family?.Mate==mate.Id&&mate.Family?.Mate==parent.Id,
             "主动结缘须对方同意");

@@ -3,7 +3,7 @@ namespace WenXian.Sim;
 public sealed partial class World {
     internal static void TestBooks(Rules rules,Action<bool,string> check,string output){
         Dictionary<string,double> config=new(rules.Default){["visitors"]=0,["shopChance"]=0,["insight"]=0,
-            ["artisanRate"]=0,["concede"]=0,["evadeWill"]=0,["duelForce"]=1,["findWear"]=0,["stipend"]=0,["sectChance"]=0};
+            ["artisanRate"]=0,["concede"]=0,["evadeWill"]=0,["duelForce"]=1,["findWear"]=0,["sectChance"]=0};
         World Make(int seed=418)=>new(seed,0,rules,config);
         World Copy(World w)=>Storage.Decode(Storage.Encode(w),rules);
         Actor Add(World w,Discipline path=Discipline.None,int roots=31,bool female=false){

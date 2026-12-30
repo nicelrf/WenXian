@@ -24,8 +24,9 @@ public sealed partial class World {
         return due.Importance*6*personality*C("gratitude")/100;
     }
     double Doubt(Actor a,int id){
-        if(!a.Links.TryGetValue(id,out var b))return 0;
-        double caution=b.WarnedUntil>Tick?25:0;
+        double reported=a.Heard?.GetValueOrDefault(id)?.CautionUntil>Tick?25:0;
+        if(!a.Links.TryGetValue(id,out var b))return reported;
+        double caution=b.WarnedUntil>Tick?25:reported;
         if(b.Memories!=null)foreach(var note in b.Memories)
             if(note.Kind==Grace.Absence&&note.Returned==0&&note.Tick+MemorySpan>Tick){caution+=22;break;}
         return caution;
@@ -44,8 +45,7 @@ public sealed partial class World {
         notes.Insert(0,note);
     }
     bool KnownBeforeRescue(Actor helper,Actor patient)=>
-        Friendly(helper,patient)||Friendly(patient,helper)||
-        helper.Links.ContainsKey(patient.Id)&&patient.Links.ContainsKey(helper.Id);
+        helper.KnowsPerson(patient.Id)&&patient.KnowsPerson(helper.Id);
     void RescueOutcome(Actor helper,Actor patient,bool flight,bool known){
         SharedExperience(helper,patient);
         CourtEncounter(helper,patient,flight?$"{helper.Name}救{patient.Name}返岸":$"{helper.Name}为{patient.Name}疗伤",6,rescue:true);

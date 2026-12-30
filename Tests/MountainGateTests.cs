@@ -36,6 +36,51 @@ public sealed partial class World {
                 survey.MountainGates.All(g=>EdgeDistance(m,survey.Cell(g))==0&&m.Connected(first,survey.Cell(g))),
                 $"种子 {seed} · 边缘门数、每界入口及全山步行连通");
         }
+        var rush=new World(418,0,rules,new(rules.Default){["gateTime"]=1200,["visitors"]=0},
+            maps:[Region.Generate(418,0,128,128)],greatWild:true);
+        int entrance=rush.HumanMountainGates[0],gate=rush.MountainGates[0];
+        var crowd=Enumerable.Range(0,100).Select(_=>rush.SpawnAt(0,rush.Cell(entrance))).ToArray();
+        foreach(var member in crowd)rush.Halt(member,"到达青玉界门");
+        check(crowd.All(p=>rush.Go(p,gate,"入山")&&rush.Passage(p) is {Mode:Way.Gate,GateId:0} c&&
+            c.Start==rush.Tick&&c.Due==rush.Tick+1),"百人同刻抵达同门，普通跨界耗时设到上限也全部立即过门");
+        var wave=Reload(rush);
+        rush.Advance(1);wave.Advance(1);
+        check(crowd.All(p=>p.Site==gate&&rush.Mountains!.Visits[p.Id].Origin==entrance)&&
+            rush.Crossings.Count(c=>c.From==entrance&&c.To==gate&&c.End==c.Start+1)==100&&
+            Storage.Hash(rush)==Storage.Hash(wave),"百人同抵山界，全员过门与读档续推一致");
+
+        var bank=Enumerable.Repeat((byte)Ground.Grass,80*80).ToArray();
+        int shore=40*80+40;
+        bank[shore+1]=0;
+        var river=new World(447,0,rules,maps:[Region.Generate(447,0,80,80,pixels:bank)],greatWild:true);
+        int pier=river.Locate(0,shore);
+        river.HumanMountainGates[0]=pier;
+        var across=river.SpawnAt(0,shore+2);var bystander=river.SpawnAt(0,shore-2);
+        river.Halt(across,"往对岸");river.Halt(bystander,"路过");
+        check(river.Go(across,river.MountainGates[0],"绕过水面")&&river.Go(bystander,pier,"只到门口"),
+            "同岸路人与隔水入山者均可步行前往界门");
+        river.Advance(2);
+        check(across.Target==pier&&bystander.Target==pier&&river.Crossings.Count==0,
+            "相隔两格也不能隔水过门，普通路过不触发传送");
+
+        var late=Build(554,1);
+        QuietCrossing(late);
+        var m0=late.Maps[0];
+        int near=late.HumanMountainGates[0],far=Enumerable.Range(0,m0.Cells.Length).MaxBy(c=>m0.DistanceSquared(c,late.Cell(near)));
+        var firstIn=late.SpawnAt(0,late.Cell(near));var lastIn=late.SpawnAt(0,far);
+        var delayed=new Outing{Kind=OutingKind.Mountain,Stage=OutingStage.Gather,Origin=near,Destination=late.MountainGates[0],
+            Leader=firstIn.Id,Members=[firstIn.Id,lastIn.Id]};
+        late.Outings.Add(delayed);firstIn.Party=lastIn.Party=delayed;
+        late.TravelTogether(delayed);
+        late.Advance(1);
+        check(firstIn.Site==delayed.Destination&&lastIn.Target==near&&lastIn.Until>late.Tick+6*Month&&
+            delayed.GraceLimit<=late.Tick+6*Month,"队友仍在远处，先到者在山界最多等半年");
+        var resumedLate=Reload(late);
+        late.Advance(6*Month+2);resumedLate.Advance(6*Month+2);
+        check(firstIn.Party==null&&lastIn.Party==null&&firstIn.Site==near&&!lastIn.Moving&&
+            !late.Mountains!.Visits.ContainsKey(firstIn.Id)&&Storage.Hash(late)==Storage.Hash(resumedLate),
+            "会合到期，山中队员经原门返程，迟到者在真实脚下结束赶路，读档续推一致");
+
         var w=Build(418);
         QuietCrossing(w);
         int home=w.HumanMountainGates[0],map=w.GreatWildMap;
@@ -75,6 +120,7 @@ public sealed partial class World {
         foreach(var p in group.Skip(1)){
             group[0].Links[p.Id]=new(){Like=95,Trust=90};
             p.Links[group[0].Id]=new(){Like=95,Trust=90};
+            group[0].PreviouslyMet(p);
         }
         check(trip.Possess(group[0])&&trip.ControlOuting(OutingKind.Mountain,group[1..],landing:landing)=="","附身为炼气小队发出结伴邀约");
         var outing=group[0].Party!;
@@ -82,10 +128,16 @@ public sealed partial class World {
         outing.Members.AddRange(group.Skip(1).Select(p=>p.Id));outing.Asked.Clear();
         foreach(var p in group)p.Party=outing;
         outing.Stage=OutingStage.Gather;trip.TravelTogether(outing);
-        Until(trip,()=>group.All(p=>trip.Passage(p) is {Mode:Way.Gate}),"三人在同一人界门会合再一起过门");
+        check(trip.Passage(group[0]) is {Mode:Way.Gate}&&group.Skip(1).Any(p=>p.Target==start),
+            "领队到门立即通过，不占人界门等候同行者");
         var reeled=Reload(trip);
         check(Storage.Hash(reeled)==Storage.Hash(trip),"三人跨界途中存读一致");
+        trip.Advance(1);reeled.Advance(1);
+        check(Storage.Hash(reeled)==Storage.Hash(trip)&&group[0].Site==landing&&group[0].Party==outing,
+            "一个世界刻抵山，先到者在山界会合，续推一致");
         Until(trip,()=>group.All(p=>trip.OnMap(p)==trip.GreatWildMap&&p.Site==landing),"小队抵达同一山界门");
+        check(trip.Crossings.Count(c=>c.Mode==Way.Gate&&c.From==start&&c.To==landing&&c.End==c.Start+1)==3,
+            "三人各走同一对界门，独立到达");
         trip.NearbyHerbs(trip.GreatWildMap,trip.Cell(landing),24,trip.expeditionHerbs,readyOnly:true);
         var herb=trip.expeditionHerbs.First() with {Yield=1};
         outing.ShareNext=0;
@@ -119,7 +171,20 @@ public sealed partial class World {
         var midStep=Reload(whileThere);
         whileThere.Advance(40);midStep.Advance(40);
         check(Storage.Hash(midStep)==Storage.Hash(whileThere),"结伴队员战中移步存读与后续行程一致");
-        Until(trip,()=>group.All(p=>trip.OnMap(p)==0&&p.Site==start),"历练结束后整队返原人界门",9000);
+        // The party disbands in the mountains. Verify each return on the
+        // actual arrival tick, without requiring early arrivals to camp there.
+        var backAtGate=new HashSet<int>();
+        var deadlines=new Dictionary<int,long>();
+        Until(trip,()=>{
+            if(outing.Stage==OutingStage.Walk&&group[0].Party==outing&&
+                !deadlines.TryAdd(outing.Stop,outing.GraceLimit)&&outing.GraceLimit>deadlines[outing.Stop])
+                throw new Exception("同一站因战斗或绕路反复延长了等待期限");
+            foreach(var p in group)
+                if(trip.OnMap(p)==0&&p.Site==start&&!trip.Mountains!.Visits.ContainsKey(p.Id)&&
+                    trip.Crossings.Any(t=>t.Person==p.Id&&t.Mode==Way.Gate&&t.To==start))backAtGate.Add(p.Id);
+            return backAtGate.Count==group.Length;
+        },"历练结束后每名队员均经原界门返回人界",16*Year);
+        Console.WriteLine($"三人小队在第 {trip.Tick} 刻前全部返程，途中步行站数 {deadlines.Count}");
 
         var ecology=Build(870);
         for(int mark=0;mark<1000;mark+=10){
@@ -137,6 +202,28 @@ public sealed partial class World {
         Until(natural,()=>natural.Crossings.Any(c=>c.Person==resident.Id&&c.Mode==Way.Gate&&
             natural.Area[c.To]==natural.GreatWildMap),"炼气修士随自主决策使用界门",6000);
 
+        // Force one yield on the approach, independently of how often the
+        // generator now provides a wide, completely unobstructed entrance.
+        var detour=Build(555);
+        QuietCrossing(detour);
+        int originGate=detour.HumanMountainGates[0],gateCell=detour.Cell(originGate);
+        var guide=detour.SpawnAt(0,gateCell);
+        var partner=detour.SpawnAt(0,gateCell+(gateCell%80<40?10:-10));
+        var partyRoad=new Outing{Kind=OutingKind.Mountain,Stage=OutingStage.Gather,Origin=originGate,
+            Destination=detour.MountainGates[0],Leader=guide.Id,Members=[guide.Id,partner.Id]};
+        detour.Outings.Add(partyRoad);guide.Party=partner.Party=partyRoad;
+        detour.TravelTogether(partyRoad);detour.Advance(1);
+        check(partner.Step is {} path&&partner.Target==originGate&&detour.YieldStreet(partner,path)&&path.YieldSteps>0,
+            "先到者已过门，同行者在原路让行");
+        var resumeRoad=Reload(detour);
+        check(Storage.Hash(detour)==Storage.Hash(resumeRoad),"界门前让路时可存读");
+        detour.Advance(2*Month);resumeRoad.Advance(2*Month);
+        check(Storage.Hash(detour)==Storage.Hash(resumeRoad),"绕路读档后续推两个月与原世界一致");
+        Until(detour,()=>partyRoad.Stop>=2&&partyRoad.Stage==OutingStage.Pause&&
+            partyRoad.Members.Count==2&&partyRoad.Members.All(id=>detour.Mountains!.Visits[id].Origin==originGate&&
+                detour.Get(id) is {Moving:false} p&&p.Site==partyRoad.Target&&p.Party==partyRoad),
+            "绕路后仍经原门入山，两人在山中会合并同行至下一站");
+
         // Default settings, no possession or forced acceptance. Follow the
         // original outing object, not just two people who visit the same map.
         const int side=128;
@@ -144,39 +231,33 @@ public sealed partial class World {
             var field=new World(seedId,0,rules,maps:[Region.Generate(seedId,0,side,side)],greatWild:true);
             var random=new Random(seedId);
             for(int i=0;i<100;i++)field.SpawnAt(0,field.Maps[0].FindLand(random.Next(side*side)));
-            var rerouted=new HashSet<Outing>();
-            World? replay=null;
-            bool resumed=false,passed=false;
-            for(int t=0;t<Year*30&&!(passed&&resumed);t++){
+            var departed=new HashSet<Outing>();
+            bool passed=false;
+            for(int t=0;t<Year*30&&!passed;t++){
                 field.Advance(1);
-                if(!resumed&&replay?.Tick==field.Tick){
-                    check(Storage.Hash(field)==Storage.Hash(replay),"读档后续推两个月与原世界逐刻推进一致");
-                    resumed=true;
-                }
                 foreach(var o in field.Outings){
                     if(o.Kind!=OutingKind.Mountain)continue;
+                    if(o.Stage!=OutingStage.Letters)departed.Add(o);
                     if(o.Stage==OutingStage.Gather){
                         foreach(int memberId in o.Members){
                             var walker=field.Get(memberId)!;
                             if(walker.Step is not {StreetTries:>0} step)continue;
                             if(step.StreetTries>2||walker.Target!=o.Origin)throw new Exception("入山绕路次数或目标异常");
-                            if(step.YieldSteps>0&&replay==null){
-                                replay=Reload(field);
-                                check(Storage.Hash(field)==Storage.Hash(replay),"界门前让路时可存读");
-                                replay.Advance(Month*2);
-                            }
-                            if(step.YieldSteps==0&&step.Delayed==0&&walker.Moving)rerouted.Add(o);
                         }
                     }
-                    if(rerouted.Contains(o)&&o.Stop>=2&&o.Stage==OutingStage.Pause&&o.Members.Count>=2&&
+                    if(o.Stop>=2&&o.Stage==OutingStage.Pause&&o.Members.Count>=2&&
                        o.Members.All(id=>field.Mountains!.Visits.TryGetValue(id,out var v)&&v.Origin==o.Origin&&
                            field.Get(id) is {Moving:false} p&&p.Site==o.Target&&p.Party==o))passed=true;
                 }
             }
-            if(!resumed||!passed)continue;
-            check(true,$"种子 {seedId} · 自然结伴的修士绕路后仍在原门会合，并进入山中同行至下一站");
+            Console.WriteLine($"种子 {seedId} · 赴约 {departed.Count} 队，抵山 {departed.Count(o=>o.Stop>0)} 队");
+            if(!passed)continue;
+            var replay=Reload(field);
+            replay.Advance(Month*2);
+            for(int i=0;i<Month*2;i++)field.Advance(1);
+            check(Storage.Hash(field)==Storage.Hash(replay),$"种子 {seedId} · 自然结伴的修士经同一人界门出发，在山中会合并同行至下一站，读档后续推两个月一致");
             return;
         }
-        check(false,"八个种子内未复现绕路会合并继续进山的自然结伴行程");
+        check(false,"八个种子内未复现会合并继续进山的自然结伴行程");
     }
 }

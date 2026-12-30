@@ -23,7 +23,7 @@ public sealed partial class World {
             p.Bag.AddPaper(Design.Fire,0,2,25);w.RefreshOffers(p);
             if(friend){
                 var mark=Owner(w);
-                w.Link(p,mark).Like=w.Link(mark,p).Like=82;
+                p.PreviouslyMet(mark);w.Link(p,mark).Like=w.Link(mark,p).Like=82;
             }
             w.Attune(p,Aid,mode);
             return p;
@@ -66,8 +66,8 @@ public sealed partial class World {
         var sect=court.Leads(chief)!;var brother=Help(court,1,friend:false);var peer=Help(court,9,friend:false);
         court.Register(sect,Owner(court),null);court.Register(sect,brother,null);court.Register(sect,peer,null);
         court.Advance(1);
-        check(brother.Encounter?.Unit is {Red:false}&&Thief(court).Encounter!.Relief!.Letters.Any(x=>x.Helper==peer.Id)&&
-            court.Campaigns.Count==0,"互无交情的同门，一人在附近主动出手，一人在远处收到求救，不牵动宗战");
+        check(brother.Encounter?.Unit is {Red:false}&&!Thief(court).Encounter!.Relief!.Letters.Any(x=>x.Helper==peer.Id)&&
+            court.Campaigns.Count==0,"互不相识的同门只有亲见者可以就近出手，远方同门不会凭空接到求救");
         // Keep the rescue field identical while changing the social invitation
         // setting. The attack was already underway when the player changed it.
         var relief=Start();relief.Config["outingSize"]=2;
@@ -88,6 +88,7 @@ public sealed partial class World {
         anchor.Encounter!.Live!.A.Ready=Owner(relief).Encounter!.Live!.A.Ready=relief.Tick+50;
         var witnesses=nearOffsets.Select(Member).ToList();
         var called=farOffsets.Select(Member).ToList();
+        foreach(var helper in called)Owner(relief).PreviouslyMet(helper);
         var unwilling=Member(130);relief.Attune(unwilling,Aid,2);
         var isolated=Member(-130);relief.Haunt(isolated,10,"测试");
         relief.Advance(1);
@@ -96,7 +97,7 @@ public sealed partial class World {
             isolated.Encounter==null&&relief.Campaigns.Count==0,
             "结伴上限调到两人，十六位愿意相救的同门全部就近入战，拒救者和入魔者不参加");
         check(response.Letters.Select(c=>c.Helper).Order().SequenceEqual(called.Select(p=>p.Id).Order()),
-            "已有十六人赴援，另十二名异地同门仍能全部收到求救");
+            "已有十六人赴援，另十二名相识的异地同门仍能全部收到求救");
         var loaded=Clone(relief);
         relief.Advance(1);loaded.Advance(1);
         check(response.Coming.Count==called.Count&&called.All(p=>p.Act==Aid&&p.Moving)&&
@@ -149,7 +150,7 @@ public sealed partial class World {
         var kin=Owner(family);
         family.FamilyOf(kin).Children.Add(sibling.Id);
         family.FamilyOf(sibling).Father=kin.Id;
-        kin.Teacher=master.Id;master.Pupils.Add(kin.Id);
+        kin.Teacher=master.Id;master.Pupils.Add(kin.Id);kin.PreviouslyMet(master);kin.PreviouslyMet(sibling);
         family.Advance(1);
         check(master.Encounter?.Unit is {Red:false}&&sibling.Encounter?.Unit is {Red:false},"亲属和师父能认出遭劫者并出手相救");
         var lonely=Start();var quiet=Help(lonely,1);var quiet2=Help(lonely,10);

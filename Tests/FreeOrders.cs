@@ -32,7 +32,7 @@ public sealed partial class World {
             check(Storage.Hash(w)==Storage.Hash(copy),task+"续推一致");
         }
         static void Friends(World w,Actor a,Actor b){
-            w.Link(a,b).Like=w.Link(b,a).Like=95;w.Attune(b,Keep,1);
+            a.PreviouslyMet(b);w.Link(a,b).Like=w.Link(b,a).Like=95;w.Attune(b,Keep,1);
         }
         {
             var w=New();var a=Add(w);var b=Add(w,2);var c=Add(w,12);

@@ -156,7 +156,8 @@ public sealed partial class World {
         });
         altered.Advance(6*Month);
         check(altered.MountainLife!.Beasts.Count>0&&altered.MountainLife.Beasts.GroupBy(b=>(b.Map,b.Born)).All(g=>g.Count()==1)&&
-            altered.MountainLife.Brood.All(next=>next==altered.Tick+Month),"刷新批量和间隔服从当前规则");
+            altered.MountainLife.Brood[altered.GreatWildMap]==altered.Tick+Month&&
+            altered.MountainLife.Brood.Take(altered.HumanMaps).All(next=>next==0),"刷新批量和间隔服从当前规则");
         altered.Reshape(1,Region.Generate(125,1,128,128,mountains:35).Cells);
         altered.Advance(6*Month);
         check(altered.BeastsOn(1).Count()==0&&Storage.Hash(Load(altered))==Storage.Hash(altered),

@@ -13,7 +13,7 @@ public sealed partial class World {
             var a=w.SpawnAt(0,mid,new BirthPlan{NatureIds=[HeartId("贪婪")]});
             foreach(int offset in new[]{-1,-64,-2}){
                 var b=w.SpawnAt(0,mid+offset,new BirthPlan{NatureIds=[HeartId("残暴")]});
-                w.Link(a,b).Like=w.Link(b,a).Like=72;w.Attune(b,Keep,1);
+                a.PreviouslyMet(b);w.Link(a,b).Like=w.Link(b,a).Like=72;w.Attune(b,Keep,1);
             }
             var t=w.SpawnAt(0,mid+distance,new BirthPlan{NatureIds=[HeartId("质朴")]});
             foreach(var p in w.People){
@@ -68,10 +68,12 @@ public sealed partial class World {
         check(!spare.SeekPlunder(Lead(spare)),"关闭见财起意不会招人合抢");
         spare=Sample();Mark(spare).Hidden=true;
         check(!spare.SeekPlunder(Lead(spare)),"不隔空识破隐匿者的装备");
-        spare=Sample();spare.Link(Lead(spare),Mark(spare)).Like=90;
+        spare=Sample();Lead(spare).PreviouslyMet(Mark(spare));spare.Link(Lead(spare),Mark(spare)).Like=90;
         check(!spare.SeekPlunder(Lead(spare)),"不邀人围攻好友");
         spare=Sample();foreach(var p in spare.People.Skip(1).Take(3))spare.Attune(p,Keep,2);
-        check(!spare.SeekPlunder(Lead(spare)),"找不到愿意同行的帮手时不单独硬抢");
+        check(spare.SeekPlunder(Lead(spare)),"发信人不能预知熟人是否愿意赴约");
+        Until(spare,()=>Lead(spare).Party==null);
+        check(spare.Raids==0&&spare.ActiveDuels.Count==0,"无人应邀时不单独硬抢");
         check(w.SeekPlunder(Lead(w))&&Lead(w).Party is {Kind:OutingKind.Raid,Asked.Count:3}&&Mark(w).Encounter==null,
             "修士自己相邀，锁定持宝人及其原物，目标仍能离开");
         var serial=Lead(w).Party!.Prize!.Serial;
@@ -126,9 +128,12 @@ public sealed partial class World {
         check(given>accepted&&accepted>0,$"64 个定向场景，逐人收到 {given} 份合抢邀请，实际应邀 {accepted} 人次，拒绝 {given-accepted} 人次");
         spare=Sample();
         var friend=spare.People[1];
-        spare.Link(friend,Mark(spare)).Like=80;
-        check(spare.SeekPlunder(Lead(spare))&&Lead(spare).Party is {} offer&&!offer.Asked.Contains(friend.Id),
-            "帮手与宝主相熟时即使鼓励应约也不会被邀来合抢");
+        friend.PreviouslyMet(Mark(spare));spare.Link(friend,Mark(spare)).Like=80;
+        check(spare.SeekPlunder(Lead(spare))&&Lead(spare).Party!.Asked.Contains(friend.Id),
+            "发起人无法读取帮手与宝主的私交");
+        var invitationToFriend=Lead(spare).Party!;
+        Until(spare,()=>invitationToFriend.Stage!=OutingStage.Letters||Lead(spare).Party==null);
+        check(!invitationToFriend.Members.Contains(friend.Id),"收到夺宝邀请后，帮手自行拒绝围攻好友");
         spare=Sample();
         var pair=Lead(spare);var mate=Mark(spare);
         spare.FamilyOf(pair).Mate=mate.Id;spare.FamilyOf(mate).Mate=pair.Id;

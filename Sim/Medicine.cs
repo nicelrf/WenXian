@@ -33,7 +33,8 @@ public static class Medicine {
         new(Restore,"玄霜续脉方",2,100,2,(Core,1),(WildLotus,1),(Blood,1))];
 }
 public sealed partial class Actor {
-    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public Distillation? Furnace;
+    [field:JsonInclude,JsonPropertyName("furnace"),JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    [JsonIgnore,JsonPropertyName(nameof(Furnace))] public Distillation? Furnace {get;set{field=value;ChangedActivity();}}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public HerbOrder? HerbTrip;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public long NextHerbs;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int MedicineSkill;
@@ -101,6 +102,7 @@ public sealed partial class World {
     public string BrewMedicine(Actor p,int recipe){
         if((uint)recipe>=Recipes.Length)return "没有此丹方";
         if(MedicineBlock(p) is {Length:>0} issue)return issue;
+        if(OnPassage(p))return PassageNotice;
         if(!HasIngredients(p,recipe))return "缺少"+MissingIngredients(p,recipe);
         var f=Recipes[recipe];int time=BrewTime(recipe);
         var job=new Distillation(recipe,p.Site,Tick,Tick+time,BrewChance(p,recipe));

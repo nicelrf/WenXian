@@ -25,10 +25,10 @@ public sealed partial class Actor {
 
 public sealed partial class World {
     // Freeze the actual ties before loss, succession or the first testimony can change them.
-    Mourner[] Bereaved(Actor victim,Actor killer){
+    Mourner[] Bereaved(Actor victim,Actor? killer){
         var ties=new Dictionary<int,LostBond>();
         void Add(int id,LostBond role){
-            if(id!=killer.Id&&id!=victim.Id&&Get(id) is {} p&&p.End>Tick)ties.TryAdd(id,role);
+            if(id!=killer?.Id&&id!=victim.Id&&Get(id) is {} p&&p.End>Tick)ties.TryAdd(id,role);
         }
         foreach(int id in victim.Pupils)if(Get(id)?.Teacher==victim.Id)Add(id,LostBond.Master);
         if(victim.Family is {} k){
@@ -60,11 +60,11 @@ public sealed partial class World {
             if(Get(tie.Person) is not {} p)continue;
             if(Present(p)){ids.Add(p.Id);continue;}
             foreach(int contact in p.Links.Keys)
-                if(Get(contact) is {} w&&!w.Child&&Present(w))ids.Add(contact);
+                if(p.KnowsPerson(contact)&&Get(contact) is {} w&&!w.Child&&Present(w))ids.Add(contact);
         }
         return ids.Count==0?null:ids.Order().ToArray();
     }
-    bool Trusted(Actor p,int id)=>!Shuns(p,id)&&(ImmediateKin(p,id)||p.Teacher==id||p.Pupils.Contains(id)||
+    bool Trusted(Actor p,int id)=>p.KnowsPerson(id)&&!Shuns(p,id)&&(ImmediateKin(p,id)||p.Teacher==id||p.Pupils.Contains(id)||
         p.Affinity(id)>=I("fateTrust")||p.Links.GetValueOrDefault(id)?.Trust>=I("fateTrust"));
     void ReportKilling(Dead dead){
         if(dead.Witnesses==null)return;
@@ -88,7 +88,7 @@ public sealed partial class World {
         }
     }
     void ShareEvidence(Actor p,Actor witness){
-        if(p.Unidentified==null||p.Site!=witness.Site||p.Moving||witness.Moving||witness.Child||
+        if(p.Unidentified==null||!InConversation(p,witness)||witness.Child||
             Get(witness.Id)!=witness||witness.End<=Tick||!Trusted(p,witness.Id))return;
         for(int i=p.Unidentified.Count-1;i>=0;i--){
             var dead=Past[p.Unidentified![i]];
@@ -103,20 +103,22 @@ public sealed partial class World {
         if(p.Id==dead.Killer||p.End<=Tick||!Eligible(dead,p.Id)||dead.Witnesses?.Contains(source)!=true||
             (route==EvidenceRoute.Seen)!=(p.Id==source)||source!=p.Id&&!Trusted(p,source)||
             p.Ties?.Cases?.Any(d=>d.Proof?.Victim==dead.Id)==true)return;
+        LearnDeath(p,dead,source,route==EvidenceRoute.Seen?"亲见":route==EvidenceRoute.Letter?"传讯告知":"当面告知");
         var role=dead.Circle!.First(x=>x.Person==p.Id).Role;
         var proof=new BloodProof(dead.Id,role,source,route);
+        if(route!=EvidenceRoute.Seen)HearOf(p,dead.Killer,source,ReportKind.Witness);
         var killer=Get(dead.Killer);
         var grievance=new Dispute{Target=dead.Killer,Cause=Offense.Blood,Site=dead.Site,Origin=dead.Tick,Known=Tick,Proof=proof};
-        if(killer==null){grievance.State=Response.Ended;grievance.Closed=Tick;}
+        if(p.KnowsDeath(dead.Killer)){grievance.State=Response.Ended;grievance.Closed=Tick;}
         AddCase(p,grievance);
         p.Unidentified?.Remove(dead.Id);
         if(p.Unidentified?.Count==0)p.Unidentified=null;
         if(role==LostBond.Master)p.Testimony=source;
         string how=route==EvidenceRoute.Seen?"亲见":Who(source)+(route==EvidenceRoute.Told?"当面":"传讯")+"以亲见之事相告，得知";
         string news=how+proof.Relation+dead.Name+"在"+Place(dead.Site)+"被"+Who(dead.Killer)+"击杀";
-        FactOf(p,Deed.Evidence,news+(killer==null?"，仇家亦已身故":""),dead.Killer,personal:true,also:dead.Id);
+        FactOf(p,Deed.Evidence,news+(p.KnowsDeath(dead.Killer)?"，仇家亦已身故":""),dead.Killer,personal:true,also:dead.Id);
         if(killer==null)return;
-        BreakTrust(Link(p,killer));
+        if(p.Links.TryGetValue(killer.Id,out var existing))BreakTrust(existing);
         if(role==LostBond.Master)TurningPoint(p,VoiceTopic.Blood,killer.Name);
         else React(p,BloodThought(p,grievance),ThoughtKind.TurningPoint);
     }
@@ -160,8 +162,16 @@ public sealed partial class World {
     }
     internal void ValidateTestimony(){
         foreach(var p in People)p.Unidentified=null;
+        foreach(var mail in FieldMail)if(mail.Obituary!=0&&(!Past.ContainsKey(mail.Obituary)||
+            mail.From==mail.To||!KnownId(mail.From)||!KnownId(mail.To)||mail.Due<=Tick||
+            Get(mail.From) is {} w&&w.DeathSources?.GetValueOrDefault(mail.Obituary)!=w.Id))
+            throw new InvalidDataException("讣讯缺少目击者或收信人");
         foreach(var dead in Past.Values){
-            if(dead.Witnesses==null&&dead.Circle==null)continue;
+            if(dead.Witnesses==null){
+                if(dead.Circle!=null&&(dead.Circle.DistinctBy(x=>x.Person).Count()!=dead.Circle.Length||
+                   dead.Circle.Any(m=>!ValidMourner(dead,m))))throw new InvalidDataException("故人亲友记录异常");
+                continue;
+            }
             if(dead.Killer==0||dead.Tick<0||dead.Tick>Tick||!ValidSite(dead.Site)||dead.Witnesses is not {Length:>0} ids||dead.Circle is not {Length:>0} ties||
                 ids.Distinct().Count()!=ids.Length||ids.Any(id=>id==dead.Id||id==dead.Killer||!KnownId(id)||
                     Past.TryGetValue(id,out var w)&&w.Tick<dead.Tick)||

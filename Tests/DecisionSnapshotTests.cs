@@ -47,10 +47,15 @@ public sealed partial class World {
             var origin=map.FindLand(2100);
             var host=scene.SpawnAt(0,origin);
             var guests=Enumerable.Range(0,16).Select(i=>scene.SpawnAt(0,origin)).ToArray();
-            foreach(var g in guests)host.Links[g.Id]=new Bond{Like=80,Trust=80};
+            foreach(var g in guests){scene.Converse(host,g);host.Links[g.Id].Like=host.Links[g.Id].Trust=80;}
             var ids=new int[16];
             for(int i=0;i<=16;i++){
-                if(i!=0)guests[i-1].Act=Heal;
+                if(i!=0){
+                    var busy=guests[i-1];busy.Act=Heal;
+                    // A sender cannot see a recipient's current work. The reply can decline.
+                    if(!scene.CanSendOuting(host,busy)||scene.CanAsk(host,busy))throw new Exception("busy guest invitation");
+                    host.Links.Remove(busy.Id);
+                }
                 int count=scene.OutingContacts(host,ids);
                 if(!ids.Take(count).SequenceEqual(guests.Skip(i).Select(g=>g.Id)))throw new Exception("guest order changed");
                 bool possible=count>0&&(NearbyWalk(scene.Maps[0],origin,Math.Min(8,scene.I("radius")))>=0||
@@ -65,11 +70,10 @@ public sealed partial class World {
         for(int i=0;i<13;i++){
             var f=w.SpawnAt(0,cell);
             foreach(var owner in new[]{a,b}){
-                owner.Links[f.Id]=new Bond{Like=100,Trust=100};
-                f.Links[owner.Id]=new Bond{Like=100,Trust=100};
+                w.Converse(owner,f);owner.Links[f.Id].Like=f.Links[owner.Id].Like=100;
             }
-            w.ConsiderFriends(a,b,d);
-            w.ConsiderFriends(a,b,d);
+            w.HearFriendship(a,b,d,f);
+            w.HearFriendship(a,b,d,f);
             if(d.Reactions?.Count!=i+1||d.Reactions[i].Friend!=f.Id)throw new Exception("friend discovery order "+i);
             if(i==10)d=JsonSerializer.Deserialize<Dispute>(JsonSerializer.Serialize(d,Rules.Json),Rules.Json)!;
         }

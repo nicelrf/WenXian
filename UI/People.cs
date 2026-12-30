@@ -401,7 +401,7 @@ public partial class Main
             if(m.Habitable==0)T(720,463,"此界没有可落脚的陆地。",18,mute,440,1);
             else if(actor.Rank<2)T(720,463,"跨界须结丹后遁空。",18,mute,440,1);
             else Btn(530,435,380,55,"引路至"+m.Name+"野外",()=>Guide(world.Locate(browse,m.FindLand(m.Cells.Length/2))),1);
-        }else if(points.Length==0)Btn(530,435,380,55,"回到地图，在草地或林地投放",()=>{
+        }else if(points.Length==0)Btn(530,435,380,55,"回到地图，在草地、林地或山谷投放",()=>{
             if(current!=browse)SwitchMap(browse);
             Open(Page.Game);TogglePlacement();
         },1);

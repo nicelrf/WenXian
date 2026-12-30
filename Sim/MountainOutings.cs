@@ -20,30 +20,9 @@ public sealed partial class World {
         int n=OutingContacts(leader,known);
         for(int i=0;i<n&&outing.Asked.Count<I("outingSize")-1;i++){
             var guest=Get(known[i])!;
-            if(guest.Wards is not {Count:>0}&&SameLand(guest.Site,outing.Origin)&&
-                outing.Asked.All(id=>!Shuns(guest,id)&&!Shuns(Get(id)!,guest.Id)))outing.Asked.Add(guest.Id);
+            outing.Asked.Add(guest.Id);
         }
-        // With no friend free, ask one visible fellow traveller in person.
-        // Use the local site index only. A stranger still gets the usual choice.
-        if(outing.Asked.Count==0){
-            if(IdentityRoll(Seed,leader.Id,unchecked((int)Tick+71349))%100>=PersonalChance(30,leader,Invite))return false;
-            var at=MotionAt(leader);
-            foreach(var guest in NearRaid(leader).Take(36)){
-                if(!Within(leader,guest,2)||guest.Hidden&&!leader.Pierced.GetValueOrDefault(guest.Id)||
-                   guest.Wards is {Count:>0}||!CanAsk(leader,guest)||!SameLand(guest.Site,outing.Origin)||
-                   leader.Affinity(guest.Id)<0||guest.Affinity(leader.Id)<0)continue;
-                var there=MotionAt(guest);
-                if(!Sight(Area[leader.Site],at.X,at.Y,there.X,there.Y))continue;
-                outing.Asked.Add(guest.Id);
-                break;
-            }
-            if(outing.Asked.Count==0)return false;
-        }
-        // SameLand alone does not guarantee a passable exit from a courtyard
-        // or a gap through the trees. Check only the people about to write.
-        if(EstimateArrival(leader,outing.Origin)<0)return false;
-        outing.Asked.RemoveAll(id=>EstimateArrival(Get(id)!,outing.Origin)<0);
-        if(outing.Asked.Count==0)return false;
+        if(outing.Asked.Count==0||EstimateArrival(leader,outing.Origin)<0)return false;
         SendOuting(leader,outing,new MindFrame{Choice=Invite});
         return leader.Party==outing;
     }
@@ -69,8 +48,8 @@ public sealed partial class World {
     }
     void MountainOutingStop(Outing o){
         if(o.Stage==OutingStage.Gather){
-            o.Route.Add(o.Destination);o.Stop=1;o.Stage=OutingStage.Walk;TravelTogether(o);
-            return;
+            // Each member has already passed through the common entrance.
+            o.Route.Add(o.Destination);o.Stop=1;
         }
         if(Get(o.Leader) is not {} guide)return;
         var m=Maps[GreatWildMap];
@@ -85,6 +64,7 @@ public sealed partial class World {
         var quarry=o.Subject>0?BeastById(o.Subject):null;
         o.Scene=quarry is {Dead:<0}?"与同伴围猎"+quarry.Name:"结伴采药、寻觅妖踪";
         o.Deadline=Tick+(o.Stop==1?15:Month);
+        o.GraceLimit=o.Deadline+2*Month;
         foreach(int id in o.Members)if(Get(id) is {} member)
             Set(member,OutingRole(o,member),o.Deadline-Tick,o.Scene);
         if(quarry is {Dead:<0})MountainOutingReaction(o,Get(quarry.Target) is {} chased&&chased.Party==o?chased:guide,quarry);
@@ -99,10 +79,13 @@ public sealed partial class World {
         if(o.Stop<4&&o.Members.All(id=>WildCombat.GetValueOrDefault(id)?.Loss is not >.46)){
             double strength=OutingStrength(o);
             bool fresh=o.Members.All(id=>Mountains!.Visits.GetValueOrDefault(id)?.Collected==0);
-            if(fresh&&NativeQuarry(leader,cell,strength,o) is {} quarry){
+            bool gathering=o.Members.Any(id=>Get(id) is {} p&&!p.Withhold&&p.Available<StoneTarget(p));
+            if(gathering&&o.Stop<=2)target=WildHuntingGround(cell,strength,Sense(leader),
+                o.Members.Any(id=>NeedsWildBlood(Get(id)!)),o,out _);
+            if(target<0&&fresh&&NativeQuarry(leader,cell,strength,o) is {} quarry){
                 o.Subject=quarry.Id;
                 target=quarry.Cell;
-            }else if(fresh)target=WildHuntingGround(cell,strength,Sense(leader),
+            }else if(target<0&&fresh&&!gathering)target=WildHuntingGround(cell,strength,Sense(leader),
                 o.Members.Any(id=>NeedsWildBlood(Get(id)!)),o,out _);
             if(target<0){
                 NearbyHerbs(GreatWildMap,cell,Math.Min(25,HerbRange(leader)),expeditionHerbs,readyOnly:true);
@@ -118,17 +101,27 @@ public sealed partial class World {
             o.Route.Add(Locate(GreatWildMap,target));o.Stop++;o.Stage=OutingStage.Walk;TravelTogether(o);
             return;
         }
+        EndMountainOuting(o,false);
+    }
+    void EndMountainOuting(Outing o,bool timeout){
         var returning=o.Members.ToArray();
-        for(int i=0;i<returning.Length;i++)for(int j=i+1;j<returning.Length;j++)
+        if(!timeout)for(int i=0;i<returning.Length;i++)for(int j=i+1;j<returning.Length;j++)
             if(Get(returning[i]) is {} left&&Get(returning[j]) is {} right)SharedExperience(left,right);
         foreach(int id in returning)
             if(Mountains!.Visits.TryGetValue(id,out var visit))
                 visit.ReturningWith=returning.Where(peer=>peer!=id&&Get(peer) is {} q&&IsGreatWild(OnMap(q))).ToList();
-        Disband(o,"本次结伴历练结束，各自还界");
+        Disband(o,timeout?"未能如期会合，结束同行":"本次结伴历练结束，各自还界");
+        if(timeout)foreach(int id in returning){
+            if(Get(id) is not {Moving:true,Mode:Way.Field,AirStep:<0,CrossingId:0,Encounter:null} p)continue;
+            int map=OnMap(p);var foot=MotionAt(p);
+            if(map<0||foot.Airborne||!Maps[map].Land(ActualCell(p)))continue;
+            StandAtFoot(p,map,ActualCell(p),foot);
+            Halt(p,"未能如期会合，结束同行");
+        }
         foreach(int id in returning)if(Get(id) is {} p&&Mountains!.Visits.TryGetValue(id,out var visit)&&
             WildReturnDestination(p,visit) is int dest&&dest>=0){
             if(IsPossessed(p))ControlMove(Area[dest],Cell(dest));
-            else Go(p,dest,"带着山中收获还界");
+            else Go(p,dest,timeout?"未能如期会合，先行还界":"带着山中收获还界");
         }
     }
     bool MountainParty(Actor p)=>p.Party is {Kind:OutingKind.Mountain}&&IsGreatWild(OnMap(p));

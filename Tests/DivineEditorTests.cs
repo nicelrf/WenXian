@@ -49,6 +49,7 @@ internal static class DivineEditorTests {
         check(a.Mood==16&&a.Type==1&&a.Goal==1&&a.Demon==2&&a.Stress==12.5&&a.Values.SequenceEqual(axes)&&a.NatureIds.Length==1,"divine changed psychology");
         Ok(w.EditWealth(a,new(1240,12,34,56,78,90,11)),"inventory");
         check(a.Stones==1240&&a.Bag.Pills==12&&a.Bag.Ore==34&&a.Bag.Brushes==11,"divine exact quantities");
+        a.PreviouslyMet(b);
         Ok(w.EditBond(a,b,new(89,52,-70,-62)),"asymmetric bond");
         check(a.Affinity(b.Id)==89&&b.Affinity(a.Id)==-70&&a.Links[b.Id].Trust==52&&b.Links[a.Id].Trust==-62,"divine independent directions");
         Ok(w.EditTie(a,b,DivineTie.Teach),"apprentice");
@@ -97,6 +98,7 @@ internal static class DivineEditorTests {
         w.PlanPath(teacher,Discipline.Spell);w.Promote(teacher,true);
         w.PlanPath(student,Discipline.Spell);w.Promote(student,true);
         int lesson=teacher.Arts.Single();
+        student.PreviouslyMet(teacher);
         Ok(w.EditTie(student,teacher,DivineTie.Study),"assign teacher");
         check(w.BeginLesson(teacher,student,lesson),"divine begin paired lesson");
         DivineVital Current(Actor p)=>new(p.Name,p.Roots,p.Rank,p.Path,p.Xp,null,null,null,p.DisabledByWound);

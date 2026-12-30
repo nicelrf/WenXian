@@ -173,7 +173,7 @@ public sealed partial class World {
         p.SearchHerb=new(map,cell,kind,Tick,Math.Min(8,SearchEffort(p,kind)+1),
             reported?HerbResult.Following:HerbResult.Seeking,previous,source);
         p.HerbTrip=new(site,kind,true);p.Focus=site;
-        Local[p.Site].Remove(p);
+        RemoveLocal(p);
         p.Shop.Note(Tick,why);
         return true;
     }

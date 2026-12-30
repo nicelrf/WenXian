@@ -36,7 +36,8 @@ public sealed partial class Satchel {
     }
 }
 public sealed partial class Actor {
-    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public SecretLibrary? Manuals;
+    [field:JsonInclude,JsonPropertyName("manuals"),JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    [JsonIgnore,JsonPropertyName(nameof(Manuals))] public SecretLibrary? Manuals {get;set{field=value;Wake();}}
     public bool Knows(SecretArt art)=>Manuals!=null&&(Manuals.Known&(1<<(int)art))!=0;
     [JsonIgnore] public SecretArt MainSecret=>Path==Discipline.Body?Manuals?.Main??None:None;
     [JsonIgnore] public int LawOffset=>MainSecret==None?0:1;

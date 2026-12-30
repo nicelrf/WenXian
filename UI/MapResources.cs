@@ -92,10 +92,10 @@ public partial class Main {
         if(box.Position.X<0||box.End.X>1440||box.Position.Y<90||box.End.Y>801)return;
         if(OverlapsLabel(taken,box)){
             if(pin.Sign is not (MapSign.Paw or MapSign.BarePaw))return;
-            // Two dens can be just under one paw apart on the smallest view.
+            // Try a short nudge first, then clear a marker right at the den.
             foreach(var dir in PawOffsets){
                 var moved=new Rect2(box.Position+dir,box.Size);
-                if(moved.Position.Y<90||moved.End.Y>801||OverlapsLabel(taken,moved))continue;
+                if(moved.Position.X<0||moved.End.X>1440||moved.Position.Y<90||moved.End.Y>801||OverlapsLabel(taken,moved))continue;
                 box=moved;center+=dir;break;
             }
             if(OverlapsLabel(taken,box))return;
@@ -112,7 +112,8 @@ public partial class Main {
             DrawString(serif,origin,count,HorizontalAlignment.Right,35,15,hot?gold:white);
         }
     }
-    static readonly V[] PawOffsets=[new(0,6),new(0,-6),new(6,0),new(-6,0),new(0,12),new(0,-12),new(12,0),new(-12,0)];
+    static readonly V[] PawOffsets=(from y in Enumerable.Range(-7,15) from x in Enumerable.Range(-7,15)
+        let distance=x*x+y*y where distance is >0 and <=49 orderby distance select new V(x*6,y*6)).ToArray();
     void ResourcePins(Region m,List<Rect2> taken){
         bool mountain=world.IsGreatWild(current);
         if(mountain&&zoom<.57f){
@@ -165,7 +166,8 @@ public partial class Main {
         }
     }
     void ResourceKey(bool mountain,List<Rect2> taken){
-        int width=(mountain?218:392)+(showResources?282:0);
+        bool markers=mountain&&zoom<.34f;
+        int width=(mountain?218:392)+(markers?224:0)+(showResources?282:0);
         int x=720-width/2;
         const int y=775;
         var box=new Rect2(x,y-21,width,42);
@@ -178,6 +180,16 @@ public partial class Main {
             T(x+30,y+6,name,16,BarWhite,-1,0,true);x+=step;
         }
         if(mountain){
+            if(markers){
+                batch.Draw(art.Marker,new V(x+10,y),MountainMarkerScale,Colors.White);
+                DrawBeastMarker(new V(x+80,y),false);
+                DrawBeastMarker(new V(x+150,y),true);
+                batch.Flush();
+                T(x+24,y+6,"修士",16,BarWhite,-1,0,true);
+                T(x+94,y+6,"妖兽",16,BarWhite,-1,0,true);
+                T(x+164,y+6,"首领",16,BarWhite,-1,0,true);
+                BarRule(x+210,y);x+=224;
+            }
             KeyItem(MapSign.Paw,"有遗材",96);KeyItem(MapSign.BarePaw,"已拾取",96);
         }else{
             T(x,y+6,"灵石矿",16,BarGold,-1,0,true);x+=62;

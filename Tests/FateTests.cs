@@ -19,7 +19,7 @@ public sealed partial class World {
             return p;
         }
         static void Friends(Actor a,Actor b,int like=96){
-            a.Links[b.Id]=new(){Like=like,Trust=80};b.Links[a.Id]=new(){Like=like,Trust=80};
+            a.Links[b.Id]=new(){Like=like,Trust=80};b.Links[a.Id]=new(){Like=like,Trust=80};a.PreviouslyMet(b);
         }
         static List<Dispute> Cases(Actor p)=>p.Ties?.Cases?.Where(d=>d.Proof!=null).ToList()??[];
         static bool Is(Actor p,LostBond role)=>Cases(p).Any(d=>d.Proof!.Role==role);
@@ -32,7 +32,7 @@ public sealed partial class World {
         {
             var w=Fresh();var p=Add(w);var mate=Add(w,0,true);var killer=Add(w);
             var master=Add(w);var pupil=Add(w);var friend=Add(w);var single=Add(w);
-            w.EditTie(p,mate,DivineTie.Pair);w.EditTie(master,p,DivineTie.Teach);w.EditTie(p,pupil,DivineTie.Teach);
+            p.PreviouslyMet(mate);w.EditTie(p,mate,DivineTie.Pair);master.PreviouslyMet(p);p.PreviouslyMet(pupil);w.EditTie(master,p,DivineTie.Teach);w.EditTie(p,pupil,DivineTie.Teach);
             Friends(friend,p);Friends(single,p);p.Links[single.Id].Like=89;
             w.Star(p);w.Die(p,"遇害",killer);
             check(Is(mate,LostBond.Mate)&&Is(friend,LostBond.Friend)&&Is(master,LostBond.Pupil)&&
@@ -49,15 +49,17 @@ public sealed partial class World {
         }
         {
             var w=Fresh();var father=Add(w);var mother=Add(w,0,true);
-            w.EditTie(father,mother,DivineTie.Pair);w.Advance(1);var child=w.NewChild(father,mother);
+            father.PreviouslyMet(mother);w.EditTie(father,mother,DivineTie.Pair);w.Advance(1);var child=w.NewChild(father,mother);
             w.Advance(child.MatureAt-w.Tick);
             var killer=Add(w);var prior=Round(w);
             w.Die(child,"遇害",killer);
             var role=w.Woman(child.Id)?LostBond.Daughter:LostBond.Son;
             check(Is(father,role)&&Is(mother,role)&&Same(w),"真实出生并成年，双亲各自认出杀害子女者");
             w=prior;child=w.Get(child.Id)!;father=w.Get(father.Id)!;mother=w.Get(mother.Id)!;killer=w.Get(killer.Id)!;
-            w.EditTie(father,child,DivineTie.Teach);child.Mood=0;
+            father.PreviouslyMet(child);w.EditTie(father,child,DivineTie.Teach);child.Mood=0;
             int grief=Math.Min(w.I("lossParent"),w.TeacherLoss(child,father));
+            // Both deaths take place in full view, without concealment.
+            mother.Hidden=false;w.PlaceAt(mother,child.Site);w.PlaceAt(father,child.Site);
             w.Die(father,"遇害",killer);w.Die(mother,"遇害",killer);
             check(Is(child,LostBond.Master)&&Is(child,LostBond.Mother)&&Cases(child).Count==2&&Known(child)==2&&
                 child.Mood==Math.Max(-100,grief+w.I("lossParent"))&&Same(w),"生父兼师父不重复扣情绪，同刻再丧母独立记案");
@@ -83,13 +85,14 @@ public sealed partial class World {
         }
         World Remote(int trust=80){
             var w=Fresh();var learner=Add(w,1);var victim=Add(w);var killer=Add(w);var witness=Add(w);
-            w.EditTie(learner,victim,DivineTie.Study);
-            learner.Links[witness.Id]=new(){Trust=trust};w.Die(victim,"遇害",killer);
+            w.PlanPath(witness,Discipline.Body);w.Promote(witness,true);w.Promote(witness,true);
+            learner.PreviouslyMet(victim);w.EditTie(learner,victim,DivineTie.Study);
+            learner.Links[witness.Id]=new(){Trust=trust};learner.PreviouslyMet(witness);w.Die(victim,"遇害",killer);
             return w;
         }
         {
             var w=Remote(34);var p=w.Get(1)!;
-            check(w.Letters==null&&Known(p)==0&&p.History.Any(f=>f.Type==Deed.Grief)&&!HasFeud(p,3)&&Same(w),"仅闻师父死讯，信任不足不传讯");
+            check(w.Letters==null&&Known(p)==0&&!p.History.Any(f=>f.Type==Deed.Grief)&&!HasFeud(p,3)&&Same(w),"死讯尚未到达，信任不足不传指认证言");
             var untrusted=w.Get(4)!;
             check(untrusted.History.Count(f=>f.Type==Deed.Counsel&&f.Text.Contains("亲见"))==1&&
                 !HasFeud(untrusted,3),"目击与采信独立，真实旁证不能无故自立血仇");
@@ -100,14 +103,13 @@ public sealed partial class World {
             p.Links[4].Trust=35;w.ShareEvidence(p,untrusted);
             check(Known(p)==1&&Cases(p).Single().Proof!.Route==EvidenceRoute.Told&&Same(w),"后来赢得信任，原目击者仍可面告");
             w=Remote(35);p=w.Get(1)!;var n=w.Letters!.Single();
-            int mood=p.Mood;
             check(n.Victim==2&&n.From==4&&n.To==1&&Known(p)==0&&Same(w),"刚达采信门槛，信在途中不可知凶");
             check(Reject(w,c=>c.Letters=[n with{Victim=4}])&&Reject(w,c=>c.Letters=[n with{From=3}]),"错案与凶手伪作目击者拒读");
             var distrust=Round(w);distrust.Get(1)!.Links[4].Trust=0;distrust.Advance(n.Due);
             check(Known(distrust.Get(1)!)==0&&Same(distrust),"送达前失信不再采纳");
             var witness=w.Get(4)!;w.Die(witness,"寿尽");w.Advance(n.Due-1);
             var replay=Round(w);w.Advance(1);replay.Advance(1);
-            check(Cases(p).Single().Proof is {Route:EvidenceRoute.Letter,Source:4}&&p.Mood==mood&&Known(p)==1&&
+            check(Cases(p).Single().Proof is {Route:EvidenceRoute.Letter,Source:4}&&p.History.Count(f=>f.Type==Deed.Grief)==1&&Known(p)==1&&
                 Storage.Hash(w)==Storage.Hash(replay)&&Same(w),"目击者寄信后身故，送达才认凶，情绪不重复结算");
             check(Reject(w,c=>Cases(c.Get(1)!)[0].Proof=new BloodProof(2,LostBond.Friend,4,EvidenceRoute.Letter))&&
                 Reject(w,c=>c.Get(1)!.Ties!.Cases!.Add(Cases(c.Get(1)!)[0])),"伪造亲友身份或重复案件拒读");
@@ -117,27 +119,27 @@ public sealed partial class World {
             var relay=Add(w,1);Friends(p,relay);
             w.ShareEvidence(p,relay);
             check(Known(p)==0,"未亲见的可信者不能指认");
-            long due=w.Letters!.Single().Due;int mood=p.Mood;
-            witness.Site=p.Site;w.RefreshOffers(witness);w.ShareEvidence(p,witness);w.ShareEvidence(p,witness);
+            long due=w.Letters!.Single().Due;
+            w.PlaceAt(witness,p.Site);w.RefreshOffers(witness);w.ShareEvidence(p,witness);w.ShareEvidence(p,witness);
             w.Advance(due);
-            check(Known(p)==1&&Cases(p).Single().Proof!.Route==EvidenceRoute.Told&&p.Mood==mood&&Same(w),
+            check(Known(p)==1&&Cases(p).Single().Proof!.Route==EvidenceRoute.Told&&p.History.Count(f=>f.Type==Deed.Grief)==1&&Same(w),
                 "先当面转告，后到的信与重复转告均不二次立案");
             var d=Cases(p)[0];w.HearWarning(relay,p.Id,d,d.Proof!.Victim);
             check(!HasFeud(relay,d.Target)&&relay.History.Any(f=>f.Type==Deed.Counsel)&&Known(relay)==0,
                 "求助只得二手示警，不能循环认凶");
             w.Die(w.Get(3)!,"另因身故");w.Reconsider(p);
-            check(!HasFeud(p,3)&&p.History.All(f=>!f.Text.Contains("亲手报了"))&&Same(w),"仇家另因身故，不能冒记亲手雪恨");
+            check(HasFeud(p,3)&&!p.KnowsDeath(3)&&p.History.All(f=>!f.Text.Contains("亲手报了"))&&Same(w),"仇家另因身故，不能冒记亲手雪恨");
         }
         {
             var w=Fresh();var p=Add(w);var mate=Add(w,0,true);
-            w.EditTie(p,mate,DivineTie.Pair);w.Die(mate,"遭妖兽所害");
+            p.PreviouslyMet(mate);w.EditTie(p,mate,DivineTie.Pair);w.Die(mate,"遭妖兽所害");
             check(Known(p)==0&&Cases(p).Count==0&&p.History.Any(f=>f.Type==Deed.Bereaved)&&Same(w),"妖兽等无修士凶手的死亡不诬指他人");
             var v=Add(w);var k=Add(w);Friends(p,v);p.Act=Retreat;w.Die(v,"遇害",k);
             check(Known(p)==0&&!HasFeud(p,k.Id),"闭关者不能隔室目击");
         }
         {
             var w=Fresh();var p=Add(w);var mate=Add(w,0,true);var target=Add(w);
-            w.EditTie(p,mate,DivineTie.Pair);w.Die(mate,"遇害",target);
+            p.PreviouslyMet(mate);w.EditTie(p,mate,DivineTie.Pair);w.Die(mate,"遇害",target);
             float Weight(string nature){
                 p.NatureIds=[Array.FindIndex(Natures,n=>n.Name==nature)];
                 var f=new MindFrame();w.Observe(p,f);
@@ -167,7 +169,7 @@ public sealed partial class World {
         }
         {
             var w=Fresh();var father=Add(w);var mother=Add(w,0,true);var killer=Add(w);
-            w.EditTie(father,mother,DivineTie.Pair);w.Advance(1);var child=w.NewChild(father,mother);
+            father.PreviouslyMet(mother);w.EditTie(father,mother,DivineTie.Pair);w.Advance(1);var child=w.NewChild(father,mother);
             w.Advance(w.I("tutorAge")*Year);
             w.Die(father,"遇害",killer);
             check(child.Child&&Is(child,LostBond.Father)&&w.Challenge(child,killer,DuelMotive.Blood)==null&&Same(w),
@@ -175,7 +177,8 @@ public sealed partial class World {
         }
         {
             var w=Fresh();var p=Add(w,1);var killer=Add(w);var witness=Add(w);
-            p.Links[witness.Id]=new(){Trust=80};
+            w.PlanPath(witness,Discipline.Body);w.Promote(witness,true);w.Promote(witness,true);
+            p.Links[witness.Id]=new(){Trust=80};p.PreviouslyMet(witness);
             for(int i=0;i<2;i++){
                 var v=Add(w);Friends(p,v);w.Die(v,"遇害",killer);
             }
@@ -184,7 +187,7 @@ public sealed partial class World {
                 letters[0].Target==letters[1].Target&&Same(w),"同刻同地同凶手的两封信，以不同亡者编号投递");
             w.Advance(letters.Max(t=>t.Due));
             check(Cases(p).Count==2&&Known(p)==2&&Same(w),"多案分别收信，互不覆盖");
-            var stranger=Add(w,1);stranger.Links[p.Id]=new(){Trust=80};
+            var stranger=Add(w,1);stranger.Links[p.Id]=new(){Trust=80};stranger.PreviouslyMet(p);
             var first=Cases(p)[0];first.Asked=true;Cases(p)[1].Asked=true;
             w.Dispatch(stranger,p,first,NoticeKind.Pledge);
             check(Same(w),"联名回信携带对应案号");
@@ -212,9 +215,16 @@ public sealed partial class World {
             check(Reject(w,c=>c.Get(chest.Id)!.Disability=chest.Disability! with{Months=61})&&
                 Reject(w,c=>c.Get(leg.Id)!.Disability=leg.Disability! with{Kind=(LastingInjury)99}),"篡改调养进度或部位拒读");
             w.Advance(due);
-            foreach(var p in found.Values)w.Set(p,Rest,3*Year,"原地调养");
+            foreach(var p in found.Values){
+                if(p.Moving&&!w.HaltOnRoad(p))throw new Exception("调养前无法就地停步");
+                w.Set(p,Rest,3*Year,"原地调养");
+            }
             check(found.Values.All(q=>q.Disability is {Months:0}&&!q.SevereWound)&&Same(w),"普通伤愈完毕，保留旧患");
             w.Advance(3*Month);copy=Round(w);w.Advance(3*Month);copy.Advance(3*Month);
+            // Compare the same cultivator at the same time and place. Local qi can change.
+            var healthy=Round(w);var unhurt=healthy.Get(channel.Id)!;
+            healthy.HealDisability(unhurt);
+            rate=healthy.Rate(unhurt)*.76;
             check(found.Values.All(q=>q.Disability!.Adapted)&&Storage.Hash(w)==Storage.Hash(copy)&&
                 Math.Abs(w.Rate(channel)/rate-.88/.76)<1e-8&&Math.Abs(w.DodgeStride(leg)/step-.88/.76)<1e-8&&
                 Math.Abs(w.Stats(chest).Health/hp-.88/.76)<1e-8&&Same(w),"累计静养六个月，三类部位损失减半，读回继续一致");

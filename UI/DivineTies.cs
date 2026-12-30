@@ -30,7 +30,7 @@ public partial class Main {
         DivineList("选择另一位修士",world.People.Where(a=>a!=p).Select(a=>(a.Id,$"{a.Name}  ·  {Ranks[a.Rank]}  ·  {a.Id}")),divinePeer,id=>divinePeer=id);
         if(world.Get(divinePeer) is not {} q)return false;
         var kind=p.Teacher==q.Id?"师父":q.Teacher==p.Id?"弟子":p.Family?.Mate==q.Id?"道侣":world.Related(p.Id,q.Id)?"亲族":
-            world.IsCloseFriend(p,q.Id)?"挚友":p.Beloved==q.Id?"倾慕之人":p.Links.ContainsKey(q.Id)?"相识":"素未谋面";
+            world.IsCloseFriend(p,q.Id)?"挚友":p.Beloved==q.Id?"倾慕之人":p.KnowsPerson(q.Id)?"相识":p.Heard?.ContainsKey(q.Id)==true?"听说过":"尚未相识";
         DivineHeading(468,260,p.Name+" 与 "+q.Name+"    ·    "+kind,$"{world.RealmName(q)}  ·  {q.Age(world.Tick)} 岁  ·  {world.Place(q.Site)}  ·  好感、信任可各自填写 −100 至 100。",850);
         T(470,349,p.Name+" → "+q.Name,18,ink,315);
         DivineInput("好感",803,323,227,92);DivineInput("信任",1065,323,233,92);

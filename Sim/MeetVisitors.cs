@@ -15,7 +15,7 @@ public sealed class MeetVisitor {
     [JsonIgnore] public bool Watching=>Started>=0;
 }
 public sealed partial class Actor {
-    [JsonIgnore] internal bool MeetWatching;
+    [JsonIgnore] internal bool MeetWatching {get;set{field=value;ChangedActivity();}}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public long MeetWatchAfter;
 }
 public sealed partial class World {

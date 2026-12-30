@@ -64,7 +64,7 @@ static class AtlasTests
         var snapshot=Make(3);
         check(maps.Zip(snapshot).All(p=>p.First.Cells.SequenceEqual(p.Second.Cells))&&
             !maps[0].Cells.SequenceEqual(maps[1].Cells),"independent deterministic maps");
-        var s=new World(418,0,rules,new(rules.Default){["crossChance"]=0,["risk"]=0,["stipend"]=0},maps);var a=s.SpawnOnLand();int origin=a.Site;
+        var s=new World(418,0,rules,new(rules.Default){["crossChance"]=0,["risk"]=0},maps);var a=s.SpawnOnLand();int origin=a.Site;
         int c=s.LandSpot(2);
         for(int i=1;i<300;i++)s.SpawnOnLand();
         s.Star(a);

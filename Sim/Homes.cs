@@ -1,7 +1,9 @@
 using System.Text.Json.Serialization;
 namespace WenXian.Sim;
 
+public sealed record CaveSuccession(int Site,int Heir);
 public sealed class Cave {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int AwaitingEstate;
     public int Site,Owner,Heir,Level=1,Donated=-1,Decay;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int Ask;
     [JsonIgnore] public bool Empty=>Owner==0&&Donated<0;
@@ -12,7 +14,9 @@ public readonly record struct Interior(int Site,Building? Room,int Seat=0);
 public sealed partial class Actor {
     public int Cave=-1;
     public bool CaveHome;
-    public long BuildingUntil,LeftSectUntil;
+    [field:JsonInclude,JsonPropertyName("buildingUntil")]
+    [JsonIgnore,JsonPropertyName(nameof(BuildingUntil))] public long BuildingUntil {get;set{field=value;ChangedActivity();}}
+    public long LeftSectUntil;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public byte CaveDelays;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public long CaveRetryAfter;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
@@ -64,6 +68,7 @@ public sealed partial class World {
     }
     public Interior? IndoorAt(Actor p){
         if(p.Unloading is {} store)return store;
+        if(p.Furnace!=null&&!p.Moving&&p.Encounter==null&&LodgingAt(p) is {} hearth)return hearth;
         if(p.Moving||p.Encounter!=null||p.BusyField||p.Cargo.Count>0||p.Pastime is Pastime.Play or Pastime.Chat||DirectFoot(p))return null;
         if(p.Guardian!=0){
             if(Get(p.Guardian) is not {Guardian:0} guardian||guardian.Site!=p.Site)return null;
@@ -76,7 +81,7 @@ public sealed partial class World {
             // participant lives here. An outdoor meeting stays outdoors.
             place=p.Act==Work.Teach?LodgingAt(p)??LodgingAt(other):LodgingAt(other)??LodgingAt(p);
         }else{
-            if(p.Act is not (Work.Rest or Work.Meditate or Work.Retreat or Work.Calm or Work.Heal)&&!p.Corresponding)return null;
+            if(p.Act is not (Work.Rest or Work.Meditate or Work.Retreat or Work.Calm or Work.Heal or Work.Talk)&&!p.Corresponding)return null;
             if(AtBench(p)&&MemberOf(p) is {} s&&s.Orders.TryGetValue(p.Id,out var order)&&
                 order.LastPublicShift==p.Shop.LastWork&&AtSect(p,s)&&s.Buildings.Find(b=>b.Kind==Hall.Forge) is {} forge)
                 place=new(s.Site,forge);
@@ -116,6 +121,7 @@ public sealed partial class World {
     }
     public bool BuildCave(Actor p){
         if(!Wild||p.Rank<1||p.Cave>=0||p.Available<100||!Free(p)||p.Plan!=null||!CanBuild(p,p.Site)||Maps[Area[p.Site]].Steps.Contains(Cell(p.Site)))return false;
+        if(PassageCell(Area[p.Site],Cell(p.Site))||OnPassage(p))return false;
         p.CaveDelays=0;p.CaveRetryAfter=0;
         p.Stones-=100;p.BuildingUntil=Tick+I("caveBuildMonths")*Month;
         Set(p,Work.Rest,p.BuildingUntil-Tick,"花费百枚灵石，开辟一级洞府");return true;
@@ -137,7 +143,7 @@ public sealed partial class World {
         if(p.Site==p.Home||!p.Settled)p.Journey=0;
     }
     void Own(Actor p,Cave c,string why,int other=0,string thought=""){
-        c.Owner=p.Id;c.Heir=c.Decay=0;p.Cave=c.Site;
+        c.Owner=p.Id;c.AwaitingEstate=c.Heir=c.Decay=0;p.Cave=c.Site;
         if(MemberOf(p)==null)p.CaveHome=true;
         SyncHome(p);FactOf(p,Deed.Move,why+" · "+Place(c.Site),other,major:true,tag:FactTag.Cave);
         if(thought!="")React(p,thought,ThoughtKind.TurningPoint);
@@ -164,22 +170,34 @@ public sealed partial class World {
         if(!Free(p)||p.Rank<1||p.Cave>=0||!Caves.TryGetValue(p.Site,out var c)||!c.Empty)return false;
         Own(p,c,"接管无主洞府",thought:"这处洞府如今有了归属，总算可以在此落脚。");return true;
     }
-    void InheritCave(Actor p){
-        if(p.Cave<0)return;
+    CaveSuccession? CaveHeir(Actor p){
+        if(p.Cave<0)return null;
         var c=Caves[p.Cave];var k=p.Family;
         int[] heirs=[c.Heir,k?.Mate??0,..k?.Children??[],k?.Father??0,k?.Mother??0,
             ..People.Where(q=>q!=p&&Related(p.Id,q.Id)).Select(q=>q.Id)];
-        WithdrawCaveListing(c);
-        c.Owner=c.Heir=0;p.Cave=-1;
         foreach(int id in heirs.Distinct()){
             if(Get(id) is not {} q||q==p||q.End<=Tick)continue;
-            if(q.Cave>=0){
-                double Value(Cave v)=>v.Level*4+Aura(v.Site)-Math.Min(6,Distance(q.Site,v.Site)*.04);
-                if(Value(Caves[q.Cave])+(q.Goal==4?5:1)>=Value(c)+q.Affinity(p.Id)*.04)continue;
-                Relinquish(q);
-            }
-            Own(q,c,"承继"+p.Name+"的洞府",p.Id,$"往后住进{p.Name}留下的洞府，难免想起故人。");break;
+            return new(c.Site,id);
         }
+        return null;
+    }
+    void VacateCave(Actor p,Dead lost){
+        if(p.Cave<0)return;
+        var c=Caves[p.Cave];
+        WithdrawCaveListing(c);
+        c.Owner=c.Heir=0;p.Cave=-1;
+        c.AwaitingEstate=lost.Bequest==null?0:p.Id;
+    }
+    void ClaimBequest(Actor heir,Dead lost){
+        if(lost.Bequest is not {} title||title.Heir!=heir.Id||
+            !Caves.TryGetValue(title.Site,out var c)||!c.Empty||c.AwaitingEstate!=lost.Id)return;
+        c.AwaitingEstate=0;
+        if(heir.Cave>=0){
+            double Value(Cave v)=>v.Level*4+Aura(v.Site)-Math.Min(6,Distance(heir.Site,v.Site)*.04);
+            if(Value(Caves[heir.Cave])+(heir.Goal==4?5:1)>=Value(c)+heir.Affinity(lost.Id)*.04)return;
+            Relinquish(heir);
+        }
+        Own(heir,c,"承继"+lost.Name+"的洞府",lost.Id,$"往后住进{lost.Name}留下的洞府，难免想起故人。");
     }
     // Scratch only. Rebuild from the live post-construction state every tick.
     readonly List<Cave> vacantCaves=[];
@@ -195,7 +213,7 @@ public sealed partial class World {
     }
     void AgeCaves(bool buildingDue=true){
         if(buildingDue)foreach(var p in People)if(p.BuildingUntil>0&&p.BuildingUntil<=Tick){
-            if(p.Cave>=0||!CanBuild(p,p.Site)){ReturnCaveFee(p);continue;}
+            if(p.Cave>=0||!CanBuild(p,p.Site)||PassageCell(Area[p.Site],Cell(p.Site))){ReturnCaveFee(p);continue;}
             var at=Sites[p.Site];
             if(!PlotFree(Area[p.Site],CaveBase(1,at.X,at.Y))){
                 if(p.CaveDelays>=MaxCaveDelays){
@@ -261,7 +279,7 @@ public sealed partial class World {
         }
         Consider(k.Mate);Consider(k.Father);Consider(k.Mother);
         foreach(int child in k.Children)Consider(child);
-        return best>=0&&IdentityRoll(Seed,p.Id,unchecked((int)(Tick/Month)+43501))%100<12+BehaviorNature(p).Family*.20&&
+        return best>=0&&IdentityRoll(Seed,p.Id,unchecked((int)(Tick/Month)+43501))%100<26+BehaviorNature(p).Family*.30&&
             Go(p,best,"前往"+Who(Caves[best].Owner)+"的洞府修行");
     }
     // A year begins at Tick / Year + 1. Both the annual review and an
@@ -275,7 +293,8 @@ public sealed partial class World {
         p.FoundingYear=year;
         if(!FoundingMotive(p)||!NeedsCourt(Area[p.Site]))return false;
         var n=p.Temper;
-        double basis=C("sectChance")*(1+.5*(p.Rank-1))*(p.Aim==Aspiration.FoundCourt?2.5:p.Goal==3?2:1);
+        double basis=C("sectChance")*(1+.5*(p.Rank-1))*(p.Aim==Aspiration.FoundCourt?2.5:p.Goal==3?2:1)*
+            (1+HousingPressure(p)/100d+(p.Available>=1000?2:0));
         if(!Chance(PersonalChance(basis,50+.3*(p.Values[5]-50),(n.Drive+n.Authority)/2)))return false;
         int site=ChooseCourtSite(p);
         if(site<0)return false;
@@ -290,22 +309,40 @@ public sealed partial class World {
         FactOf(p,Deed.FoundSect,"选定"+Place(site)+(f.Short==0?"，备足千枚灵石，待亲赴开山":"，着手筹备山门"),tag:FactTag.Routine);
         return true;
     }
+    bool ReturnForPractice(Actor p){
+        if(!p.Settled||p.Site==p.Home||!Willing(p,Work.Return)||p.Cargo.Count>0||
+           AccompanyFamily(p)||InCampaign(p)||p.TaskMine>=0)return false;
+        double shelter=Residence(p)!=null?1:p.Cave==p.Home?(6+Caves[p.Cave].Level)/10d:0;
+        if(shelter<=0)return false;
+        int bill=HousingBill(p);
+        bool expand=bill>0&&p.Available>=bill;
+        double gain=shelter*Absorption(Aura(p.Home))-Efficiency(p)*Absorption(Aura(p.Site));
+        if(!expand&&gain<=0&&p.InjuryUntil<=Tick)return false;
+        double intent=expand?80:Math.Clamp(25+60*gain+(p.InjuryUntil>Tick?30:0),5,90);
+        if(!expand&&p.Worked==0&&p.Prospects.Count>0&&p.Available<TrainingBill(p))intent*=.4;
+        return Chance(PersonalChance(intent,p,Work.Return))&&Go(p,p.Home,expand?"灵石已足，回府扩建":"回住处安心修炼，免受侵扰");
+    }
     bool ConsiderHousing(Actor p){
         if(VisitFamilyCave(p))return true;
-        if(p.Rank==0&&!p.Settled&&Chance(18)){
-            foreach(var c in Caves.Values)if(c.Empty&&Area[c.Site]==Area[p.Site]&&Distance(c.Site,p.Site)<=Sense(p)&&Go(p,c.Site,"借无主洞府暂住"))return true;
+        if(!p.Settled&&LodgingAt(p)==null&&Caves.Count>0&&Chance(42)){
+            foreach(var c in Caves.Values)if(c.Empty&&Area[c.Site]==Area[p.Site]&&Distance(c.Site,p.Site)<=Sense(p)&&
+                Go(p,c.Site,p.Rank==0?"借无主洞府暂住":"前往查看无主洞府"))return true;
         }
         var n=p.Temper;
-        if(MemberOf(p)==null&&p.LeftSectUntil<=Tick&&Chance(JoinWill(p,C("settle")*(p.Goal==2?3.25:1)))){
+        int housing=HousingPressure(p);
+        if(MemberOf(p)==null&&p.LeftSectUntil<=Tick&&Sects.Count>0&&
+            FoundingProject(p)==null&&Chance(JoinWill(p,C("settle")*((p.Goal==2?2.25:1)+housing/65d+
+                (housing==100?StonePressure(p,StoneTarget(p))/100d:0))))){
             foreach(var s in Sects.Values){
-                if(s.Leader==0||s.Declining||Area[s.Site]!=Area[p.Site]||Distance(s.Site,p.Site)>Sense(p))continue;
+                if(s.Leader==0||s.Declining||Area[s.Site]!=Area[p.Site]||Distance(s.Site,p.Site)>Sense(p)||
+                   !AcceptsCave(p)&&s.Vacancy(Hall.Dorm)==null)continue;
                 if(AtSect(p,s)){
                     if(Recruit(s,p)&&Admit(s,p)){
                         if(p.Cave<0&&HasNature(p,"独立"))Shape(p,Experience.Bond,"依附","散修无府，主动投身"+s.Name+"安居",2,s.Leader);
                         break;
                     }
                 }
-                else if(Go(p,s.Site,"前往山门，寻求入宗"))return true;
+                else if(ErrandTrip(p,s.Site,FieldErrand.Home,"前往山门，谋求住处与宗门庇护"))return true;
             }
         }
         if(p.Cave>=0){
@@ -313,26 +350,35 @@ public sealed partial class World {
             var c=Caves[p.Cave];
             if(c.Heir==0&&p.Friend>0&&p.Affinity(p.Friend)>=60&&p.Links[p.Friend].Trust>=35)c.Heir=p.Friend;
             double roots=50+.4*(n.Family-50)+.25*(n.Discipline-50);
-            if(p.Site==p.Cave&&p.Available>=(c.Level+1)*100&&Chance(PersonalChance(p.Goal==1?3:21,50+.25*(p.Values[2]-50),roots))&&Upgrade(p)&&p.Goal==4)
+            if(p.Site==p.Cave&&c.Level<4&&p.Available>=(c.Level+1)*100&&Chance(PersonalChance(p.Goal==1?20:65,50+.25*(p.Values[2]-50),roots))&&Upgrade(p)&&p.Goal==4)
                 Shape(p,Experience.Interest,"安逸","为安居扩建洞府至"+c.Level+"级");
             if(p.CaveRetryAfter<=Tick&&c.Ask==0&&MemberOf(p)==null&&p.Site!=p.Cave&&p.Rank>=1&&p.Available>=100&&Aura(p.Site)>Aura(p.Cave)*3&&p.Goal!=4&&
-                Chance(PersonalChance(2,50+.25*(p.Values[1]-50),.5*n.Curiosity+.5*(100-n.Family)))&&CanBuild(p,p.Site)){
+                Chance(PersonalChance(2,50+.25*(p.Values[1]-50),.5*n.Curiosity+.5*(100-n.Family)))&&
+                !PassageCell(Area[p.Site],Cell(p.Site))&&!OnPassage(p)&&CanBuild(p,p.Site)){
                 Relinquish(p);return BuildCave(p);
             }
         }
         if(p.Rank>=1&&p.Cave<0&&MemberOf(p)==null&&!Funds.Any(f=>f.Founders.Contains(p.Id))){
             if(TakeCave(p))return false;
             if(ConsiderFounding(p))return false;
-            double settle=C("settle")/8*(p.Goal switch{1=>1,3=>.6,4=>20,_=>6})*(.1+Math.Min(1.5,Aura(p.Site)));
+            double settle=C("settle")*(p.Goal switch{1=>.8,3=>1,4=>2.5,_=>1.5})*(1+housing/50d)*(.65+Math.Min(.9,Aura(p.Site)));
             if((p.Available>=100||p.Available>0&&HasCaveListings(Area[p.Site]))&&
                 Chance(PersonalChance(settle,50+.3*(p.Values[2]-50),(2*n.Independence+n.Prudence)/3))){
                 if(SeekCave(p))return false;
-                if(p.CaveRetryAfter<=Tick&&AskForPlot(p)&&BuildCave(p)){
+                int map=Area[p.Site],cell=Cell(p.Site);
+                bool passage=PassageCell(map,cell)||OnPassage(p);
+                bool blocked=passage||Maps[map].OccupiedPlots.Contains(cell)||Maps[map].Steps.Contains(cell);
+                if(p.Available>=100&&(blocked||Aura(p.Site)<.8||p.CaveRetryAfter>Tick)){
+                    int next=SurveyGround(p,false,true);
+                    if(next>=0&&(blocked||p.CaveRetryAfter>Tick||Absorption(Aura(next))>Absorption(Aura(p.Site))+.1)&&
+                       ErrandTrip(p,next,FieldErrand.Home,"另择清静灵地，准备开府"))return true;
+                }
+                if(!passage&&p.CaveRetryAfter<=Tick&&AskForPlot(p)&&BuildCave(p)){
                     if(HasNature(p,"依附"))Shape(p,Experience.Conviction,"独立","独自择地，出资自建洞府",2);
                     return true;
                 }
             }
         }
-        return false;
+        return ReturnForPractice(p);
     }
 }

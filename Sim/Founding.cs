@@ -34,12 +34,11 @@ public sealed partial class World {
         if(p.Available>=1000)return true;
         // Fundraising is an invitation to actual supporters. No money is
         // taken from them here. They still decide individually in Council.
-        long backing=p.Available;
+        // Invite contacts to pledge. Only their replies reveal what they can spare.
         foreach(int id in p.Links.Keys){
             if(Get(id) is not {} q||q==p||q.Child||q.End<=Tick||!Friendly(p,q)||
                IsPossessed(q)||!CanMessage(p,q.Site))continue;
-            backing+=q.Available/3;
-            if(backing>=1000)return true;
+            return true;
         }
         return false;
     }

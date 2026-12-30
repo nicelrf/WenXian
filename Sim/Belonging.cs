@@ -40,7 +40,7 @@ public sealed partial class World {
         bool willing=Dissents(elder,leader);
         var friends=willing?Followers(s,elder):[];
         plan.Friends.RemoveWhere(id=>!friends.Any(p=>p.Id==id));
-        if(plan.Friends.Count<20&&friends.FirstOrDefault(p=>!plan.Friends.Contains(p.Id)&&CanMessage(elder,p.Site)) is {} next)
+        if(plan.Friends.Count<20&&friends.FirstOrDefault(p=>!plan.Friends.Contains(p.Id)&&KnownGuest(elder,p)&&CanMessage(elder,p.Site)&&CanMessage(p,elder.Site)) is {} next)
             plan.Friends.Add(next.Id);
         if(Tick-plan.Since<I("schemeMonths")*Month)return;
         if(willing&&plan.Friends.Count>=RequiredFollowers(s)&&elder.Available>=1000){

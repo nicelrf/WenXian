@@ -112,7 +112,7 @@ public sealed partial class World
         return a.Entry+route.Length+a.Exit;
     }
     public (double X,double Y) Where(Actor a,double fraction=0){
-        if(IndoorAt(a) is {} place)return IndoorPoint(place);
+        if((IndoorAt(a)??WorksiteAt(a)) is {} place)return IndoorPoint(place);
         var m=MotionAt(a,fraction);
         return (m.X,m.Y);
     }
@@ -138,7 +138,9 @@ public sealed partial class World
         int hint=-1;
         return RouteMotion(a,fraction,ref hint);
     }
-    Motion RouteMotion(Actor a,double fraction,ref int hint){
+    Motion RouteMotion(Actor a,double fraction,ref int hint)=>RouteMotion(a,fraction,ref hint,out _);
+    Motion RouteMotion(Actor a,double fraction,ref int hint,out double distance){
+        distance=0;
         if(a.Pilot is {} pilot)return new(pilot.X,pilot.Y,a.Facing,true,0,(float)Math.Clamp((Tick+fraction-pilot.Launch)/3,0,1));
         if(FlightFor(a) is {} flight)return RescueMotion(a,flight,Tick+fraction);
         if(a.Guardian!=0&&Get(a.Guardian) is {} guardian){
@@ -177,7 +179,7 @@ public sealed partial class World
             return new(shore.X,shore.Y,a.Facing,false,a.AirStep);
         }
         double w=Progress(a,fraction);
-        if(a.Leg is {Length:>0} leg)w=leg.At(w,a,ref hint)/leg.Length;
+        if(a.Leg is {Length:>0} leg){distance=leg.At(w,a,ref hint);w=distance/leg.Length;}
         Motion Between((double X,double Y) p,(double X,double Y) q,double t,int next=0,bool airborne=false){
             double dx=q.X-p.X,dy=q.Y-p.Y;
             float lift=airborne?(float)Math.Sin(Math.PI*Math.Min(.5,Math.Min(t,1-t)*2.5)):0;

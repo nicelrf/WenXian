@@ -67,6 +67,10 @@ public sealed partial class World {
         var normal=new World(501,1,rules,new(rules.Default){["visitors"]=3},Lands(1));normal.Advance(Year);
         check(normal.GreatWildMap==-1&&normal.Visitors==3,"关闭山界时人界原补员规则");
         var w=Make(1,5,0);var t=w.Mountains!;int gate=t.Dens[0].Cell;
+        // This case isolates flight range. The other four maps are all sea
+        // and cannot provide stopovers, so the mountain must be due north.
+        w.Bearings=[0,2,4,6,8,1];
+        check(w.DirectRealmLeg(0,5)&&w.DirectRealmLeg(5,0),"入山与返程各有直达航向");
         var p=Pilot(w,1);
         check(w.ControlMove(5,gate)!=""&&w.Crossings.Count==0,"筑基不可跨界");
         w.ReleasePossession();Ok(w.EditVital(p,new(p.Name,p.Roots,2,Discipline.Spell,0,200,100,100,false)));w.Possess(p);
@@ -116,8 +120,10 @@ public sealed partial class World {
         check(walk.CombatFlightBlocked(early)&&!walk.CanFly(early,home),"仍被近处妖兽追击，结丹初期不能直接遁回");
         Ok(walk.ControlWildReturn());
         check(walk.Passage(early)==null&&walk.MountainGates.Contains(early.Target),"战中起飞受限，先步行至山界门");
-        walk.Advance(early.Until-walk.Tick);
-        check(walk.Passage(early)?.Mode==Way.Gate,"抵达山界门后按界门通行");
+        long expected=early.Until;
+        while(walk.Tick<expected&&walk.Passage(early)==null)walk.Advance(1);
+        check(walk.Passage(early) is {Mode:Way.Gate} pass&&pass.Start==walk.Tick&&pass.Due==walk.Tick+1,
+            "进入山界门范围即过门，下一刻还界");
         walk.Advance(early.Until-walk.Tick);
         check(early.Site==home&&walk.Mountains!.Returned==1&&walk.Crossings.Count==2,"界门携物还界只结算一次");
         p.Xp=w.Need(p)*2/StageCount(p.Rank);
@@ -133,7 +139,13 @@ public sealed partial class World {
         Ok(doomed.ControlMove(1,guardPost.Cell));doomed.Advance(Year);
         check(doomed.Get(q.Id)==null&&doomed.Mountains.Victims==1&&doomed.PossessedId==0&&doomed.Mountains.Visits.Count==0,"小首领可杀死附身者，清除控制与行程");
         Continue(doomed,Year,"山中阵亡");
-        var ai=Make(8,3);foreach(var actor in ai.People){ai.Possess(actor);Ok(ai.ControlStop());ai.ReleasePossession();Ok(ai.EditVital(actor,new(actor.Name,actor.Roots,2,Discipline.Spell,0,80,100,100,false)));}
+        var ai=Make(0,3);
+        int start=ai.Cell(ai.HumanMountainGates[0]);
+        for(int i=0;i<8;i++){
+            int k=ai.Maps[0].Adjacent(start,i);
+            var actor=ai.SpawnAt(0,k>=0?k:start);
+            Ok(ai.EditVital(actor,new(actor.Name,actor.Roots,2,Discipline.Spell,0,80,100,100,false)));
+        }
         ai.Advance(3*Year);
         if(ai.Mountains!.Returned==0)foreach(var a in ai.People){
             var v=ai.Mountains.Visits.GetValueOrDefault(a.Id);
@@ -237,7 +249,10 @@ public sealed partial class World {
         }
         check(Enumerable.Range(0,zero.HumanMaps).All(map=>!zero.BeastsOn(map).Any()),"全部人界均无离山妖兽");
         int naturalTrips=0,naturalDeaths=0,naturalKills=0,naturalGathers=0;
-        foreach(int seed in new[]{131,418,907}){
+        // Some expeditions only bring back kills or herbs. Sample several
+        // independent worlds before judging autonomous den foraging.
+        int[] wildSeeds=[131,418,907,132,133,134,135,136];
+        foreach(int seed in wildSeeds){
             // The cohort is prepared. Entry intent, ecology and harm retain the normal F3 values.
             var field=new World(seed,0,rules,new(rules.Default){["visitors"]=0},
                 [Region.Generate(seed,0,96,96)],greatWild:true);
@@ -253,7 +268,7 @@ public sealed partial class World {
                 $"种子 {seed} · 十五年无山中出生或定居，回界 {nat.Returned}，阵亡 {nat.Victims}");
             Continue(field,Month,"十五年默认入山参数 "+seed);
         }
-        check(naturalTrips>0&&naturalGathers>0,$"三局合计回界 {naturalTrips}，拾材 {naturalGathers}，斩妖 {naturalKills}，阵亡 {naturalDeaths}");
+        check(naturalTrips>0&&naturalGathers>0,$"{wildSeeds.Length} 局合计回界 {naturalTrips}，拾材 {naturalGathers}，斩妖 {naturalKills}，阵亡 {naturalDeaths}");
         var bad=Reload(w);bad.Mountains!.Beasts[0].Cell=-1;
         check(Rejected(()=>Reload(bad)),"拒读越界兽群");
     }

@@ -3,23 +3,26 @@ namespace WenXian.Sim;
 public sealed partial class World {
     // An introduction reserves neither a bed nor an admission. Even an ordinary
     // disciple can bring a friend home, but the sect still decides on arrival.
-    bool CanOfferSect(Actor host,Actor guest){
-        if(Solitary(host)||Solitary(guest)||MemberOf(host) is not {} s||MemberOf(guest)!=null||guest.LeftSectUntil>Tick||
-            !HasKit(host)||!HasKit(guest)||!s.Has(Hall.Main)||Get(s.Leader) is not {} leader||leader.End<=Tick||
-            Shuns(host,guest.Id)||Shuns(guest,host.Id)||Shuns(leader,guest.Id)||Shuns(guest,leader.Id))return false;
+    bool CanOfferSect(Actor host,Actor guest,bool receiving=false){
+        if(!KnownGuest(host,guest)||Solitary(host)||MemberOf(host) is not {} s||!HasKit(host)||
+            !s.Has(Hall.Main)||Shuns(host,guest.Id))return false;
+        if(!receiving&&!InConversation(host,guest))return true;
+        if(Solitary(guest)||MemberOf(guest)!=null||guest.LeftSectUntil>Tick||!HasKit(guest)||
+            Get(s.Leader) is not {} leader||leader.End<=Tick||Shuns(guest,host.Id)||
+            Shuns(leader,guest.Id)||Shuns(guest,leader.Id))return false;
         return Wild&&AcceptsCave(guest)||s.Vacancy(Hall.Dorm)!=null;
     }
 
     bool WillVisitSect(Actor host,Actor guest){
-        if(!CanOfferSect(host,guest)||guest.Mind.Bias[(int)Work.Keep]==2||host.Mind.Bias[(int)Work.Keep]==2)return false;
+        if(!CanOfferSect(host,guest,true)||guest.Mind.Bias[(int)Work.Keep]==2||host.Mind.Bias[(int)Work.Keep]==2)return false;
         if(guest.Mind.Bias[(int)Work.Keep]==1)return true;
         int trust=guest.Links.GetValueOrDefault(host.Id)?.Trust??0;
         double welcome=40+guest.Affinity(host.Id)*.3+trust*.2+Gratitude(guest,host.Id)*.5-Doubt(guest,host.Id);
         return Chance(JoinWill(guest,Math.Clamp(welcome,5,97)));
     }
 
-    bool FinishSectVisit(Actor host,Actor guest){
-        if(host.Site!=guest.Site||!Free(host)||host.Plan!=null||!CanOfferSect(host,guest))return false;
+    bool FinishSectVisit(Actor host,Actor guest,bool gathered=false){
+        if(!Together(host,guest)||!gathered&&!InConversation(host,guest)||!Free(host)||host.Plan!=null||!CanOfferSect(host,guest,true))return false;
         var s=MemberOf(host)!;
         if(AdmissionBlock(s,guest)!="")return false;
         if(!Recruit(s,guest)){

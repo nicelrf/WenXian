@@ -68,11 +68,13 @@ static class CaveMarketTests {
             "founding funds cannot pay for a private cave outside the exchange");
         Replay(transfer,Month,"cave-gift");
         check(transfer.SetCaveListing(seller,caveSite,160),"list the cave before a change of ownership");
-        transfer.Caves[caveSite].Heir=recipient.Id;
+        seller.PreviouslyMet(recipient);transfer.Caves[caveSite].Heir=recipient.Id;
         var inherited=Storage.Decode(Storage.Encode(transfer),rules);
         inherited.Die(inherited.Get(seller.Id)!,"寿尽");
         inherited.ReadCaveMarket(inherited.Get(recipient.Id)!,quotes);
-        check(quotes.Count==0&&inherited.Caves[caveSite].Owner==recipient.Id,"inheritance does not carry the old owner's listing");
+        check(quotes.Count==0&&inherited.Caves[caveSite].Ask==0&&
+            (inherited.Caves[caveSite].Owner==recipient.Id)==inherited.Get(recipient.Id)!.KnowsDeath(seller.Id),
+            "the owner's listing closes, transfer depends on actual knowledge of death");
         byte[] flooded=(byte[])land.Clone();flooded[transfer.Cell(caveSite)]=0;
         transfer.Reshape(0,flooded);
         transfer.ReadCaveMarket(recipient,quotes);
@@ -96,13 +98,17 @@ static class CaveMarketTests {
         int home=host.Cave;
         check(home>=0&&manual.ControlCave(CaveOrder.Upgrade)==""&&manual.Caves[home].Level==2&&host.Stones==1200,
             "原地扩建，按原有费用结算");
+        check(manual.ControlCave(CaveOrder.NameHeir,guest)!="","未相识不能隔空托付洞府");
+        host.PreviouslyMet(guest);
         check(manual.ControlCave(CaveOrder.NameHeir,guest)==""&&manual.Caves[home].Heir==guest.Id&&
             manual.ControlCave(CaveOrder.ClearHeir)==""&&manual.Caves[home].Heir==0,"附身指定和撤销继承人");
         check(manual.ControlCave(CaveOrder.NameHeir,guest)==""&&manual.SetCaveListing(host,home,120),
             "指定继承人同时可挂牌");
         var inheritedManual=Storage.Decode(Storage.Encode(manual),rules);
         inheritedManual.Die(inheritedManual.Get(host.Id)!,"寿尽");
-        check(inheritedManual.Caves[home].Owner==guest.Id&&inheritedManual.Caves[home].Ask==0,"指定继承人读档后继承并撤单");
+        check(inheritedManual.Caves[home].Ask==0&&
+            (inheritedManual.Caves[home].Owner==guest.Id)==inheritedManual.Get(guest.Id)!.KnowsDeath(host.Id),
+            "读档后原主挂单撤销，继承需有死讯来源");
         check(manual.ControlCave(CaveOrder.Abandon)==""&&manual.Caves[home].Empty&&manual.Caves[home].Ask==0&&
             manual.ControlCave(CaveOrder.Take)==""&&manual.Caves[home].Level==2,"放弃与接管沿用原洞府，放弃时撤单");
         check(manual.SetCaveListing(host,home,150)&&manual.ControlCave(CaveOrder.Give,guest)==""&&

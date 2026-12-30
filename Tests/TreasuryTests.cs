@@ -4,7 +4,7 @@ using static WenXian.Sim.World;
 static class TreasuryTests {
     public static void Run(Rules rules,Action<bool,string> check){
         World Round(World w)=>Storage.Decode(Storage.Encode(w),rules);
-        World New()=>new(714,0,rules,new(rules.Default){["buildMonths"]=1,["visitors"]=0,["insight"]=0,["artisanRate"]=0,["stipend"]=0,["shopChance"]=0,["sectChance"]=100});
+        World New()=>new(714,0,rules,new(rules.Default){["buildMonths"]=1,["visitors"]=0,["insight"]=0,["artisanRate"]=0,["shopChance"]=0,["sectChance"]=100});
         {
             var sim=New();var who=sim.SpawnOnLand();var other=sim.SpawnOnLand();
             int before=who.Stones,untouched=other.Stones,events=who.History.Count;

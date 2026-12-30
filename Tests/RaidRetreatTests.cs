@@ -25,7 +25,7 @@ public sealed partial class World {
             var p=w.SpawnAt(0,mid+offset);
             p.Until=w.Tick+2*Year;p.Stones=100;
             p.Bag.AddPaper(Design.Fire,0,2,25);w.RefreshOffers(p);
-            w.Link(p,Mark(w)).Like=w.Link(Mark(w),p).Like=82;
+            p.PreviouslyMet(Mark(w));w.Link(p,Mark(w)).Like=w.Link(Mark(w),p).Like=82;
             w.Attune(p,Aid,1);
             return p;
         }

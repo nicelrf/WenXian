@@ -71,7 +71,9 @@ public sealed partial class World {
                 Math.Abs(step.NextX-b.AX)+Math.Abs(step.NextY-b.AY)<=.001;
             if(b.ReuseClaim)b.WalkStep=step;
             b.X=step.NextX;b.Y=step.NextY;b.Key=1;b.Line=0;
-            b.DX=b.DY=0;b.QueuedWait=false;
+            // This is a held claim. BeginHeld owns the clock update, even
+            // when the prior stride came from the batched route sampler.
+            b.DX=b.DY=0;b.QueuedWait=b.Prepared=b.PlainTrail=false;
             if(!b.ReuseClaim){b.HeldPath=null;b.HeldLeg=null;}
             return true;
         }
@@ -94,6 +96,7 @@ public sealed partial class World {
         int[][] directories=new int[20][];
         int[] owners=[];
         int usedOwners;
+        readonly List<(int[] Pages,int Slot)> occupiedPages=[];
         int[] DirectoryFor(int map,int flow,int length){
             int id=(map<<2)|flow;
             if(id>=directories.Length)Array.Resize(ref directories,id+4);
@@ -104,10 +107,12 @@ public sealed partial class World {
         }
         void ClearClaims(){
             if(usedOwners==0)return;
-            foreach(var pages in directories)if(pages!=null)Array.Clear(pages);
+            foreach(var page in occupiedPages)page.Pages[page.Slot]=0;
+            occupiedPages.Clear();
             Array.Clear(owners,0,usedOwners);usedOwners=0;
         }
-        int RentBlock(ref int entry){
+        int RentBlock(ref int entry,int[] pages,int slot){
+            occupiedPages.Add((pages,slot));
             int offset=usedOwners;usedOwners+=BlockSize;
             if(usedOwners>owners.Length)Array.Resize(ref owners,Math.Max(usedOwners,owners.Length*2));
             return entry=offset+1;
@@ -115,7 +120,7 @@ public sealed partial class World {
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         ref int Reservation(in Line line,int cell){
             ref int entry=ref line.Directory[cell>>BlockShift];
-            int start=entry!=0?entry:RentBlock(ref entry);
+            int start=entry!=0?entry:RentBlock(ref entry,line.Directory,cell>>BlockShift);
             return ref owners[start-1+(cell&(BlockSize-1))];
         }
         static int Leader(int value)=>value<0?value:value-1;
@@ -132,18 +137,17 @@ public sealed partial class World {
             gates.Clear();ClearClaims();
             Array.Clear(lastGate);
         }
-        void IndexLines(World w){
-            BeginLines();
-            for(int i=0;i<count;i++)IndexLine(w,i);
-        }
         void IndexLine(World w,int i){
             ref Body b=ref people[i];
+            if(b.SharedEntry||b.PlainTrail)return;
             if(b.ReuseClaim){AddClaim(w,i);return;}
             if(!b.Walk||b.WalkStep is not {} step||b.Person.AirStep>=0||b.Person.Route is not {Mode:Way.Field} path||
                 b.Waypoint>path.Cells.Length||
                 !step.KeepRight&&Math.Abs(b.X-b.AX)+Math.Abs(b.Y-b.AY)>.001)return;
             var m=w.Maps[b.Map];
-            if(b.Person.Step is {Detours:>0}){b.Line=-1;return;}
+            // HorizontalExit reads the lane ends even after a detour. They
+            // are derived from the trail and are cold after loading a save.
+            if(step.Detours>0){FindLane(path,m);b.Line=-1;return;}
             if(b.Waypoint<=0||b.Waypoint>=path.Cells.Length)return;
             FindLane(path,m);
             if(path.LaneStart==0)return;
@@ -424,7 +428,9 @@ public sealed partial class World {
                 p.Leg is not {Style:Gait.Travel}||p.Wards is {Count:>0})return false;
             if(++s.Stopped>6&&s.Detours<2&&s.Stopped%10==7&&ExitRoute(w,i,around) is {} route){
                 p.X=b.X;p.Y=b.Y;s.AnchorX=b.X;s.AnchorY=b.Y;
+                var errand=p.Errand;
                 w.FollowField(p,p.Target,p.ToX,p.ToY,route,p.Act,p.Why);
+                p.Errand=errand;
                 s.KeepRight=false;s.Detours++;s.NextCell=0;s.Stopped=s.Delayed=0;s.Missed=s.Bias=0;
             }
             if(s.Stopped>15&&!around)return false;
@@ -496,7 +502,8 @@ public sealed partial class World {
         bool WaitingForLeader(in Body b)=>lines[b.Line].Open||b.Claim.Front>lines[b.Line].Front;
         void RefreshLines(){
             if(gates.Count==0)return;
-            for(int i=0;i<count;i++){
+            for(int k=0;k<mobileCount;k++){
+                int i=mobile[k];
                 ref Body b=ref people[i];
                 if(b.QueuedWait){
                     // Still waiting. Commit the held segment and the line

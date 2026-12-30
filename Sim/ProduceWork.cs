@@ -7,7 +7,8 @@ public sealed record ProduceJob(int Site,int Cell,ProduceKind Kind,long Start,lo
 public sealed record ProduceNews(int Map,int Cell,ProduceKind Kind,long Ripe,long Seen);
 public sealed partial class Actor {
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ProduceOrder? ProduceTrip;
-    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ProduceJob? ProduceWork;
+    [field:JsonInclude,JsonPropertyName("produceWork"),JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    [JsonIgnore,JsonPropertyName(nameof(ProduceWork))] public ProduceJob? ProduceWork {get;set{field=value;ChangedActivity();}}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public List<ProduceNews>? Sources;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public long NextProduce;
 }
@@ -107,6 +108,7 @@ public sealed partial class World {
         return TravelToProduce(p,h,here);
     }
     string TravelToProduce(Actor p,ProduceSpot h,int here){
+        if(PassageCell(h.Map,h.Cell)||here==h.Cell&&OnPassage(p))return PassageNotice;
         if(!h.Ready(Tick))return "须等到"+Lore.Date(h.Ripe)+"再采";
         if(Supply(p.Bag,h.Supply)>(1L<<50)-h.Yield)return "行囊已满";
         if(here==h.Cell){BeginProduce(p,h.Cell,h.Kind);return "";}
@@ -116,12 +118,13 @@ public sealed partial class World {
         string err=TravelLeg(p,site,Work.Wander,"前往"+h.Habitat+h.Action,true,false);
         if(err!="")return err;
         p.ProduceTrip=new(site,h.Kind);p.Focus=site;
-        Local[p.Site].Remove(p);
+        RemoveLocal(p);
         if(IsPossessed(p))Control!.Order="取材";
         return "";
     }
     public string MakeBrush(Actor p){
         if(ProduceBlockReason(p) is {Length:>0} stop)return stop;
+        if(OnPassage(p))return PassageNotice;
         if(p.Bag.Brushes>0)return "已有可反复使用的符笔";
         if(p.Bag.Ore<1||p.Bag.Hide<1)return "选毫扎笔需兽皮、玄铁各一份";
         int c=ActualCell(p);
@@ -137,7 +140,7 @@ public sealed partial class World {
         Set(p,Work.Rest,span,action+"，预计"+Lore.Date(Tick+span)+"完工");
         p.ProduceWork=new(p.Site,cell,kind,Tick,Tick+span);
         if(IsPossessed(p))Control!.Order=action;
-        Local[p.Site].Remove(p);
+        RemoveLocal(p);
         RefreshOffers(p);
     }
     void ProduceArrival(Actor p,ProduceOrder order){
@@ -146,7 +149,7 @@ public sealed partial class World {
         int here=ActualCell(p),r=ProduceRange(p);
         bool observed=map==Area[order.Site]&&here>=0&&Maps[map].DistanceSquared(here,cell)<=r*r;
         var h=observed?CurrentProduce(map,cell,cell):null;
-        if(p.Site==order.Site&&here==cell&&h is {} spot&&spot.Kind==order.Kind&&spot.Ready(Tick)&&
+        if(p.Site==order.Site&&here==cell&&!OnPassage(p)&&h is {} spot&&spot.Kind==order.Kind&&spot.Ready(Tick)&&
             p.Water==null&&!p.Mind.Interrupted&&WildThreat(p)==null){
             BeginProduce(p,cell,spot.Kind);return;
         }

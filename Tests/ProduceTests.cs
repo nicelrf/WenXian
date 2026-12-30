@@ -9,7 +9,9 @@ public sealed partial class World {
         for(int y=0;y<side;y++){
             for(int x=5;x<23;x++)pixels[y*side+x]=2;
             pixels[y*side+25]=3;
-            if(y%13!=0)pixels[y*side+63]=0;
+            // Leave a broad unbridged stretch of shore for gathering. Narrow
+            // crossings and both their banks must now remain clear.
+            if(y%13!=0||y is >20 and <75)pixels[y*side+63]=0;
             if(y%9==0)pixels[y*side+25]=1;
         }
         World Fresh(byte[]? layout=null,int effort=0){
@@ -76,7 +78,7 @@ public sealed partial class World {
             check(Supply(worker.Bag,slow.Supply)==had+slow.Yield&&slow.Yield==(slow.Supply==2?2:1),
                 $"{ground} 低产量按原物入袋");
         }
-        var reed=ripe.First(h=>h.Kind==ProduceKind.Reed);
+        var reed=ripe.First(h=>h.Kind==ProduceKind.Reed&&!w.PassageCell(0,h.Cell));
         var actor=Add(w,reed.Cell);
         long stock=actor.Bag.Sheets;
         check(w.Possess(actor)&&w.GatherProduce(actor,1,reed.Cell)!=""&&w.GatherProduce(actor,0,reed.Cell)==""&&

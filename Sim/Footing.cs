@@ -7,8 +7,10 @@ internal enum JourneyPurpose { Routine, Patrol, Support, Urgent, Mining, Escape 
 public sealed partial class Actor {
     // Stored as a share so a change in cultivation or equipment does not
     // create a free refill. Swimming still uses absolute stamina points.
-    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public double Fatigue;
-    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public FootLeg? Leg;
+    [field:JsonInclude,JsonPropertyName("fatigue"),JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonIgnore,JsonPropertyName(nameof(Fatigue))] public double Fatigue {get;set{if(field<=0&&value>0)Wake();field=value;}}
+    [field:JsonInclude,JsonPropertyName("leg"),JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    [JsonIgnore,JsonPropertyName(nameof(Leg))] public FootLeg? Leg {get;set{field=value;ChangedActivity();}}
 }
 
 // The path table weights the airborne span by ground speed / flying speed.
@@ -140,7 +142,7 @@ public sealed partial class World {
     public (Gait Style,double Pixels) Footwork(Actor p,double fraction=0){
         if(p.Guardian!=0&&p.Playmate==0&&Get(p.Guardian) is {} escort)p=escort;
         if(DirectWalking(p))return (directGait,directPixels-directStride*(1-Math.Clamp(fraction,0,1)));
-        if(p.Step is {Recoiling:false} aside&&(aside.ClearRoad||aside.MineAside)&&aside.Matches(p,Tick))
+        if(p.Step is {Recoiling:false} aside&&(aside.ClearRoad||aside.Passage!=null)&&aside.Matches(p,Tick))
             return (Gait.Stroll,(aside.WalkedPixels??0)+aside.StridePixels*Math.Clamp(fraction,0,1));
         if(p.Leg is {} leg&&(p.OwnJourney||p.Encounter?.Chase!=null)){
             double ground=LegDistance(p,leg,Tick+(p.Step is {Wait:true} turn&&turn.Matches(p,Tick)?0:fraction));

@@ -55,12 +55,13 @@ public partial class Main {
             GCSettings.LatencyMode=GCLatencyMode.Interactive;
         tunedLatency=active;
     }
-    double lag,phase,pendingCarry;
+    double lag,wallLag,phase,pendingCarry;
+    bool AcceleratedRate(int rate)=>rate>DefaultSpeedLimit&&!throughputLegacyClock;
     readonly Queue<InputEvent> timelineInput=new();
     static readonly StringName WaterClock=new("water_time");
     internal static readonly StringName StrideClock=new("stride_clock");
     bool UseTimeline=>view==Page.Game&&live&&speed>0&&world.People.Count>=500&&
-        (capture.Length==0||command is "play" or "possess-live" or "border-flight" or "realm-flight" or "border-mountain" or "realm-mountain" or "narrow" or "two-way" or "ramble-10000" or "ramble-switch" or "map-resources" or "speed-settings");
+        (capture.Length==0||command is "play" or "possess-live" or "border-flight" or "realm-flight" or "border-mountain" or "realm-mountain" or "narrow" or "two-way" or "ramble-10000" or "ramble-switch" or "map-resources" or "speed-settings" or "speed-throughput");
     Vector2 FootDelta(Actor p){
         if(scheduledSteps<=0||following==p.Id||!world.WalkingNow(p))return default;
         var step=p.Step!;
@@ -110,14 +111,13 @@ public partial class Main {
     void FinishMapBudget(){
         if(scheduledSteps>=0)lastDrawCost=(int)Math.Min(16000UL,Time.GetTicksUsec()-drawStart);
     }
-    bool ReadTimeline(ref double delta){
+    bool ReadTimeline(ref double delta,ref double wallDelta){
         // A nearly finished single tick would otherwise miss the entire next
         // presentation. Spend only spare time from the most recent draw,
         // reserving time for input and submission. Never block on a long batch.
         if(advanceJob is {IsCompleted:false} pending){
-            // If a catch-up batch is still running at the next frame, publish
-            // at the next complete tick. Unstarted ticks return to carry.
-            advanceJob?.RequestYield();
+            // Ordinary play publishes a still-running batch at the next tick.
+            if(!AcceleratedRate(speed))pending.RequestYield();
             // A month boundary can also finish partway through the
             // second frame. Use its spare time under the same draw budget.
             if(lastDrawCost<12000&&timelineInput.Count==0){
@@ -130,6 +130,7 @@ public partial class Main {
         }
         if(advanceJob is {IsCompleted:false}){
             lag+=delta;
+            wallLag+=wallDelta;
             if(arrivingMap!=null)return false;
             float waterTime=(float)((lifeClock+(lifeEnabled?lag:0))%86400);
             surface.SetShaderParameter(WaterClock,waterTime);
@@ -145,6 +146,7 @@ public partial class Main {
         }
         CompleteTimeline();
         delta+=lag;lag=0;
+        wallDelta+=wallLag;wallLag=0;
         if(timelineInput.Count>0){
             dispatching=true;
             try{
@@ -166,7 +168,10 @@ public partial class Main {
         carry-=n;
         worker??=new TimelineWorker();
         settling=speed>=DefaultSpeedLimit&&(world.Tick+1)%World.Month==0;
-        worker.Start(world,n,speed==1?12:90);
+        bool accelerated=AcceleratedRate(speed);
+        // High speeds finish all ticks already assigned, across render and
+        // settlement boundaries. Input still yields at the next whole tick.
+        worker.Start(world,n,accelerated?Timeout.Infinite:speed==1?12:90,yieldAtMonth:!accelerated);
         advanceJob=worker;
     }
 }

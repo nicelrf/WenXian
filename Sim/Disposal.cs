@@ -126,6 +126,14 @@ public sealed partial class World {
         public bool WantsDose=>p.Rank==0&&!p.Refining&&p.End>w.Tick+w.RefiningTicks;
         public int FundsForGoods(){
             int budget=FundsForCare();
+            int housing=w.HousingBill(p);
+            // Save the first home payment before optional purchases. A small
+            // working allowance remains until the full price is in hand.
+            if(housing>0){
+                bool first=p.Cave<0&&w.FoundingProject(p)==null;
+                int spending=first?(budget>=housing?0:budget/10):budget/4;
+                budget-=Math.Min(housing,budget-spending);
+            }
             if(p.Aim==Aspiration.Trade)budget-=Math.Min(300,budget/5);
             return budget>0?w.AfterRepairReserve(p,budget):0;
         }

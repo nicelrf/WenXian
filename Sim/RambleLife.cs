@@ -138,7 +138,11 @@ public sealed partial class World {
         if(quiet||o.Activity==R.Splash)p.Fatigue=Math.Max(0,p.Fatigue-.08*months);
         if(o.Activity is R.Race or R.Chase&&!o.SkyRace)p.Fatigue=Math.Min(1,p.Fatigue+.035);
         if(o.Activity==R.Talk){
-            ShareField(p,next,true);LearnTrade(p,next,CraftEntry.Meeting);ShareEvidence(p,next);
+            if(Converse(p,next)){
+                TellFriendship(p,next);TellFriendship(next,p);
+                ShareLoss(p,next);ShareLoss(next,p);
+                ShareField(p,next,true);LearnTrade(p,next,CraftEntry.Meeting);ShareEvidence(p,next);
+            }
         }
         if(o.Activity is R.Sense or R.View or R.Paint or R.Stars){
             int cell=Cell(p.Site),map=Area[p.Site];

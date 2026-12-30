@@ -216,6 +216,24 @@ public partial class Main {
         return best;
     }
     readonly List<Rect2> wildCaptionBoxes=[];
+    const float MountainMarkerScale=1.5f;
+    static readonly Color beastOutline=new("301923"),beastRed=new("ff584b"),chiefRim=new("ffe497");
+    void DrawBeastMarker(V foot,bool boss){
+        // Keep the tip legible at atlas scale and the centre on the existing pick target.
+        var at=foot.Round();
+        void Triangle(int halfWidth,int top,int bottom,Color color){
+            var tip=at+V.Down*bottom;
+            batch.SolidQuad(at+new V(-halfWidth,top),at+new V(halfWidth,top),tip,tip,color);
+        }
+        if(boss){
+            Triangle(9,-8,8,beastOutline);
+            Triangle(7,-7,6,chiefRim);
+            Triangle(5,-5,3,beastRed);
+        }else{
+            Triangle(6,-5,6,beastOutline);
+            Triangle(4,-4,3,beastRed);
+        }
+    }
     void DrawWildEffects(){
         var m=world.Maps[current];
         if(world.LastShots!=null)foreach(var shot in world.LastShots)DrawHuntEffects(shot.Fallen,shot);
@@ -248,17 +266,25 @@ public partial class Main {
             }
             if(b.Scout is {} member&&zoom>=.38f)PatrolEffects(m,b,member,v);
             if(b.Boss&&zoom>=.38f)DrawBossMagic(m,b,v);
-            if(zoom<.38f){
-                if(b.Scout!=null){DrawCircle(v,3.5f,dark);DrawCircle(v,2.35f,new Color("efad64"));}
-                else DrawCircle(v,4.5f,BarWhite);
-            }
+            if(zoom<.38f)DrawBeastMarker(v,b.Boss);
         }
+        if(zoom<.38f)batch.Flush();
     }
 
     const int WildBossNameSize=16,WildHealthWidth=34,WildHealthHeight=4;
     void DrawWildStatus(List<Rect2> taken){
         wildCaptionBoxes.Clear();
-        if(zoom<.38f||wildStack.Count==0)return;
+        if(zoom<.38f){
+            // A den often shares its cell with the chief. Let the pin move,
+            // keeping the moving figures and their pick targets at their feet.
+            foreach(var (foot,_,_) in mountainMarkers)taken.Add(new Rect2(foot-V.One*6,V.One*12));
+            foreach(var row in wildStack)if(row.Beast is {Dead:<0} b){
+                int r=b.Boss?10:7;
+                taken.Add(new Rect2(row.Foot-V.One*r,V.One*(2*r)));
+            }
+            return;
+        }
+        if(wildStack.Count==0)return;
 
         int mapControls=AtlasShown?788:308+world.Maps[current].Name.Length*17;
         taken.Add(new Rect2(16,16,904,74));

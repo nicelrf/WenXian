@@ -18,7 +18,8 @@ public sealed class PilotFlight {
 }
 
 public sealed partial class Actor {
-    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public PilotFlight? Pilot;
+    [field:JsonInclude,JsonPropertyName("pilot"),JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    [JsonIgnore,JsonPropertyName(nameof(Pilot))] public PilotFlight? Pilot {get;set{field=value;ChangedActivity();}}
 }
 
 public sealed partial class World {
@@ -37,6 +38,10 @@ public sealed partial class World {
         p.Encounter==null&&!p.BusyField&&!p.Moving;
     public bool DirectWalking(Actor p)=>directTick==Tick&&DirectFoot(p);
     public Motion DisplayMotion(Actor p,double fraction){
+        if(p.Act==Work.Construct&&WorksiteAt(p) is {} site){
+            var bench=IndoorPoint(site);
+            return new(bench.X,bench.Y,p.Facing);
+        }
         var at=MotionAt(p,fraction);
         double ahead=1-Math.Clamp(fraction,0,1);
         if(p.Pilot is {} f&&f.Moved==Tick)

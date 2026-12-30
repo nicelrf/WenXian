@@ -11,7 +11,7 @@ internal static class ConstructionTests {
                 var map=Region.Generate(seed,0,n,n,pixels:Enumerable.Repeat((byte)1,n*n).ToArray());
                 var w=new World(seed,0,rules,new(rules.Default){
                     ["visitors"]=0,["sectChance"]=0,["shopChance"]=0,["artisanRate"]=0,["settle"]=0,
-                    ["stipend"]=0,["insight"]=0,["findWear"]=0,["courtShare"]=0,["courtAid"]=0,["risk"]=0,
+                    ["insight"]=0,["findWear"]=0,["courtShare"]=0,["courtAid"]=0,["risk"]=0,
                     ["elderPay"]=0,["directPay"]=0,["robePrice"]=99999,["buildWage"]=wage
                 },[map]);
                 if(months>0)w.Config["buildMonths"]=months;
@@ -105,8 +105,12 @@ internal static class ConstructionTests {
             {
                 var w=Make(2);var s=Court(w);Wait(w,()=>s.SiteWork?.Done>=22);
                 var job=s.SiteWork!;int k=job.Plot.Cell(w.Maps[0],s.Site);
+                var worker=w.Get(job.Builder)!;var foot=w.MotionAt(worker);
+                bool submerged=w.Maps[0].CellAt(foot.X,foot.Y)==k;
                 var land=(byte[])w.Maps[0].Cells.Clone();land[k]=0;w.Reshape(0,land);
-                check(s.SiteWork==null&&!w.Maps[0].OccupiedPlots.Contains(k)&&!w.Get(3)!.BusyField&&s.Stones==9900-job.Paid,"flood cancels, unused wage returned");
+                check(s.SiteWork==null&&!w.Maps[0].OccupiedPlots.Contains(k)&&job.Builder==0&&worker.Act!=Work.Construct&&
+                    (submerged?worker.Water!=null:!worker.BusyField)&&worker.Stones==job.Paid&&s.Stones==9900-job.Paid,
+                    "flood cancels, only earned wages kept, unused wage returned");
                 Same(w,"flood");
             }
             {
@@ -121,7 +125,11 @@ internal static class ConstructionTests {
             }
             {
                 var w=Make(2);var s=Court(w);
-                foreach(var a in w.People)a.Act=Work.Calm;
+                // Place everyone in their quarters so passage traffic cannot interrupt the rest.
+                foreach(var a in w.People){
+                    a.Act=Work.Calm;a.Site=a.Home;
+                    var home=w.Sites[a.Home];a.X=a.FromX=a.ToX=home.X;a.Y=a.FromY=a.ToY=home.Y;
+                }
                 w.Advance(Month*2);
                 check(s.SiteWork==null&&s.BuildWait=="等待门人得闲"&&s.Stones==10000,"no idle member, no bill or automatic construction");
                 w.Get(3)!.Act=Work.Rest;Wait(w,()=>s.SiteWork?.Done>=4);

@@ -18,8 +18,8 @@ public sealed partial class World {
         return Math.Min(Math.Min(x,m.Width-1-x),Math.Min(y,m.Height-1-y));
     }
     bool MountainBeastGround(int map,int kind,int grade,int cell)=>
-        !IsGreatWild(map)||EdgeDistance(Maps[map],cell)>10||
-        kind>=8&&Scouts[kind-8].Rank==0&&grade==0;
+        IsGreatWild(map)&&(EdgeDistance(Maps[map],cell)>10||
+        kind>=8&&Scouts[kind-8].Rank==0&&grade==0);
     bool MountainBeastGround(WildBeast beast,int cell)=>
         MountainBeastGround(beast.Map,beast.Kind,beast.Grade,cell)&&
         (!beast.Mountain||Maps[beast.Map].OpenGround(cell)&&!AtMineMouth(beast.Map,cell));
@@ -76,6 +76,16 @@ public sealed partial class World {
         newMountainGateCells.Clear();
         for(int map=0;map<HumanMaps;map++)SeedHumanMountainGates(map);
     }
+    static int MountainGateSpace(Region m,int c){
+        if(EdgeDistance(m,c)<3)return 0;
+        int open=0;
+        for(int dy=-3;dy<=3;dy++)for(int dx=-3;dx<=3;dx++){
+            int k=c+dy*m.Width+dx;
+            if(m.OpenGround(k)&&m.Connected(c,k))open++;
+            else if(Math.Abs(dx)<=1&&Math.Abs(dy)<=1)return 0;
+        }
+        return open;
+    }
     void SeedHumanMountainGates(int map){
         var m=Maps[map];
         if(m.Habitable==0)return;
@@ -83,23 +93,46 @@ public sealed partial class World {
         int sample=Math.Max(1,m.Cells.Length/19000),start=Math.Abs(m.Seed%sample);
         var selected=new List<int>(target);
         for(int i=0;i<target;i++){
-            long best=long.MinValue;int landing=-1;
+            long best=long.MinValue;int landing=-1,bestAccess=-1,bestLand=0;
             for(int c=start;c<m.Cells.Length;c+=sample){
                 if(!m.Land(c)||EdgeDistance(m,c)<3||
                     selected.Any(prior=>m.DistanceSquared(c,prior)<Math.Min(m.Width,m.Height)*Math.Min(m.Width,m.Height)/144))continue;
                 int land=m.LandSize(c);
-                if(land<Math.Min(32,m.Habitable))continue;
+                if(land<Math.Min(32,m.Habitable)||i==0&&land<bestLand)continue;
                 int x=c%m.Width,y=c/m.Width,peaks=0;
                 for(int dy=-3;dy<=3;dy+=3)for(int dx=-3;dx<=3;dx+=3)
                     if(m.Cells[(y+dy)*m.Width+x+dx]==3)peaks++;
                 if(i>0&&peaks==0)continue;
-                long score=Math.Min(land,1000000)*(i==0?18L:3L)+peaks*240L;
+                // Keep a mountain backdrop, but give both directions room to
+                // pass. A connected valley can still be only one tile wide.
+                int open=MountainGateSpace(m,c),access=0;
+                if(open>=40){
+                    access=1;
+                    int clear=0;
+                    for(int side=0;side<8;side++){
+                        int k=c;
+                        for(int n=0;n<8;n++){
+                            k=m.Step(k,side);
+                            if(!m.OpenGround(k))break;
+                            if(n==7)clear++;
+                        }
+                    }
+                    if(clear>=6)access++;
+                    // A mine already draws a crowd and needs both shoulders.
+                    bool mine=false;
+                    foreach(var point in MineCandidates(map,x,y,18))
+                        if(m.DistanceSquared(c,Cell(point.Ore.Mouth))<=16*16){mine=true;break;}
+                    if(!mine)access+=2;
+                }
+                bool larger=i==0&&land>bestLand;
+                if(!larger&&access<bestAccess)continue;
+                long score=Math.Min(land,1000000)*(i==0?18L:3L)+Math.Min(2,peaks)*240L+open*32L;
                 if(selected.Count>0)score+=selected.Min(prior=>m.DistanceSquared(c,prior))/4L;
                 score+=(long)(IdentityRoll(Seed,map,c)%91);
-                if(score<=best)continue;
+                if(!larger&&access==bestAccess&&score<=best)continue;
                 var (px,py)=m.Point(c);
                 if(!GroundClear(map,px,py,px,py)&&m.Cells[c]!=(byte)Ground.Wood)continue;
-                best=score;landing=c;
+                bestLand=land;bestAccess=access;best=score;landing=c;
             }
             if(landing<0){
                 if(i!=0)break;
@@ -115,6 +148,54 @@ public sealed partial class World {
         var m=Maps[map];
         return (inMountain?MountainGates:HumanMountainGates).Where(g=>Area[g]==map&&m.Connected(cell,Cell(g)))
             .OrderBy(g=>m.DistanceSquared(cell,Cell(g))).FirstOrDefault(-1);
+    }
+    // Only a journey through this gate can trigger it. Visitors to nearby
+    // landmarks and walks ending on the same map keep their normal route.
+    bool MountainApproach(Actor p){
+        if(p.Mode!=Way.Field||p.Target<0||!ValidSite(p.Focus)||Area[p.Target]==Area[p.Focus])return false;
+        if(p.Party is {} o)return o is {Kind:OutingKind.Mountain,Stage:OutingStage.Gather}&&p.Target==o.Origin;
+        return p.Act is Wander or Away&&IsMountainGateCrossing(p.Target,p.Focus)&&
+            (IsGreatWild(Area[p.Focus])||Mountains!.Visits.ContainsKey(p.Id));
+    }
+    bool AtMountainDoor(Actor p,WalkingStep step){
+        var door=Sites[p.Target];
+        double x=step.NextX,y=step.NextY;
+        int map=Area[p.Site];
+        return CellsApart(x-door.X,y-door.Y)<=3&&Maps[map].LandSegment(x,y,door.X,door.Y)&&
+            GroundClear(map,x,y,door.X,door.Y)&&!ArrayWall(map,x,y,door.X,door.Y,p);
+    }
+    // If terrain leaves a narrow entrance impassable, a solo traveller may
+    // walk to a wider one on the same landmass. Never change an agreed gate,
+    // a player's choice, the mountain destination, or the return address.
+    bool TryWiderMountainGate(Actor p){
+        if(p.Party!=null||IsPossessed(p)||p.MountainEntry!=0||p.Act!=Wander||
+           !HumanMountainGates.Contains(p.Target))return false;
+        var m=Maps[Area[p.Site]];
+        if(MountainGateSpace(m,Cell(p.Target))>=40)return false;
+        int other=HumanMountainGates.Where(g=>g!=p.Target&&SameLand(p.Site,g)&&MountainGateSpace(m,Cell(g))>=40)
+            .OrderBy(g=>m.DistanceSquared(Cell(p.Site),Cell(g))).FirstOrDefault(-1);
+        return other>=0&&TryCrossCountry(p,other,Wander,"山路拥堵，改走"+MountainGateName(other)+"入山",true,JourneyPurpose.Routine);
+    }
+    // Returning travellers still own the original gate address. Land them
+    // on its clear outer apron so they don't have to push through arrivals.
+    (double X,double Y) MountainReturnFoot(Actor p,int gate){
+        var door=Sites[gate];
+        int map=Area[gate],cell=Cell(gate);
+        var m=Maps[map];
+        int start=(int)(IdentityRoll(Seed,p.Id,(int)Tick)&15);
+        var lanes=m.NarrowGround();
+        for(int ring=7;ring>=4;ring--)for(int i=0;i<16;i++){
+            var (sin,cos)=Math.SinCos((start+i)*Math.PI/8);
+            int x=cell%m.Width+(int)Math.Round(ring*cos),y=cell/m.Width+(int)Math.Round(ring*sin);
+            if((uint)x>=m.Width||(uint)y>=m.Height)continue;
+            int c=y*m.Width+x;
+            if(!m.OpenGround(c)||m.Steps.Contains(c)||m.OccupiedPlots.Contains(c)||!m.Connected(cell,c)||
+               lanes.Spans.Contains(c)||lanes.Ends.Contains(c))continue;
+            var at=m.Point(c);
+            if(m.LandSegment(door.X,door.Y,at.X,at.Y)&&GroundClear(map,door.X,door.Y,at.X,at.Y)&&
+               !ArrayWall(map,door.X,door.Y,at.X,at.Y,p))return at;
+        }
+        return Outside(gate);
     }
     int[]? MountainEdgeTrail(Region m,int start,int end){
         if(!m.Land(start)||!m.Land(end)||EdgeDistance(m,start)>14)return null;
@@ -148,6 +229,8 @@ public sealed partial class World {
     int MountainGateNext(Actor p,int dest){
         if(Mountains==null||p.Child||p.Wards is {Count:>0})return -1;
         if(!IsGreatWild(Area[p.Site])&&MountainGates.Contains(dest)){
+            if(p.Party is {Kind:OutingKind.Mountain,Stage:OutingStage.Gather} o&&o.Destination==dest)
+                return p.Site==o.Origin?dest:SameLand(p.Site,o.Origin)?o.Origin:-1;
             if(p.MountainEntry>0&&HumanMountainGates.Contains(p.MountainEntry-1)&&SameLand(p.Site,p.MountainEntry-1))
                 return p.Site==p.MountainEntry-1?dest:p.MountainEntry-1;
             if(HumanMountainGates.Contains(p.Site))return dest;

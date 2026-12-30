@@ -16,7 +16,7 @@ public sealed partial class World {
         }
         static void Pair(World w,Actor a,Actor b){
             w.Link(a,b).Like=w.Link(b,a).Like=70;
-            w.Link(a,b).Trust=w.Link(b,a).Trust=60;
+            w.Link(a,b).Trust=w.Link(b,a).Trust=60;a.PreviouslyMet(b);
         }
         World Copy(World w)=>Storage.Decode(Storage.Encode(w),rules);
         void Reject(Action action,string note){
@@ -59,7 +59,7 @@ public sealed partial class World {
 
         w=New(2);a=Person(w,false);b=Person(w,true,center,1);Pair(w,a,b);
         w.ReconsiderInterest(a,b);w.Groups();w.Observe(a,f);
-        check(f.Block(Court)==Inhibit.Unreachable&&w.PersonalVisit(a)==null&&!w.CanMessage(a,b.Site),"分隔两界的炼气修士不能隔界约见");
+        check(f.Block(Court)==Inhibit.Unreachable&&w.PersonalVisit(a)==b&&w.VisitSite(a,b)==a.Site&&!w.CanMessage(a,b.Site),"分隔两界的炼气修士不能隔界约见");
         w.AgreeDate(a,b,a.Site,false);date=a.Appointment!;trust=a.Links[b.Id].Trust;
         w.Advance(date.Until);
         check(w.Area[b.Site]==1&&!b.Moving&&a.Appointment==null&&a.Links[b.Id].Trust<trust&&b.Links[a.Id].Trust==60,
@@ -79,7 +79,7 @@ public sealed partial class World {
             "只记挂三位实识之人，保留一位意中人与一份已接受的约定");
         w.Die(b,"测试离世");
         check(a.Beloved!=b.Id&&a.Interests?.Count==2,"意中人离世后重新考虑相识的故人");
-        b=w.Get(a.Beloved)!;var other=Person(w,false);
+        b=w.Get(a.Beloved)!;var other=Person(w,false);other.PreviouslyMet(b);
         check(w.EditTie(other,b,DivineTie.Pair)==""&&a.Beloved!=b.Id&&other.Interests==null,"他人成婚后放下倾慕");
         w.Die(w.Get(2)!,"测试离世");check(a.Appointment==null,"约见对象离世及时解除约定");
         w=New();a=Person(w,false);b=Person(w,true);
@@ -90,6 +90,7 @@ public sealed partial class World {
         check(a.Beloved==0&&a.Family==null&&a.Mind.Again[(int)Court]>w.Tick,"谢绝表白后保留冷却");
 
         w=New();a=Person(w,false);b=Person(w,true);
+        a.PreviouslyMet(b);
         check(w.EditTie(a,b,DivineTie.Pair)==""&&a.Family!.SharedSite==a.Site&&b.Family!.SharedSite==a.Site&&
             a.Cave<0&&b.Cave<0&&w.Caves.Count==0,"两名炼气散修也能约定共同落脚处，无需洞府");
         var k=a.Family!;check(k.StayUntil-w.Tick is >=3*Month and <=Year,"成家后安排三至十二个月相处");
@@ -119,11 +120,14 @@ public sealed partial class World {
             w.Maps[0].OccupiedPlots.Add(w.Cell(p.Site));w.Own(p,c,"安居");
         }
         House(a,1);House(b,3);
+        a.PreviouslyMet(b);
         check(w.EditTie(a,b,DivineTie.Pair)==""&&a.Family!.SharedSite==b.Cave&&w.Caves[a.Cave].Owner==a.Id&&
             w.Caves[b.Cave].Owner==b.Id,"各自有房时选高阶洞府，不改产权");
         var third=Person(w,false,center+14);int previous=b.Cave;
         check(w.Relinquish(b,third),"原住处转让给第三人");
         w.Advance(Month);
+        check(a.Family!.SharedSite==previous&&b.Family!.SharedSite==previous,"远方产权变更不会隔空替道侣另择住处");
+        w.PlaceAt(b,a.Site);w.Groups();w.Advance(Month);
         check(a.Family!.SharedSite==a.Cave&&b.Family!.SharedSite==a.Cave&&third.Cave==previous,
             "原洞府失去使用权后，改选双方可用的住处");
 
@@ -158,6 +162,7 @@ public sealed partial class World {
         check(w.Send(a,w.Locate(0,center+6),true),"约期未到仍能自由出行");
         w.Advance(a.Until-w.Tick);
         check(a.Site!=meetingSite&&a.Appointment==date,"外出不改变已约地点");
+        w.Attune(a,Keep,1);
         w.Set(a,Meditate,Year*3,"静心修炼");
         copy=Copy(w);long until=date.Until-w.Tick;
         w.Advance(until);copy.Advance(until);
@@ -165,7 +170,7 @@ public sealed partial class World {
             Storage.Hash(copy)==Storage.Hash(w),"临近约期自行动身，按时到达并记下相聚");
         w=New();a=Person(w,false);b=Person(w,true);
         w.Apply(rules,new(w.Config){["fond"]=16,["trustPair"]=6});
-        w.Link(a,b).Like=w.Link(b,a).Like=11;w.Link(a,b).Trust=w.Link(b,a).Trust=4;
+        w.Converse(a,b);w.Link(a,b).Like=w.Link(b,a).Like=11;w.Link(a,b).Trust=w.Link(b,a).Trust=4;
         w.RememberMeeting(a,b);
         check(a.Beloved==0&&b.Beloved==0&&a.Appointment?.Peer==b.Id&&w.FamilyBlock(a,b,Court)!=Inhibit.Open,
             "初识投契可以约下次见面，尚不够表白");
@@ -177,7 +182,7 @@ public sealed partial class World {
         w.Advance(a.Until+Month-w.Tick);w.Groups();
         bool sent=false;
         for(int i=0;i<20&&!sent;i++)sent=w.WriteAcquaintance(a);
-        check(sent&&a.Invitation?.Host==b.Id&&b.Incoming==a.Invitation&&a.Links[b.Id].Meetings==1,
+        check(sent&&a.Invitation?.Host==b.Id&&b.Incoming==null&&a.Links[b.Id].Meetings==1,
             "想再见老友时先发拜帖，不能隔空算见面");
         copy=Copy(w);w.Advance(Year);copy.Advance(Year);
         check(Storage.Hash(w)==Storage.Hash(copy),"主动重访熟人发帖后存读续推一致");

@@ -17,10 +17,11 @@ public sealed partial class World {
     bool EligiblePair(Actor a,Actor b)=>a!=b&&!a.Child&&!b.Child&&a.Family?.Mate is not >0&&b.Family?.Mate is not >0&&
         Woman(a.Id)!=Woman(b.Id)&&a.Teacher!=b.Id&&b.Teacher!=a.Id&&!Solitary(a)&&!Solitary(b)&&
         !Shuns(a,b.Id)&&!Shuns(b,a.Id)&&!Related(a.Id,b.Id);
-    double Interest(Actor a,Actor b){
-        var bond=a.Links[b.Id];
-        return bond.Like+bond.Trust*(.3+BehaviorNature(a).Loyalty/200)+20*RankPreference(a,b)+
-            Math.Min(8,bond.Meetings)*2+bond.ChildhoodMeetings+Gratitude(a,b.Id)-Doubt(a,b.Id);
+    double Interest(Actor a,int id){
+        var bond=a.Links[id];
+        double rank=Get(id) is {} peer&&CanJudgeRank(a,peer)?RankPreference(a,peer):0;
+        return bond.Like+bond.Trust*(.3+BehaviorNature(a).Loyalty/200)+20*rank+
+            Math.Min(8,bond.Meetings)*2+bond.ChildhoodMeetings+Gratitude(a,id)-Doubt(a,id);
     }
     // Reconsider only people actually known to this actor. Keep a stable order on ties.
     void ReconsiderInterest(Actor a,Actor? met=null){
@@ -29,15 +30,16 @@ public sealed partial class World {
             if(!list.Contains(met.Id))list.Add(met.Id);
         }
         if(a.Interests is not {} ids){
-            if(a.Beloved!=0&&(Get(a.Beloved) is not {} special||!EligiblePair(a,special)))a.Beloved=0;
+            if(a.Beloved!=0&&(a.KnowsDeath(a.Beloved)||!a.KnowsPerson(a.Beloved)))a.Beloved=0;
             return;
         }
         int best=0,worst=0;
         double high=double.NegativeInfinity,low=double.PositiveInfinity;
         for(int i=0;i<ids.Count;){
             int id=ids[i];
-            if(Get(id) is not {} b||!Fond(a,b)||!EligiblePair(a,b)){ids.RemoveAt(i);continue;}
-            double value=Interest(a,b);
+            if(a.KnowsDeath(id)||!a.KnowsPerson(id)||Shuns(a,id)||a.Links[id].Like<I("fond")||
+               a.Links[id].Trust<I("trustPair")||met?.Id==id&&!EligiblePair(a,met)){ids.RemoveAt(i);continue;}
+            double value=Interest(a,id);
             if(value>high){high=value;best=id;}
             if(value<=low){low=value;worst=id;}
             i++;
@@ -50,13 +52,15 @@ public sealed partial class World {
         a.Interests?.Remove(id);
         if(a.Beloved==id){a.Beloved=0;ReconsiderInterest(a);}
     }
-    void EndCourtships(Actor a){
-        CancelDate(a);a.Interests=null;a.Beloved=0;
-        foreach(int id in a.Links.Keys)if(Get(id) is {} b&&(b.Beloved==a.Id||b.Interests?.Contains(a.Id)==true))
+    void EndCourtships(Actor a,bool deceased=false){
+        a.Interests=null;a.Beloved=0;
+        if(deceased){a.Appointment=null;return;}
+        CancelDate(a);
+        foreach(int id in a.Links.Keys)if(Get(id) is {} b&&InConversation(b,a)&&(b.Beloved==a.Id||b.Interests?.Contains(a.Id)==true))
             ForgetInterest(b,a.Id);
     }
     void SharedExperience(Actor a,Actor b){
-        if(a.Site!=b.Site||a.Child||b.Child||Shuns(a,b.Id)||Shuns(b,a.Id))return;
+        if(!a.KnowsPerson(b.Id)||!b.KnowsPerson(a.Id)||a.Site!=b.Site||a.Child||b.Child||Shuns(a,b.Id)||Shuns(b,a.Id))return;
         static void Closer(Bond bond){bond.Like=Math.Min(100,bond.Like+4);bond.Trust=Math.Min(100,bond.Trust+3);}
         Closer(Link(a,b));Closer(Link(b,a));MarkFriendship(a,b);
         RememberMeeting(a,b);
@@ -64,23 +68,26 @@ public sealed partial class World {
     // Enjoying a conversation takes less trust than committing for life.
     static bool Enjoyed(Bond bond)=>bond.Like>=8&&bond.Trust>=3;
     void RememberMeeting(Actor a,Actor b){
-        if(a.Child||b.Child||a.Site!=b.Site)return;
+        if(a.Child||b.Child||!a.KnowsPerson(b.Id)||!InConversation(a,b))return;
         var left=Link(a,b);var right=Link(b,a);
         if(left.Meetings>0&&left.LastMet==Tick)return;
         long lastMet=left.LastMet;
         left.Meetings++;right.Meetings++;left.LastMet=right.LastMet=Tick;
-        if(!EligiblePair(a,b))return;
+        if(!EligiblePair(a,b)){
+            ForgetInterest(a,b.Id);ForgetInterest(b,a.Id);return;
+        }
         ReconsiderInterest(a,b);ReconsiderInterest(b,a);
         if(a.Appointment is {} d&&d.Peer==b.Id&&d.Site==a.Site&&Tick>=d.Due&&Tick<=d.Until){
             RecordDate(a,b,DateOutcome.Kept,lastMet);CancelDate(a);return;
         }
         if(a.Appointment!=null||b.Appointment!=null||IsGreatWild(Area[a.Site])||
+            Wild&&(OnPassage(a)||OnPassage(b))||
             !Enjoyed(left)||!Enjoyed(right)||C("meetAgain")==0)return;
         bool WillMeet(Actor p,Actor q){
             if(IsPossessed(p)||p.Mind.Bias[(int)Keep]==2||
                 p.Mind.Again[(int)Court]>Tick||p.Mind.Ready[(int)Court]>Tick)return false;
             double inclination=(p.Temper.Social+p.Temper.Loyalty+100-p.Temper.Independence)/3;
-            return Chance(PersonalChance(Odds(C("meetAgain"),(Interest(p,q)-30)/100),
+            return Chance(PersonalChance(Odds(C("meetAgain"),(Interest(p,q.Id)-30)/100-LeisureCost(p)*.7),
                 Types[p.Type][0]=='E'?57:43,inclination));
         }
         if(WillMeet(a,b)&&WillMeet(b,a))AgreeDate(a,b,a.Site,false);
@@ -96,14 +103,12 @@ public sealed partial class World {
         int count=OutingCandidates(p,ids);
         for(int i=0;i<count;i++){
             int id=ids[i];
-            if(!p.Links.TryGetValue(id,out var bond)||bond.Meetings!=1||!Enjoyed(bond)||
-                Tick-bond.LastMet<Month||Tick-bond.LastMet>10*Year||Get(id) is not {} q||q.Site==p.Site||
-                q.Appointment!=null||!TimeForCompany(q)||!Receptive(q,Keep)||!CanMessage(p,q.Site)||
-                !q.Links.TryGetValue(p.Id,out var theirs)||!Enjoyed(theirs)||Shuns(p,id)||Shuns(q,p.Id))continue;
-            double score=Interest(p,q)+(p.Beloved==id?25:0);
+            if(!p.Links.TryGetValue(id,out var bond)||bond.Talked==null||bond.Meetings!=1||!Enjoyed(bond)||
+                Tick-bond.LastMet<Month||Tick-bond.LastMet>10*Year||Get(id) is not {} q||InConversation(p,q)||Shuns(p,id))continue;
+            double score=Interest(p,q.Id)+(p.Beloved==id?25:0);
             if(score>best){guest=q;best=score;}
         }
-        if(guest==null||Next(p,guest.Site)<0)return false;
+        if(guest==null)return false;
         var frame=p.Mind.Begin();Observe(p,frame,null,visitor:guest);
         frame.Guided=p.Mind.Guided=false;frame.Choice=Visit;frame.Draw=-1;
         if(!SendLetter(p,guest,frame))return false;
@@ -149,17 +154,27 @@ public sealed partial class World {
     }
     // Run once for the pair, including while one party is wounded, at war or in seclusion.
     void CheckDate(Actor a,Rendezvous d){
-        if(a.Id>d.Peer)return;
         var b=Get(d.Peer);
-        if(b==null||!EligiblePair(a,b)||!Enjoyed(a.Links[b.Id])||!Enjoyed(b.Links[a.Id])){CancelDate(a);return;}
+        if(b==null){
+            if(a.KnowsDeath(d.Peer)||Tick>=d.Until){
+                if(!a.KnowsDeath(d.Peer)&&HereForDate(a,d))
+                    FactOf(a,Deed.Meet,"约期已过，未等到"+Who(d.Peer)+"，不知缘故",d.Peer,personal:true,tag:FactTag.MissedDate);
+                a.Appointment=null;
+            }
+            return;
+        }
+        if(a.Id>d.Peer)return;
+        if(InConversation(a,b)&&(!EligiblePair(a,b)||!Enjoyed(a.Links[b.Id])||!Enjoyed(b.Links[a.Id]))){CancelDate(a);return;}
         if(Tick<d.Due)return;
-        if(Tick<=d.Until&&HereForDate(a,d)&&HereForDate(b,d)){
+        if(Tick<=d.Until&&InConversation(a,b)&&HereForDate(a,d)&&HereForDate(b,d)){
             Social(a,b,true);
             a.Until=Math.Min(a.Until,Tick+1);b.Until=Math.Min(b.Until,Tick+1);
             return;
         }
         if(!d.Postponed&&(Delayed(a)||Delayed(b))&&CanExplain(a,b)&&
             a.Mind.Bias[(int)Keep]!=2&&b.Mind.Bias[(int)Keep]!=2){
+            FactOf(a,Deed.Counsel,"与"+b.Name+"互通消息，改期再会",b.Id,personal:true);
+            FactOf(b,Deed.Counsel,"与"+a.Name+"互通消息，改期再会",a.Id,personal:true);
             AgreeDate(a,b,d.Site,true);return;
         }
         if(Tick>=d.Until){
@@ -169,7 +184,7 @@ public sealed partial class World {
     }
     bool TimeToLeave(Actor a,Rendezvous d){
         if(a.Site==d.Site)return Tick+2*Month>=d.Due;
-        if(Tick>=d.Due)return true;
+        if(Tick>=d.Due)return Next(a,d.Site)>=0;
         long arrival=EstimateArrival(a,d.Site,d.Due);
         long margin=Disposition(a,Keep)>55?2*Month:Month;
         return arrival>=0&&arrival+margin>=d.Due;

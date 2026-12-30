@@ -10,7 +10,7 @@ public sealed partial class World
         return l;
     }
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    bool CanMeet(Actor a,Actor? b)=>b!=null&&a!=b&&!Solitary(a)&&a.Site==b.Site&&b.Act is Rest or Meditate&&
+    bool CanMeet(Actor a,Actor? b)=>b!=null&&a!=b&&!Solitary(a)&&InConversation(a,b)&&b.Act is Rest or Meditate&&
         b.Plan==null&&b.Alert==null&&!b.Mind.Interrupted&&b.Cargo.Count==0&&b.End>Tick&&
         (Greeting?.Other!=b.Id||IsPossessed(a))&&Receptive(b,Talk)&&(!Wild||!OutdoorPost(b))&&
         (b.Until>Tick||!DueBeforeTalk(b))&&
@@ -24,6 +24,7 @@ public sealed partial class World
         a.TalkWith==b.Id&&b.TalkWith==a.Id&&a.Focus==b.Id&&b.Focus==a.Id&&a.Since==b.Since&&a.Until==b.Until;
     internal bool BeginTalk(Actor a,Actor b,long span){
         if(!CanMeet(a,b)||a.TalkWith!=0||a.Cargo.Count!=0||a.Moving||a.BusyField||a.Encounter!=null)return false;
+        if(OnPassage(a)||OnPassage(b))return false;
         a.Focus=b.Id;b.Focus=a.Id;
         Set(a,Talk,span,"与"+b.Name+"论道，互证所学");
         Set(b,Talk,span,"应"+a.Name+"之邀，一同论道");
@@ -45,7 +46,7 @@ public sealed partial class World
     }
     bool FinishTalk(Actor a){
         var b=Get(a.TalkWith);
-        if(!PairedTalk(a,b)||b!.Mind.Interrupted||b.End<=Tick||b.BusyField||b.Encounter!=null||
+        if(!PairedTalk(a,b)||!InConversation(a,b!)||b!.Mind.Interrupted||b.End<=Tick||b.BusyField||b.Encounter!=null||
            Shuns(a,b.Id)||Shuns(b,a.Id)){
             LeaveTalk(a);WaitAfter(a,Talk,Inhibit.NoPartner,"论道中断，改日再叙");return false;
         }
@@ -88,7 +89,7 @@ public sealed partial class World
     public bool IsCloseFriend(Actor a,int id)=>Get(id) is {} b&&Get(a.Id)==a&&CloseBond(a,b);
     bool CloseBond(Actor a,Actor b){
         int min=I("friendLike");
-        if(a==b||a.Affinity(b.Id)<min||b.Affinity(a.Id)<min)return false;
+        if(a==b||!a.KnowsPerson(b.Id)||!b.KnowsPerson(a.Id)||a.Affinity(b.Id)<min||b.Affinity(a.Id)<min)return false;
         if(a.Teacher==b.Id||b.Teacher==a.Id||a.Teacher!=0&&a.Teacher==b.Teacher)return false;
         if(a.Guardian==b.Id||b.Guardian==a.Id||a.Family?.Mate==b.Id||b.Family?.Mate==a.Id)return false;
         return !Shuns(a,b.Id)&&!Shuns(b,a.Id)&&!Related(a.Id,b.Id);
@@ -102,6 +103,7 @@ public sealed partial class World
         Think(b,VoiceTopic.Ally,a.Name,a.Id);
     }
     void Social(Actor a,Actor b,bool visit=false){
+        if(!Converse(a,b))return;
         if(Wild){ShareField(a,b,true);ShareField(b,a,true);}
         for(int side=0;side<2;side++){
             var p=side==0?a:b;var q=side==0?b:a;
@@ -132,6 +134,8 @@ public sealed partial class World
         RememberMeeting(a,b);
         ShareLessonResult(a,b);ShareLessonResult(b,a);
         ShareEvidence(a,b);ShareEvidence(b,a);
+        ShareLoss(a,b);ShareLoss(b,a);
+        TellFriendship(a,b);TellFriendship(b,a);
         TryMeetingGift(a,b);
         if(visit)return;
         if(IsPossessed(a)||IsPossessed(b))return;
@@ -147,7 +151,7 @@ public sealed partial class World
     }
     public bool Apprentice(Actor teacher,Actor pupil,bool arranged,bool guided=false){
         if(teacher.Encounter!=null||pupil.Encounter!=null||teacher.Child||pupil.Child||teacher==pupil||Get(teacher.Id)!=teacher||Get(pupil.Id)!=pupil||pupil.Teacher!=0||
-            teacher.Moving||pupil.Moving||teacher.Site!=pupil.Site||teacher.Pupils.Count>=PupilLimit||WouldCycle(teacher,pupil))return false;
+            !InConversation(teacher,pupil)||teacher.Pupils.Count>=PupilLimit||WouldCycle(teacher,pupil))return false;
         if(!arranged){
             if(Solitary(teacher)||Solitary(pupil)||Shuns(teacher,pupil.Id)||Shuns(pupil,teacher.Id))return false;
             // Each side answers separately. A wish to learn does not always
@@ -162,12 +166,13 @@ public sealed partial class World
             double willing=PersonalChance(prior,Method(Learn,axes[Axis(Learn)]),consent);
             if(!IsPossessed(teacher)&&!Chance(invitation)||!IsPossessed(pupil)&&!Chance(willing))return false;
         }
+        if(!Converse(teacher,pupil))return false;
         teacher.Pupils.Add(pupil.Id);pupil.Teacher=teacher.Id;pupil.TeacherSince=Tick;
         CancelDate(teacher,pupil.Id);ForgetInterest(teacher,pupil.Id);ForgetInterest(pupil,teacher.Id);
         CourtEncounter(teacher,pupil,$"{teacher.Name}收{pupil.Name}为徒",5);
         foreach(var bond in new[]{Link(teacher,pupil),Link(pupil,teacher)})bond.Trust=Math.Min(100,bond.Trust+20);
         string source=guided?"经天道牵线，":"";
-        FactOf(teacher,Deed.Pupil,source+"收"+pupil.Name+"为徒",pupil.Id);
+        FactOf(teacher,Deed.Pupil,source+"当面问答，收"+pupil.Name+"为徒",pupil.Id);
         FactOf(pupil,Deed.Teacher,source+"师事"+teacher.Name,teacher.Id);
         ShowMoment(Gesture.Apprentice,pupil,teacher);
         LearnTrade(pupil,teacher,CraftEntry.Teacher);
@@ -179,10 +184,11 @@ public sealed partial class World
     }
     public bool BeginLesson(Actor a,Actor b,int id)=>StartLesson(a,b,id,null);
     bool StartLesson(Actor a,Actor b,int id,Actor? deciding,bool guided=true){
-        if(a.Encounter!=null||b.Encounter!=null||a.Child||b.Child||a.Devil||b.Devil||a==b||b.Teacher!=a.Id||!Index.ContainsKey(a.Id)||!Index.ContainsKey(b.Id)||a.Moving||b.Moving||a.Site!=b.Site||
+        if(a.Encounter!=null||b.Encounter!=null||a.Child||b.Child||a.Devil||b.Devil||a==b||b.Teacher!=a.Id||!Index.ContainsKey(a.Id)||!Index.ContainsKey(b.Id)||!InConversation(a,b)||
             a.Act is Heal or Retreat or Teach or Learn or Aid||b.Act is Heal or Retreat or Teach or Learn or Aid||
             !a.Arts.Contains(id)||!CanStudy(b,Laws[id]))return false;
         if(deciding!=null&&(IsPossessed(a)||IsPossessed(b)))return false;
+        if(OnPassage(a)||OnPassage(b))return false;
         if(!guided||deciding!=null){
             if(Solitary(a)||Solitary(b)||Shuns(a,b.Id)||Shuns(b,a.Id))return false;
         }
@@ -203,6 +209,7 @@ public sealed partial class World
         Actor? b=Get(a.Focus);
         if(b==null||b.Focus!=a.Id||a.Pending<0||b.Pending!=a.Pending||a.Site!=b.Site){Halt(a,"授业中断");return;}
         Actor teacher=a.Act==Teach?a:b,pupil=a.Act==Teach?b:a;
+        Converse(teacher,pupil);
         var f=Laws[a.Pending];
         bool voluntary=!teacher.Mind.Guided&&!pupil.Mind.Guided;
         var course=pupil.Studying(f.Id);
@@ -237,7 +244,7 @@ public sealed partial class World
     }
     public bool Awaken(Actor a,bool prompted){
         if(a.Child||!InsightRealm(a.Rank)||Get(a.Id)!=a)return false;
-        var land=Sites[a.Site];int k=a.Trips>=3&&Chance(55)?1:a.Links.Count>=3&&a.History.Any(e=>e.Type==Deed.Meet)&&Chance(50)?3:a.History.Any(e=>e.Type==Deed.Injured)?2:0;
+        var land=Sites[a.Site];int k=a.Trips>=3&&Chance(55)?1:a.HasContacts(3)&&a.History.Any(e=>e.Type==Deed.Meet)&&Chance(50)?3:a.History.Any(e=>e.Type==Deed.Injured)?2:0;
         string motive=k switch{1=>"游历山河",2=>"历险养伤",3=>"与友论道",_=>"凝神体悟"};
         string[] core=k switch{
            1=>["凌波","御风","流云","逐影","蹑空","行远"],2=>["护脉","守元","避尘","照身","归心","回澜"],
@@ -259,21 +266,22 @@ public sealed partial class World
         ushort lastDress=OutfitOf(a).Remember(a.AppearanceShare(Tick)>=.70);
         ReleaseRuins(a);
         if(Greeting?.Other==a.Id){Greeting.Road=null;CancelGreeting();}
-        EndCourtships(a);
+        EndCourtships(a,true);
         if(a.GiftFlight!=null)ReturnGiftBoat(a);
         TransferArrayDebt(a);
         if(Mountains!=null)LeaveWilds(a);
         LeaveMountainLife(a);
         if(IsPossessed(a))EndPossessionOnDeath(a);
         ForgetOpening(a);
-        if(a.Party!=null)LeaveOuting(a,a.Party.Kind==OutingKind.Mountain?a.Name+"身亡，同行中断":null);
+        if(a.Party!=null)LeaveOuting(a,a.Party.Kind==OutingKind.Mountain?"未能会合，同行中断":null);
         LeaveTalk(a);
         if(a.Encounter is {} interrupted)InterruptDuel(interrupted,a);
         if(Wild){RealmDeath(a);FieldDeath(a);}
+        var bequest=Wild?CaveHeir(a):null;
         var priorCourt=MemberOf(a);
         bool chief=priorCourt?.Leader==a.Id;
         if(killer==a||a.Moving||killer!=null&&(!HasKit(killer)||killer.Moving||killer.Site!=a.Site))killer=null;
-        var bereaved=killer==null?null:Bereaved(a,killer);
+        var bereaved=Bereaved(a,killer);
         var witnesses=killer==null?null:FindWitnesses(a,killer,bereaved!);
         RecordPassing(a,reason,priorCourt,chief,killer,war);
         if(priorCourt!=null&&killer!=null&&killer!=a&&HasKit(killer)&&!a.Moving&&!killer.Moving&&killer.Site==a.Site&&
@@ -286,7 +294,7 @@ public sealed partial class World
         if(lastSpoils)LeaveEstate(a,killer,priorCourt,war);
         HandOverSect(a);
         ReleaseAppeal(a);
-        if(a.Plan is {} mail)BreakPromise(mail,a,a.Name+"已辞世");
+        if(a.Plan is {} mail)BreakPromise(mail,a,"联络中断");
         if(a.Act is Teach or Learn&&Get(a.Focus) is Actor other&&other.Focus==a.Id){
             Defer(other,other.Act,Inhibit.Gone);Halt(other,"授业中断");
         }
@@ -297,7 +305,7 @@ public sealed partial class World
             LastDress=lastDress,BorrowedBody=a.BodyIdentity==a.Id?0:a.BodyIdentity,
             Pupils=a.Pupils.Count>0?a.Pupils.ToArray():null,TeacherSince=a.TeacherSince,
             FormerNames=a.Star?a.PastNames():null,
-            FaceKept=a.FaceKept,Killer=killer?.Id??0,Witnesses=witnesses,Circle=witnesses==null?null:bereaved
+            Bequest=bequest,FaceKept=a.FaceKept,Killer=killer?.Id??0,Witnesses=witnesses,Circle=bereaved.Length==0?null:bereaved
         };
         Past.Add(a.Id,grave);
         LeaveDesk(a);windows[a.Id%Month].Remove(a);
@@ -305,24 +313,10 @@ public sealed partial class World
         if(a.Star)Books.Add(new Book(a.Id,Biographer.Write(a)));
         foreach(int n in a.Arts)LoseLaw(a,Laws[n],where);
         if(a.SealedArts!=null)foreach(int n in a.SealedArts)LoseLaw(a,Laws[n],where);
-        foreach(int id in a.Pupils)if(Get(id) is Actor p)Mourn(p,a);
+        ReportPassing(a,grave);
         EndMoment(a);
         People.Remove(a);Index.Remove(a.Id);Local[a.Site].Remove(a);
-        // Omit kin here: FamilyLoss records their own, more specific account.
-        int mate=a.Family?.Mate??0;
         FamilyLoss(a);
-        if(Get(a.Teacher) is {} master&&master!=killer&&master.Id!=mate&&!ImmediateKin(master,a.Id)){
-            FactOf(master,Deed.Grief,"闻弟子"+a.Name+"辞世",a.Id,personal:true);
-            TurningPoint(master,VoiceTopic.LostPupil,a.Name);
-        }
-        foreach(int id in a.Links.Keys)if(Get(id) is Actor q){
-            if(q.Friend==a.Id){
-                q.Friend=0;if(!ImmediateKin(q,a.Id)&&q.Teacher!=a.Id)Change(q,-9);
-            }
-            if(q==killer||!CloseBond(q,a))continue;
-            FactOf(q,Deed.Grief,"闻挚友"+a.Name+"辞世",a.Id,personal:true);
-            TurningPoint(q,VoiceTopic.LostFriend,a.Name);
-        }
         ReportKilling(grave);
         // Release even when a view or a finished encounter still holds the actor.
         a.History.Clear();a.History.TrimExcess();a.Recalled=null;

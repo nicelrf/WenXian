@@ -6,7 +6,7 @@ namespace WenXian.Game;
 
 public partial class Main
 {
-    enum BondTab { All, Enemies, Friends, Partner, School, Kin }
+    enum BondTab { All, Heard, Enemies, Friends, Partner, School, Kin }
     static readonly (BondTab Tab,string Name,string Icon)[] bondTabs=[
         (BondTab.Enemies,"仇人","战争"),(BondTab.Friends,"挚友","挚友"),(BondTab.Partner,"道侣","道侣"),
         (BondTab.School,"师徒","卷宗"),(BondTab.Kin,"亲族","亲族")
@@ -20,7 +20,7 @@ public partial class Main
     // can still mention earlier ties that no longer qualify.
     sealed class BondList(Actor p){
         public Actor Owner=>p;
-        public int[] All=[],Friends=[],Parents=[],Siblings=[],Children=[],Teacher=[],Pupils=[];
+        public int[] All=[],Heard=[],Friends=[],Parents=[],Siblings=[],Children=[],Teacher=[],Pupils=[];
         public Dispute[] Pending=[],Ended=[];
         public int Partner,EnemyCount;
         public bool LivingPartner;
@@ -35,7 +35,7 @@ public partial class Main
             return classmates;
         }
         public void Read(World w){
-            if(tick==w.Tick&&serial==w.Serial&&friendLike==w.I("friendLike")&&All.Length==p.Links.Count)return;
+            if(tick==w.Tick&&serial==w.Serial&&friendLike==w.I("friendLike"))return;
             tick=w.Tick;serial=w.Serial;friendLike=w.I("friendLike");
             var family=p.Family;
             Partner=family?.Mate??0;
@@ -48,8 +48,8 @@ public partial class Main
             Pupils=p.Pupils.OrderBy(id=>w.Get(id)==null).ToArray();
             var cases=p.Ties?.Cases;
             var serious=cases?.Where(d=>d.PersonalFeud&&d.Known<=w.Tick).ToArray()??[];
-            Pending=serious.Where(d=>d.Active&&w.Get(d.Target)!=null).OrderByDescending(d=>d.Known).ToArray();
-            Ended=serious.Where(d=>!d.Active||w.Get(d.Target)==null).OrderByDescending(d=>d.Closed).ToArray();
+            Pending=serious.Where(d=>d.Active&&!p.KnowsDeath(d.Target)).OrderByDescending(d=>d.Known).ToArray();
+            Ended=serious.Where(d=>!d.Active||p.KnowsDeath(d.Target)).OrderByDescending(d=>d.Closed).ToArray();
             EnemyCount=Pending.Select(d=>d.Target).Distinct().Count();
             Friends=p.Links.Keys.Where(id=>w.IsCloseFriend(p,id))
                 .OrderByDescending(id=>Math.Min(p.Affinity(id),w.Get(id)!.Affinity(p.Id))).ThenBy(id=>id).ToArray();
@@ -58,7 +58,8 @@ public partial class Main
                 if(id==p.Teacher||Pupils.Contains(id))return 1;
                 return 2;
             }
-            All=p.Links.Keys.OrderBy(Priority).ThenByDescending(id=>p.Links[id].Like).ThenBy(id=>id).ToArray();
+            Heard=p.Heard?.OrderByDescending(x=>x.Value.Tick).ThenBy(x=>x.Key).Select(x=>x.Key).ToArray()??[];
+            All=p.Links.Keys.Where(p.KnowsPerson).OrderBy(Priority).ThenByDescending(id=>p.Links[id].Like).ThenBy(id=>id).ToArray();
         }
         public int Count(BondTab tab)=>tab switch{
             BondTab.Enemies=>EnemyCount,BondTab.Friends=>Friends.Length,BondTab.Partner=>LivingPartner?1:0,
@@ -110,18 +111,23 @@ public partial class Main
                 _=>"父母、兄弟姐妹和子女，包含已故亲人。更早的祖辈可在「家谱与监护」中查询。"
             });
         }
-        if(bondTab==BondTab.All)T(x,482,$"相识 {b.All.Length}",17,jade,82,0,true);
+        if(bondTab is BondTab.All or BondTab.Heard){
+            bool hearsay=bondTab==BondTab.Heard;
+            T(x,482,hearsay?$"听闻 {b.Heard.Length}":$"相识 {b.All.Length}",17,jade,82,0,true);
+            if(b.Heard.Length>0||hearsay)
+                Btn(x+152,458,62,33,hearsay?"‹ 相识":"听闻",()=>ShowBonds(hearsay?BondTab.All:BondTab.Heard),1,16);
+        }
         else{
             bool back=Hit(x,457,76,35,()=>ShowBonds());
             T(x,481,"‹ 总览",17,back?ink:jade,76,0,true);
         }
         bool school=bondTab==BondTab.School&&p.Teacher>0&&world.SchoolRank(p.Teacher,p.Id)>0;
-        Btn(x+84,458,90,33,school?"师门图":"查往事",()=>{
+        Btn(x+76,458,73,33,school?"师门图":"查往事",()=>{
             OpenBondsLedger(p);
             if(school&&openedLife is {} sheet)ShowSchool(sheet);
         },1,16);
-        Btn(DetailEnd-248,458,122,33,"家谱与监护",()=>ShowFamily(),3,16);
-        Btn(DetailEnd-116,458,116,33,"恩怨与遗愿",()=>{part=5;index=0;},1,16);
+        Btn(DetailEnd-212,458,102,33,"家谱与监护",()=>ShowFamily(),3,16);
+        Btn(DetailEnd-106,458,106,33,"恩怨与遗愿",()=>{part=5;index=0;},1,16);
         switch(bondTab){
             case BondTab.Enemies:
                 if(b.Pending.Length+b.Ended.Length==0)BondEmpty("没有未了的深仇","失约和其他纠葛可在「恩怨与遗愿」里查看。");
@@ -136,11 +142,26 @@ public partial class Main
             case BondTab.Kin:BondGroups(p,b.Parents,b.Siblings,b.Children);break;
             default:{
                 bool friends=bondTab==BondTab.Friends;
+                if(bondTab==BondTab.Heard){
+                    if(b.Heard.Length==0){BondEmpty("暂无传闻","当面交谈后，便会记入相识。");break;}
+                    Pager(b.Heard.Length,6,DetailCenter,825);
+                    for(int i=0;i<6&&index*6+i<b.Heard.Length;i++){
+                        int id=b.Heard[index*6+i],left=x+i%2*220,top=504+i/2*106;
+                        var h=p.Heard![id];
+                        var kind=h.Kind switch{ReportKind.Warning=>"示警",ReportKind.Witness=>"指认",ReportKind.Raid=>"邀劫",_=>"师嘱"};
+                        SoftBox(left,top,210,90,paperInset,14);
+                        T(left+12,top+25,world.Who(id),18,ink,126,0,true);
+                        T(left+196,top+25,kind,15,ochre,62,2);
+                        T(left+12,top+51,"听"+world.Who(h.Source)+"说起",15,jade,190);
+                        T(left+12,top+75,Lore.Date(h.Tick),15,mute,190);
+                    }
+                    break;
+                }
                 var ids=friends?b.Friends:b.All;
                 if(ids.Length==0){
                     index=0;
                     if(friends)BondEmpty("尚无在世挚友",$"双方好感须达到 {world.I("friendLike")} 点，师门、道侣和家人除外。");
-                    else BondEmpty("尚无相识","访友、论道后便会结缘。");
+                    else BondEmpty("尚无相识","当面交谈后才算相识。");
                     break;
                 }
                 Pager(ids.Length,6,DetailCenter,825);

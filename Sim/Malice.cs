@@ -21,12 +21,8 @@ public sealed partial class World {
         CancelDate(a);a.CallingOn=0;a.MarketVisit=false;
         if(a.Party!=null)LeaveOuting(a);
         if(Fairs.Find(f=>!f.Open&&f.Host==a.Id) is {} pending)EndFair(pending);
-        for(int i=Outings.Count-1;i>=0;i--){
-            var o=Outings[i];
-            if(o.Stage==OutingStage.Letters&&o.Asked.Remove(a.Id)&&o.Asked.Count==0)
-                Disband(o,a.Name+"不愿同行，改日再聚");
-        }
-        if(a.Plan is {} plan)BreakPromise(plan,a,a.Name+"心魔缠身，暂不见人");
+        // A letter in transit cannot be withdrawn by its unaware recipient.
+        if(a.Plan is {} plan)BreakPromise(plan,a,"未能联络上对方");
         foreach(int id in a.Pupils)if(Get(id) is {Invitation:{Extra:true} extra} pupil&&extra.Host==a.Id){
             pupil.Invitation=null;
             if(pupil.Moving)WalkAlone(pupil,"师父已撤回召令");

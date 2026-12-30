@@ -16,7 +16,8 @@ public sealed class ArtStudy {
 }
 
 public sealed partial class Actor {
-    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public List<ArtStudy>? Studies;
+    [field:JsonInclude,JsonPropertyName("studies"),JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    [JsonIgnore,JsonPropertyName(nameof(Studies))] public List<ArtStudy>? Studies {get;set{field=value;Wake();}}
     public ArtStudy? Studying(int id){
         if(Studies!=null)foreach(var item in Studies)if(item.Law==id)return item;
         return null;

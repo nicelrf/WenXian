@@ -15,7 +15,7 @@ internal static class NarrowField {
         var m=Region.Generate(418,0,Size,Size,pixels:cells);
         for(int c=0;c<cells.Length;c++)m.SuppressedTrees.Add(c);
         var w=new World(418,0,rules,new(rules.Default){["visitors"]=0,["sectChance"]=0,
-            ["artisanRate"]=0,["fairVisit"]=0,["fairValue"]=100,["stipend"]=0,["insight"]=0,
+            ["artisanRate"]=0,["fairVisit"]=0,["fairValue"]=100,["insight"]=0,
             ["risk"]=0,["shopChance"]=0,["settle"]=0,["pace"]=pace,["population"]=10000},maps:[m]);
         if(twoWay){
             // Both streams are asked to walk through exactly the same seven
@@ -26,8 +26,8 @@ internal static class NarrowField {
                 int dir=i%2==0?1:-1, k=(i/2)%rows,r=(i/2)/rows;
                 int near=dir>0?Left:Right, far=dir>0?Right:Left;
                 int x=near-dir*(2+r), y=Row+dir*k;
-                int destX=far+dir*(cols-r+3), destY=Row+dir*(2*k+2);
-                if(straight){destX=far+dir*(2*cols+6-r);destY=Row;}
+                int destX=far+dir*(cols-r+w.I("passageRadius")), destY=Row+dir*(2*k+2);
+                if(straight){destX=far+dir*(2*cols+w.I("passageRadius")-r);destY=Row;}
                 var p=w.SpawnAt(0,Cell(x,y));
                 p.Fatigue=fatigue switch{
                     StartFatigue.OneBank when dir<0=>1,
@@ -58,7 +58,8 @@ internal static class NarrowField {
         for(int i=0;i<count;i++){
             int r=i/side,k=i%side,offset=(k+1)/2*(k%2==1?1:-1);
             int x=Left-1-r,y=Row+offset;
-            int destX=Right+side-r+3,destY=Row+(packed?offset:2*offset+1);
+            // The stationary destination grid starts beyond the far apron.
+            int destX=Right+side-r+w.I("passageRadius"),destY=Row+(packed?offset:2*offset+1);
             int origin=x+y*Size,goal=destX+destY*Size;
             var p=w.SpawnAt(0,origin);
             var route=new List<int>(side*2+20){origin};

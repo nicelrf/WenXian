@@ -7,7 +7,7 @@ static class SuccessionTests {
         byte[] plain=Enumerable.Repeat((byte)1,side*side).ToArray();
         var config=new Dictionary<string,double>(rules.Default){
             ["visitors"]=0,["sectChance"]=0,["settle"]=0,["shopChance"]=0,["artisanRate"]=0,["risk"]=0,
-            ["courtAid"]=0,["stipend"]=0,["insight"]=0,["findWear"]=0,["annual"]=5,["splitYears"]=1,["declineYears"]=1,["buildMonths"]=1
+            ["courtAid"]=0,["insight"]=0,["findWear"]=0,["annual"]=5,["splitYears"]=1,["declineYears"]=1,["buildMonths"]=1
         };
         void Check(bool ok,string label){
             if(!ok)throw new Exception("M5 succession: "+label);

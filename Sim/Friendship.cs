@@ -46,9 +46,17 @@ public readonly record struct FriendStance(string Title,string Thought,int Like,
 }
 
 public sealed partial class World {
-    // Only at an actual decision, never while previewing a mind or a profile.
-    // Intersect the two existing contact lists starting from the shorter one.
-    void ConsiderFriends(Actor a,Actor enemy,Dispute d){
+    // The interlocutor can speak about their own friendship. Deliberation alone
+    // must never intersect other actors' contact lists.
+    void TellFriendship(Actor a,Actor friend){
+        if(a.Ties?.Cases is not {} cases||!InConversation(a,friend)||!CloseBond(a,friend))return;
+        foreach(var d in cases){
+            if(!d.Active||!d.PersonalFeud||d.Known>Tick||Get(d.Target) is not {} enemy||
+               !CloseBond(friend,enemy)||!CloseBond(a,friend))continue;
+            HearFriendship(a,enemy,d,friend);
+        }
+    }
+    void HearFriendship(Actor a,Actor enemy,Dispute d,Actor friend){
         static bool AlreadyKnown(Dispute dispute,int id){
             var reactions=dispute.Reactions;
             if(reactions==null)return false;
@@ -65,25 +73,20 @@ public sealed partial class World {
             foreach(var r in reactions)if(r.Friend==id)return true;
             return false;
         }
-        var links=a.Links.Count<=enemy.Links.Count?a.Links:enemy.Links;
-        int min=I("friendLike");
-        foreach(var (id,bond) in links){
-            if(bond.Like<min||id==a.Id||id==enemy.Id||Get(id) is not {} friend)continue;
-            if(AlreadyKnown(d,id))continue;
-            if(!CloseBond(a,friend)||!CloseBond(friend,enemy))continue;
-            double patience=(2*a.Temper.Score(Work.Reconcile)+a.Temper.Loyalty)/3;
-            var stance=FriendStance.For(a.Type).Blend(patience,NatureWeight);
-            var tie=a.Links[id];
-            int like=tie.Like,trust=tie.Trust;
-            tie.Like=Math.Clamp(like+stance.Like,-100,100);
-            tie.Trust=Math.Clamp(trust+stance.Trust,-100,100);
-            (d.Reactions??=new()).Add(new(id,Tick,a.Type,like,tie.Like,trust,tie.Trust,NatureWeight,patience));
-            d.ReactedFriends?.Add(id);
-            string loss=tie.Like<min?$"，不再视{friend.Name}为挚友":"";
-            FactOf(a,Deed.Counsel,$"得知{friend.Name}也是仇人{enemy.Name}的挚友，{stance.Title}{loss}",
-                id,personal:true,tag:FactTag.FriendConflict);
-            Think(a,$"{friend.Name}竟与{enemy.Name}是挚友。{stance.Thought}");
-            if(tie.Like<min&&like>tie.Like)Shape(a,Experience.Bond,"狭隘","因与仇家交好而疏远"+friend.Name,other:id);
-        }
+        int id=friend.Id,min=I("friendLike");
+        if(AlreadyKnown(d,id))return;
+        double patience=(2*a.Temper.Score(Work.Reconcile)+a.Temper.Loyalty)/3;
+        var stance=FriendStance.For(a.Type).Blend(patience,NatureWeight);
+        var tie=a.Links[id];
+        int like=tie.Like,trust=tie.Trust;
+        tie.Like=Math.Clamp(like+stance.Like,-100,100);
+        tie.Trust=Math.Clamp(trust+stance.Trust,-100,100);
+        (d.Reactions??=new()).Add(new(id,Tick,a.Type,like,tie.Like,trust,tie.Trust,NatureWeight,patience));
+        d.ReactedFriends?.Add(id);
+        string loss=tie.Like<min?$"，不再视{friend.Name}为挚友":"";
+        FactOf(a,Deed.Counsel,$"听{friend.Name}当面说起与仇人{enemy.Name}的挚友情分，{stance.Title}{loss}",
+            id,personal:true,tag:FactTag.FriendConflict,also:enemy.Id);
+        Think(a,$"{friend.Name}竟与{enemy.Name}是挚友。{stance.Thought}");
+        if(tie.Like<min&&like>tie.Like)Shape(a,Experience.Bond,"狭隘","因与仇家交好而疏远"+friend.Name,other:id);
     }
 }

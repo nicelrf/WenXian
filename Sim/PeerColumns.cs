@@ -10,6 +10,7 @@ public sealed partial class Actor {
     internal ulong[]? PeerChanges=>PeerTracker?.Active;
     internal int PeerSlot;
     void MovedColumn(){
+        ChangedActivity();
         if(PeerChanges is {} dirty)dirty[PeerSlot>>6]|=1UL<<PeerSlot;
     }
 }
@@ -28,8 +29,6 @@ public sealed partial class World {
         readonly List<ulong[]> pool=[];
         readonly List<int> contacts=[];
         ulong[] dirty=[],chosen=[];
-        ulong[][] footsteps=[];
-        ulong[] routeRows=[];
         int count,seq;
         static int Column(double x)=>(int)Math.Floor(x/Width);
         void Add(int map,int column,int index){
@@ -41,47 +40,19 @@ public sealed partial class World {
             }
             bits[index>>6]|=1UL<<index;
         }
-        // The same pre-decision pass supplies both the local groups and the
-        // conservative peer index. A worker owns whole 256-person ranges and
-        // therefore whole bitset words. It never calls Detect or consumes RNG.
-        struct Sample {
-            public int Site,Map,Anchor,From,To;
-            public bool Walking;
-        }
-        Sample[] samples=[];
-        World? reading;
+        // Build only on the first search. Earlier movers are in the
+        // unconditional dirty set even if the row was refreshed in between.
         bool indexed;
-        public int LocalSite(int slot)=>samples[slot].Site;
-        void Capture(int block){
-            var w=reading!;
-            int end=Math.Min(count,(block+1)*256);
-            for(int i=block*256;i<end;i++){
-                var q=w.People[i];
-                ref var s=ref samples[i];
-                s.Site=q.Moving||q.Child||q.BusyField?-1:q.Site;
-                if(q.PeerTracker!=watch||q.PeerSlot!=i){q.PeerTracker=watch;q.PeerSlot=i;}
-                if(q.Guardian!=0){
-                    dirty[i>>6]|=1UL<<i;
-                    s.Map=-1;
-                    continue;
-                }
-                s.Map=w.Area[q.Site];
-                s.Anchor=Column(q.X);
-                s.Walking=q.Step!=null;
-                if(q.Step is {} step){
-                    if(w.Maps.Length>1)footsteps[s.Map][i>>6]|=1UL<<i;
-                    s.From=Column(step.X);s.To=Column(step.NextX);
-                }
-            }
-        }
-        void IndexColumns(){
+        void IndexColumns(World w){
             for(int i=0;i<count;i++){
-                ref readonly var s=ref samples[i];
-                if(s.Map<0)continue;
-                Add(s.Map,s.Anchor,i);
-                if(!s.Walking)continue;
-                if(s.From!=s.Anchor)Add(s.Map,s.From,i);
-                if(s.To!=s.Anchor&&s.To!=s.From)Add(s.Map,s.To,i);
+                ref readonly var row=ref w.rows[i];
+                if(row.Escorted){dirty[i>>6]|=1UL<<i;continue;}
+                int ax=Column(row.X);
+                Add(row.Map,ax,i);
+                if(row.Step is not {} step)continue;
+                int from=Column(step.X),to=Column(step.NextX);
+                if(from!=ax)Add(row.Map,from,i);
+                if(to!=ax&&to!=from)Add(row.Map,to,i);
             }
             indexed=true;
         }
@@ -94,39 +65,16 @@ public sealed partial class World {
             if(dirty.Length<words){
                 pool.Clear();dirty=new ulong[words];chosen=new ulong[words];
             }else Array.Clear(dirty);
-            // Store candidate slots, never traffic costs. Starting or abandoning
-            // a journey can change the cost between two decisions in this batch.
-            bool byMap=w.Maps.Length>1;
-            if(byMap){
-                if(footsteps.Length!=w.Maps.Length||routeRows.Length<words){
-                    footsteps=new ulong[w.Maps.Length][];
-                    routeRows=new ulong[words];
-                    for(int m=0;m<footsteps.Length;m++)footsteps[m]=new ulong[words];
-                }else foreach(var bits in footsteps)Array.Clear(bits);
-            }
             indexed=false;
-            if(samples.Length<count)Array.Resize(ref samples,words*64);
-            reading=w;
-            int blocks=(count+255)/256;
-            try{
-                if(count>=4096&&Environment.ProcessorCount>=4)
-                    Parallel.For(0,blocks,fieldWorkers,Capture);
-                else for(int i=0;i<blocks;i++)Capture(i);
-                watch.Active=dirty;
-            }finally{reading=null;}
+            watch.Active=dirty;
         }
-        public ReadOnlySpan<ulong> Footsteps(World w,int map){
-            if(count!=w.People.Count||seq!=w.Seq||w.Maps.Length<=1||footsteps.Length!=w.Maps.Length)return default;
-            var bits=footsteps[map];
-            for(int i=0;i<bits.Length;i++)routeRows[i]=bits[i]|dirty[i];
-            return routeRows;
-        }
+        public void Track(Actor p,int i){p.PeerTracker=watch;p.PeerSlot=i;}
         public void End(World w)=>watch.Active=null;
         public ReadOnlySpan<ulong> Candidates(World w,Actor p,int map,double x,int limit){
             // A birth or death can change population slots. In that case
             // fall back to the original live traversal for the rest of the tick.
             if(count!=w.People.Count||seq!=w.Seq||p.Pierced.Count>count/8)return default;
-            if(!indexed)IndexColumns();
+            if(!indexed)IndexColumns(w);
             dirty.CopyTo(chosen,0);
             int last=Math.Min(Half-1,Column(x+limit));
             for(int b=Math.Max(-Half,Column(x-limit));b<=last;b++){

@@ -33,6 +33,9 @@ internal static class FieldFixture
 public sealed partial class World {
     // The guide displays a real choice about a shared find. Start at the
     // invitation so unrelated day-to-day priorities cannot preempt the trip.
+    internal void WarningForPanel(Actor listener,Actor source,Actor subject){
+        HearWarning(listener,source.Id,new Dispute{Target=subject.Id,Cause=Offense.Robbery,Site=source.Site,Origin=Tick});
+    }
     internal void InviteForPanel(Actor lead,Actor companion,Law scroll){
         StartJoint(lead,new MindFrame{Companion=companion.Id,Relic=scroll.Id,Ruin=scroll.Shrine,Choice=Work.Invite},
             Work.Invite,Terms.Together);

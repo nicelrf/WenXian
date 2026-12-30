@@ -10,7 +10,7 @@ internal static class RoutWarTests {
         var map=Region.Generate(315,0,Width,Width,pixels:Enumerable.Repeat((byte)1,Width*Width).ToArray());
         var config=new Dictionary<string,double>(rules.Default){
             ["visitors"]=0,["sectChance"]=0,["shopChance"]=0,["artisanRate"]=0,["risk"]=0,
-            ["stipend"]=0,["insight"]=0,["warMuster"]=3,["warDuration"]=6,["warParty"]=limit,
+            ["insight"]=0,["warMuster"]=3,["warDuration"]=6,["warParty"]=limit,
             ["warKill"]=pursuit,["duelForce"]=force,["evadeWill"]=0
         };
         config["warRelief"]=aid;

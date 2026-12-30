@@ -29,6 +29,7 @@ public sealed class WildBeast {
 }
 public sealed class WildVisit {
     public int Origin,Collected,Slain;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool SearchedDen;
     public long Arrived;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool Withdrawing;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public List<int>? ReturningWith;
@@ -159,8 +160,8 @@ public sealed partial class World {
         foreach(var d in w.Dens){
             m.Cells[d.Cell]=m.Cells[d.View]=m.Cells[d.Detail]=(byte)Ground.Grass;
         }
-        m.CarveValleys();
         CarveMountainGates(m,w);
+        m.CarveValleys(rim:3);
         m.Settle();Maps=[..Maps,m];
     }
     void SeedWilds(){
@@ -258,7 +259,23 @@ public sealed partial class World {
     }
     bool FreeForWilds(Actor p)=>Free(p)&&p.Plan==null&&p.Party==null&&p.Cargo.Count==0&&
         p.TaskMine<0&&p.Alert==null&&p.Wards is not {Count:>0}&&!InCampaign(p);
-    bool CanSetOutForWilds(Actor p)=>Tick>=p.NextWild&&p.End>Tick+Year&&!p.Mind.Interrupted&&C("crossChance")>0;
+    bool CanSetOutForWilds(Actor p)=>Tick>=p.NextWild&&p.End>Tick+Year&&!p.Mind.Interrupted&&
+        C("crossChance")>0&&C("wildsVisit")>0&&!p.ReconsiderRoad&&!DueBeforeTalk(p)&&
+        !(MemberOf(p) is {} sect&&RequiredDuty(sect,p))&&
+        !(PrioritizesDose(p)&&RefiningBlock(p)=="");
+    double MountainTripCost(Actor p,int gate){
+        // Estimate the approach using this traveller's pace. The party still
+        // has to walk the actual terrain, cross the gate and return to it.
+        double years=gate<0?0:Distance(p.Site,gate)*TickRate/(WalkingPace(p)*Year);
+        bool supplies=NeedsWildBlood(p);
+        bool weak=WildStrength(p)<WildGuard(8)*1.1;
+        double risk=weak?1.2:p.Rank==0?.55:0;
+        // A capable hunter who cannot fund the next purchase locally may
+        // take the risk. Unprepared travellers still pay full risk and distance.
+        double profit=!weak&&p.Rank>=1&&!p.Withhold?1.55*StonePressure(p,StoneTarget(p))/100d:0;
+        return Math.Log(1+years*years*.45)+risk*.75+LeisureCost(p)*.5-profit-
+            (supplies?.8:p.Aim is Aspiration.Travel or Aspiration.Duel?.35:0);
+    }
     // A den is a fixed landmark. Its normal guards are known, but a moving
     // animal and the state of a distant cache cannot be seen from the gate.
     double WildGuard(int kind){
@@ -351,6 +368,21 @@ public sealed partial class World {
         if(!FreeForWilds(p))return false;
         var w=Mountains!;
         if(w.Visits.TryGetValue(p.Id,out var visit)){
+            // After a kill the old branch skipped scavenging altogether.
+            // Allow one short, visible detour, never an indefinite second hunt.
+            if(visit.Slain>0&&!visit.SearchedDen&&!visit.Withdrawing&&!p.Withhold&&p.Available<StoneTarget(p)&&
+               Tick-visit.Arrived<6*Month&&w.Fighters.GetValueOrDefault(p.Id)?.Loss is not >.4&&WildThreat(p)==null){
+                if(GatherWild(p)==""){
+                    visit.SearchedDen=true;
+                    Set(p,Rest,8,"收好兽巢旁的遗材，准备带回出售");return true;
+                }
+                int cell=ActualCell(p),reach=Math.Min(16,Sense(p));
+                int den=WildHuntingGround(cell,WildStrength(p),Sense(p),false,null,out _);
+                if(den>=0&&Maps[GreatWildMap].DistanceSquared(cell,den)<=reach*reach&&
+                   ErrandTrip(p,Locate(GreatWildMap,den),FieldErrand.Salvage,"斩妖后就近拾取遗材，准备回界交易")){
+                    visit.SearchedDen=true;return true;
+                }
+            }
             if(visit.Collected>0&&Tick-visit.Arrived<4*Month&&w.Fighters.GetValueOrDefault(p.Id)?.Loss is not >.4&&
                 WildThreat(p)==null&&GatherWildHerb(p))return true;
             if(visit.Slain==0&&w.Fighters.GetValueOrDefault(p.Id)?.Loss is not >.4){
@@ -358,6 +390,10 @@ public sealed partial class World {
                 double strength=WildStrength(p);
                 if(visit.Collected==0&&GatherWild(p)==""){Set(p,Rest,8,"收好山中遗材，留神附近的妖兽");return true;}
                 if(Tick-visit.Arrived<6*Month&&WildThreat(p)==null){
+                    if(visit.Collected==0&&Tick-visit.Arrived<3*Month&&!p.Withhold&&p.Available<StoneTarget(p)){
+                        int cache=WildHuntingGround(cell,strength,Sense(p),NeedsWildBlood(p),null,out _);
+                        if(cache>=0&&Go(p,Locate(GreatWildMap,cache),"循兽迹往兽巢采材，带回交易"))return true;
+                    }
                     if(NativeQuarry(p,cell,strength,null) is {} quarry){
                         if(StrikeBeast(p,quarry)==""){Set(p,Rest,8,"伺机围猎"+quarry.Name);return true;}
                         if(ApproachQuarry(p,quarry,cell))return true;
@@ -380,11 +416,16 @@ public sealed partial class World {
             if(dest>=0&&Go(p,dest,"历练已毕，还界"))return true;
             Set(p,Rest,Month,"归途超出遁术所及，暂避山野");return true;
         }
-        if(p.Rank<2&&ClosestMountainGate(p,false)<0)return false;
-        if(!CanSetOutForWilds(p)||w.Roll(10000)>=C("wildsVisit")*100||!Chance(CrossingInterest(p)))return false;
-        int entry=MountainGates.Count>0&&ClosestMountainGate(p,false)>=0?MountainGates[w.Roll(MountainGates.Count)]:-1;
+        if(!CanSetOutForWilds(p))return false;
+        int gate=ClosestMountainGate(p,false);
+        if(gate<0&&p.Rank<2)return false;
+        if(w.Roll(10000)>=Odds(C("wildsVisit"),-MountainTripCost(p,gate))*100||!Chance(CrossingInterest(p)))return false;
+        int entry=MountainGates.Count>0&&gate>=0?MountainGates[w.Roll(MountainGates.Count)]:-1;
         if(entry>=0){
             entry=HuntingGate(p,entry);
+            // A failed gathering or blocked approach also costs preparation
+            // time. Successful return still sets the full two-year interval.
+            p.NextWild=Tick+Year;
             return TryMountainOuting(p,entry)||Go(p,entry,"前往界门，赴十万大山历练");
         }
         if(p.Rank<2)return false;

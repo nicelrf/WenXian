@@ -20,7 +20,7 @@ public sealed partial class World {
     bool SendRaidCall(Duel lead,Actor mark,Actor p,bool seen){
         var aid=lead.Relief!;
         if(aid.Answered.Contains(p.Id)||aid.Letters.Exists(n=>n.Helper==p.Id))return false;
-        if(!seen&&(p.Moving||p.Site==mark.Site||Shuns(mark,p.Id)||!CanMessage(mark,p.Site)||!SameLand(mark.Site,p.Site)))return false;
+        if(!seen&&(!KnownGuest(p,mark)||p.Moving||p.Site==mark.Site||Shuns(mark,p.Id)||!CanMessage(mark,p.Site)||!SameLand(mark.Site,p.Site)))return false;
         long delay=seen||Distance(p.Site,mark.Site)<=Sense(p)?1:HelpDelay(mark,p);
         long limit=lead.Live!.Deadline-delay;
         if(Tick>=limit)return false;
@@ -48,17 +48,17 @@ public sealed partial class World {
         if(p.Act!=Heal||p.Moving||p.RestAfterEscape>0||p.Mind.Tended||p.Until<=Tick+2)return "须有待救护的伤势，或正在遭劫";
         if(p.Mind.Request!=null||Claimed(p,p))return "已经发出求救或有人在赶来";
         Span<int> contacts=stackalloc int[12];int count=Contacts(p,contacts);
-        Actor? best=null;long delivery=0,soonest=long.MaxValue;
+        Actor? best=null;long delivery=0;int score=int.MinValue;
         for(int i=0;i<count;i++){
-            if(Get(contacts[i]) is not {} q||helper!=null&&helper!=q||!HasKit(q)||!CanRespond(q)||Shuns(p,q.Id)||
-               InCampaign(q)||!CanMessage(p,q.Site))continue;
-            long delay=HelpDelay(p,q),arrival=EstimateArrival(q,p.Site,p.Until-1-delay,true);
-            if(arrival<0||arrival+delay>=Math.Min(p.Until-1,soonest))continue;
-            delivery=Tick+delay;soonest=arrival+delay;best=q;
+            if(Get(contacts[i]) is not {} q||helper!=null&&helper!=q||!KnownGuest(p,q)||Shuns(p,q.Id)||!CanMessage(p,q.Site))continue;
+            long due=Tick+HelpDelay(p,q);
+            int trust=p.Affinity(q.Id)+p.Links[q.Id].Trust;
+            if(due>=p.Until-1||trust<=score)continue;
+            delivery=due;score=trust;best=q;
         }
-        if(best==null)return "没有在传讯范围内且能及时赶来的亲友";
+        if(best==null)return "没有能及时收到传讯的亲友";
         var note=new Appeal(p.Id,best.Id,Tick,delivery,p.Site);
-        best.Alert=p.Mind.Request=note;p.Mind.Rescuer=best.Id;
+        p.Mind.Request=note;p.Mind.Rescuer=best.Id;
         appeals.Enqueue(note,(delivery,p.Id));
         FactOf(p,Deed.Petition,"负伤，传讯向"+best.Name+"求援",best.Id);
         return "";

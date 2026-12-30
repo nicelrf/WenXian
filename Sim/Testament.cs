@@ -103,27 +103,26 @@ public sealed partial class World {
             if(contacts[i]==d.Target||Get(contacts[i]) is not {} b||b==a||Shuns(a,b.Id)||
                 !CanMessage(a,b.Site)||b.Moving||b.End<=Tick)continue;
             d.Asked=true;
-            if(a.Site==b.Site)HearWarning(b,a.Id,d,d.Proof?.Victim??0);
+            if(InConversation(a,b))HearWarning(b,a.Id,d,d.Proof?.Victim??0);
             else Dispatch(a,b,d,NoticeKind.Warning);
-            return (a.Site==b.Site?"，当面":"，传讯")+"提醒"+b.Name+"并求助";
+            return (InConversation(a,b)?"，当面":"，传讯")+"提醒"+b.Name+"并求助";
         }
         return "";
     }
     void HearWarning(Actor listener,int from,Dispute d,int victim=0){
         // Second-hand news may cause caution, never a revenge case or another warning.
-        if(Get(d.Target) is not {} accused)return;
-        var b=Link(listener,accused);
+        if(!KnownId(d.Target)||!listener.KnowsPerson(from))return;
         bool trusts=listener.Affinity(from)>=35||listener.Teacher==from||listener.Pupils.Contains(from);
         var n=listener.Temper;
         bool help=trusts&&!Shuns(listener,from)&&Owed(listener,d.Target)==null&&!listener.Devil&&
             listener.Mind.Bias[(int)Aid]!=2&&listener.Act is not (Heal or Retreat)&&
             Chance(PersonalChance(Math.Clamp(48+listener.Affinity(from)*.25,5,97),
                 50,(2*n.Loyalty+n.Courage+n.Trust)/4));
-        if(trusts)b.WarnedUntil=Tick+MemorySpan;
-        var report=d.Cause==Offense.Blood?"听"+Who(from)+"指认"+accused.Name+"杀害"+Who(victim):"听"+Who(from)+"诉"+accused.Name+d.Title;
-        FactOf(listener,Deed.Counsel,report+(help?"，答应联名追问":"，存疑未应"),from,d.Art,personal:true);
+        HearOf(listener,d.Target,from,ReportKind.Warning,trusts?Tick+MemorySpan:0);
+        var report=d.Cause==Offense.Blood?"听"+Who(from)+"指认"+Who(d.Target)+"杀害"+Who(victim):"听"+Who(from)+"诉"+Who(d.Target)+d.Title;
+        FactOf(listener,Deed.Counsel,report+(help?"，答应联名追问":"，存疑未应"),from,d.Art,personal:true,also:d.Target);
         if(!help||Get(from) is not {} sender||PendingSupport(sender,d,victim) is not {} open)return;
-        if(!listener.Moving&&listener.Site==sender.Site&&!sender.Moving)open.Support=listener.Id;
+        if(InConversation(listener,sender))open.Support=listener.Id;
         else if(CanMessage(listener,sender.Site))Dispatch(listener,sender,d,NoticeKind.Pledge,victim:victim);
     }
     void Withdraw(Actor p,int master,Dispute source){
@@ -136,7 +135,7 @@ public sealed partial class World {
         if(master.Ties?.Told is not {} sent)return;
         foreach(int id in sent){
             if(Get(id) is not {} p||!CanMessage(master,p.Site))continue;
-            if(!p.Moving&&master.Site==p.Site)Withdraw(p,master.Id,d);
+            if(InConversation(master,p))Withdraw(p,master.Id,d);
             // A correction must follow, never race, an earlier undelivered wish.
             if(p.Ties?.Cases?.Any(x=>x.Master==master.Id&&!x.Active)==true)continue;
             long earliest=0;
@@ -152,12 +151,12 @@ public sealed partial class World {
         if(teacher.Ties?.Cases is not {} cases||teacher.Devil||teacher.Moving||!Dying(teacher))return;
         Dispute? d=null;
         foreach(var x in cases)if(x.Master==0&&x.Severity>=3&&x.Cause!=Offense.Blood&&
-            (x.Active||x.State==Response.Severed)&&Get(x.Target)!=null&&(d==null||x.Severity>d.Severity))d=x;
+            (x.Active||x.State==Response.Severed)&&!teacher.KnowsDeath(x.Target)&&(d==null||x.Severity>d.Severity))d=x;
         if(d==null)return;
         foreach(int id in teacher.Pupils){
-            if(id==d.Target||Get(id) is not {} pupil||visiting!=null&&pupil!=visiting||HasWord(teacher,pupil)||
+            if(!teacher.KnowsPerson(id)||id==d.Target||Get(id) is not {} pupil||visiting!=null&&pupil!=visiting||HasWord(teacher,pupil)||
                 pupil.End<=Tick||Shuns(teacher,id))continue;
-            bool face=pupil.Site==teacher.Site&&!pupil.Moving&&pupil.Act is not (Retreat or Heal);
+            bool face=InConversation(pupil,teacher)&&pupil.Act is not (Retreat or Heal);
             if(!face&&(!CanMessage(teacher,pupil.Site)||teacher.Mind.Bias[(int)Summon]==2))continue;
             (teacher.Ties.Told??=new(6)).Add(id);
             FactOf(teacher,Deed.Testament,(face?"当面嘱托":"寄书嘱托")+pupil.Name+"，盼追问"+Who(d.Target)+d.Title+(d.Art>=0?"《"+Laws[d.Art].Name+"》":"（"+Place(d.Site)+"）")+"之事",id,d.Art,personal:true);
@@ -170,10 +169,12 @@ public sealed partial class World {
     }
     void HearWish(Actor pupil,int master,Dispute d,string mode){
         if(pupil.Teacher!=master||pupil.Id==d.Target||pupil.Ties?.Cases?.Any(x=>x.Master==master)==true)return;
+        HearOf(pupil,d.Target,master,ReportKind.LastWish);
         d.Master=master;
         if(!AddCase(pupil,d))return;
-        FactOf(pupil,Deed.Testament,mode+"，师父"+Who(master)+"盼我追问"+Who(d.Target)+d.Title+(d.Art>=0?"《"+Laws[d.Art].Name+"》":"（"+Place(d.Site)+"）")+"之事",master,d.Art,personal:true);
-        if(Get(d.Target)==null){Close(pupil,d,Response.Ended,"对方已逝，遗愿了结");return;}
+        FactOf(pupil,Deed.Testament,mode+"，师父"+Who(master)+"盼我追问"+Who(d.Target)+d.Title+(d.Art>=0?"《"+Laws[d.Art].Name+"》":"（"+Place(d.Site)+"）")+"之事",master,d.Art,personal:true,also:d.Target);
+        if(pupil.KnowsDeath(d.Target)){Close(pupil,d,Response.Ended,"对方已逝，遗愿了结");return;}
+        if(Get(d.Target)==null)return;
         DecideWish(pupil,d,false);
     }
     void DecideWish(Actor p,Dispute d,bool again){
@@ -183,7 +184,8 @@ public sealed partial class World {
             if(x.Target==d.Target)own=true;
             if(x.Target==d.Master)against=true;
         }
-        bool danger=p.Rank<other.Rank||p.Left(Tick)<=3||p.Act is Heal or Retreat||p.Devil;
+        bool stronger=CanJudgeRank(p,other)&&p.Rank<other.Rank;
+        bool danger=stronger||p.Left(Tick)<=3||p.Act is Heal or Retreat||p.Devil;
         var favor=Owed(p,d.Target);
         var n=p.Temper;
         double commitment=PersonalChance(50,50,(2*n.Loyalty+n.Honesty+100-n.Independence)/4)-50;
@@ -200,7 +202,7 @@ public sealed partial class World {
             if(!d.Active)d.Closed=Tick;
         }else if(!again&&danger){
             d.State=Response.Deferred;d.Next=Tick+Year;p.Ties.ResolveUntil=d.Next;
-            if(p.Rank<other.Rank)Shape(p,Experience.Contest,"忍让","对方境界更高，暂缓"+Who(d.Master)+"所嘱",other:d.Master);
+            if(stronger)Shape(p,Experience.Contest,"忍让","对方境界更高，暂缓"+Who(d.Master)+"所嘱",other:d.Master);
         }else d.State=Response.Pledged;
         string answer=(again?"再思":"听罢")+Who(d.Master)+"所嘱，"+why+"，"+d.Status;
         FactOf(p,Deed.Answer,answer+" · "+other.Name,other.Id,d.Art,personal:true);

@@ -38,12 +38,17 @@ public sealed partial class World {
             a.Home=a.Site;a.Journey=0;a.Concern="";
             FactOf(a,Deed.Move,"卜居"+Place(a.Site));
         }
-        if(a.Beloved!=0&&(Get(a.Beloved) is not {} beloved||!EligiblePair(a,beloved)))ReconsiderInterest(a);
+        if(a.Beloved!=0&&a.KnowsDeath(a.Beloved))ReconsiderInterest(a);
         if(a.Appointment!=null&&TimeForCompany(a)&&!DueBeforeTalk(a)&&AttendDate(a))return;
         if(!Wild&&a.Family?.Mate>0&&TimeForCompany(a)&&FamilyJourney(a))return;
         if(MountainChoice(a))return;
-        if(Mountains!=null&&WildChoice(a))return;
+        // Returning hunters always finish their expedition. Those at home
+        // compare local work and shelter before setting out for materials.
+        if(Mountains!=null&&(IsGreatWild(Area[a.Site])||!NeedsLivelihood(a))&&WildChoice(a))return;
         if(Wild&&FieldChoice(a))return;
+        if(OnPassage(a)&&a.Plan==null&&!a.OnDuty){
+            Halt(a,"让开通路，往外走");return;
+        }
         if(a.Ties!=null)Reconsider(a);
         var f=a.Mind.Begin();
         Observe(a,f);
@@ -123,18 +128,19 @@ public sealed partial class World {
                 return;
             }
             case Away:case Wander:case Explore:case Visit:{
-                int dest=k switch{Visit=>Get(f.Friend)?.Site??-1,Explore=>f.Ruin,_=>Destination(a,true)};
-                if(dest<0||Next(a,dest)<0){WaitAfter(a,k,Inhibit.Road,"暂无可行道路，留在本地歇脚");return;}
+                Actor? contact=k==Visit?Get(f.Friend):null;
+                if(contact!=null&&SendLetter(a,contact,f))return;
+                int dest=k switch{Visit=>contact!=null?VisitSite(a,contact):-1,Explore=>f.Ruin,_=>Destination(a,true)};
+                if(dest<0||dest==a.Site||Next(a,dest)<0){WaitAfter(a,k,Inhibit.Road,"暂无可行道路，留在本地歇脚");return;}
                 if(k==Wander&&a.Site!=a.Home){
                     if(a.Journey==1)FactOf(a,Deed.Roam,"暂缓归期，转而云游");
                     a.Journey=2;a.Focus=dest;
                     Travel(a,dest,Wander,"意犹未尽，延长归期");
                     Passing(a,"此番不必急着回去，不妨再往前走走。");return;
                 }
-                if(k==Visit&&SendLetter(a,Get(f.Friend)!,f))return;
                 if(k==Visit){a.VisitWho=f.Friend;a.Concern="惦念好友"+Who(f.Friend);}
                 string why=k switch{
-                    Visit=>"欲往"+Place(dest)+"拜访"+Who(f.Friend),Explore=>"沿途寻访前人遗迹",
+                    Visit=>"前往"+Place(dest)+"寻访"+Who(f.Friend),Explore=>"沿途寻访前人遗迹",
                     Wander=>"想走遍四方，沿途修行",_=>a.Mood<0?"情绪低落，出门散心":"寻访山川，增长见闻"
                 };
                 StartJourney(a,dest,k,why);return;

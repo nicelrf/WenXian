@@ -13,8 +13,7 @@ public sealed partial class World {
         long due=Math.Max(CoolUntil(p,kind),RetryAfter(p,kind));
         return due>Tick?"须再等"+MonthsLeft(due,Tick):"";
     }
-    bool KnownGuest(Actor p,Actor q)=>Protects(p,q)||p.Links.ContainsKey(q.Id)||
-        Area[p.Site]==Area[q.Site]&&Within(p,q,1);
+    bool KnownGuest(Actor p,Actor q)=>p.KnowsPerson(q.Id)&&q.KnowsPerson(p.Id);
     public string ControlOuting(OutingKind kind,IReadOnlyList<Actor> guests,Actor? mark=null,int landing=-1,string? gift=null){
         if(Get(PossessedId) is not {} p)return "尚未附身";
         if(kind==OutingKind.Market&&!FairsEnabled)return "集市已关闭，请按 F4 打开交易行";
@@ -58,24 +57,19 @@ public sealed partial class World {
                 if(ProtectedFrom(p,mark))return "不可合谋劫掠亲友或同门";
                 if(CovetedPrize(p,mark) is not {} prize)return "没有看中可用的公开宝物";
                 if(RaidStrength(p)>=RaidStrength(mark))return "本人并不弱于宝主，无需纠集帮手";
-                if((long)Math.Min(I("ransom"),mark.Available)+p.Available<guests.Count)return "不足以支付帮手每人一枚灵石";
+                if((long)I("ransom")+p.Available<guests.Count)return "不足以支付帮手每人一枚灵石";
                 o.Subject=mark.Id;o.Destination=mark.Site;o.Prize=prize;
                 break;
             default:return "请选择游山、取遗物或协力夺宝";
         }
         foreach(var q in guests){
             if(Get(q.Id)!=q||q==p||q.Child||o.Asked.Contains(q.Id))return "同行者须为不同的成年修士";
-            if(!KnownGuest(p,q)&&!(kind==OutingKind.Raid&&RaidSight(p,q)&&(HasBehaviorNature(q,"贪婪")||HasBehaviorNature(q,"邪恶")||HasBehaviorNature(q,"残暴"))))
+            if(!KnownGuest(p,q))
                 return "尚不认识"+q.Name+"，先走近结交";
-            if(!CanAsk(p,q)||InCampaign(q)||o.Asked.Any(id=>Shuns(q,id)||Shuns(Get(id)!,q.Id)))
-                return q.Name+"暂不便同行，请查看路程、传讯范围与交情";
-            if(kind==OutingKind.Treasure&&!Receptive(q,Explore))return q.Name+"无意探遗";
-            if(kind==OutingKind.Mountain&&(q.Wards is {Count:>0}||!SameLand(q.Site,o.Origin)))
-                return q.Name+"不能到这座人界门集合";
-            if(kind==OutingKind.Raid&&!RaidAlly(p,q,mark!,o.Prize!))return q.Name+"不愿或不能参与这场争夺";
+            if(!CanSendOuting(p,q))return "无法传讯给"+q.Name;
+            if(kind==OutingKind.Raid&&q==mark)return "不能邀请宝主劫掠自己";
             o.Asked.Add(q.Id);
         }
-        if(kind==OutingKind.Raid&&RaidStrength(p)+guests.Sum(RaidStrength)<RaidStrength(mark!))return "合力仍难敌宝主，请多邀帮手";
         SendOuting(p,o,new MindFrame{Choice=Invite,Guided=true});
         if(p.Party!=o)return "未能结伴";
         Control!.Order=o.Title;
@@ -100,7 +94,7 @@ public sealed partial class World {
                 return "行程或路况已有变化，暂不便应邀";
             if(agree&&o.Kind==OutingKind.Mountain&&(p.Wards is {Count:>0}||!SameLand(p.Site,o.Origin)))
                 return "已无法到约好的人界门集合";
-            if(agree&&o.Kind==OutingKind.Sect&&(MemberOf(sender)?.Id!=o.Subject||!CanOfferSect(sender,p)))
+            if(agree&&o.Kind==OutingKind.Sect&&(MemberOf(sender)?.Id!=o.Subject||!CanOfferSect(sender,p,true)))
                 return "当前已不符合引荐条件";
             if(agree&&o.Kind==OutingKind.Gift&&!MatchesOutingGift(sender,p,o))
                 return "所约的礼物已不可送";
@@ -134,7 +128,7 @@ public sealed partial class World {
         if(explore){
             if(!KnownGuest(p,other)||!ReadyForOuting(p))return "须与熟识的同道相约，自己没有差事在身";
             if(CoolUntil(p,Explore)>Tick||RetryAfter(p,Explore)>Tick)return "探遗后还需休整";
-            var law=shrines.Where(l=>l.Shrine!=p.Site&&l.RuinOpen&&CanStudy(p,l)&&Next(p,l.Shrine)>=0&&
+            var law=shrines.Where(l=>l.Shrine!=p.Site&&SensesRuin(p,l.Shrine)&&l.RuinOpen&&CanStudy(p,l)&&Next(p,l.Shrine)>=0&&
                 ExpeditionCandidate(p,other,l.Shrine)).MinBy(l=>Distance(p.Site,l.Shrine));
             if(law==null)return "没有可同往的遗法线索，或对方不便探遗";
             frame.Ruin=law.Shrine;frame.Relic=law.Id;frame.Companion=other.Id;
@@ -152,7 +146,7 @@ public sealed partial class World {
     }
     string ControlDivision(Actor other,Work choice){
         if(Get(PossessedId) is not {} p||p.Plan is not {Purpose:Invite} note||
-            other.Plan!=note||p.Child||other.Child)return "须先与此人相约共探遗法";
+            (p.Invitation==note&&note.Depart==0?other.Id!=note.Host:other.Plan!=note)||p.Child||other.Child)return "须先与此人相约共探遗法";
         if(p.Incoming==note&&note.Depart==0)return "先决定是否应约";
         Control!.KeepRelic=choice==Hoard;
         return "";

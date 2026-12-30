@@ -8,7 +8,7 @@ public partial class Main
 {
     // Input is in viewport coordinates. Exercise a second map and a
     // populated world so that a wrong preview target is immediately visible.
-    int riverCount;
+    int riverCount,brushInitialLand;
     void BrushTest(){
         if(++captureFrame%5!=0)return;
         try{
@@ -100,21 +100,23 @@ public partial class Main
                     Mouse(new(720,450),MouseButton.Right,true);break;
                 case 28:
                     Expect(world.Tick>pausedAt&&view==Page.Game&&m.Revision==1,"right-click finishes, empty session has no revision");
-                    world=new World(11,0,rules,maps:[new Region{Name="中州",Width=999,Height=999,Cells=Enumerable.Repeat((byte)1,999*999).ToArray(),Wild=true}]);
+                    world=new World(11,0,rules,maps:[Region.Generate(11,0,999,999,25)]);
+                    brushInitialLand=world.Maps[0].Habitable;
                     EnterWorld();Speed(0);Press(Key.B);Press(Key.Key1);break;
                 case 29:
                     for(int i=0;i<8;i++)Mouse(new V(720,450),MouseButton.WheelUp,true,true);
                     Expect(BrushRadius==64&&zoom==Fit(m),"Ctrl-wheel changes diameter without zooming");
                     Drag(new(460,450),new(980,450));break;
                 case 30:
-                    Expect(terrainBrush!.Changed>60000,"large stroke on maximum-sized map");
+                    Expect(terrainBrush!.Changed>60000,"large stroke on generated terrain");
                     Snapshot("large");Control(Key.Z);Press(Key.Escape);break;
                 case 31:
-                    Expect(view==Page.Game&&m.Revision==0&&m.Habitable==999*999,"large preview undone without touching world");
+                    Expect(view==Page.Game&&m.Revision==0&&m.Habitable==brushInitialLand,"large preview undone without touching world");
                     const int hubCell=499*999+499;
-                    world=new World(418,0,rules,maps:[new Region{Name="中州",Width=999,Height=999,
-                        Cells=Enumerable.Repeat((byte)1,999*999).ToArray(),Wild=true}]);
-                    for(int i=0;i<10000;i++)world.SpawnAt(0,hubCell+i%100-50+(i/100-50)*999);
+                    var populated=Region.Generate(418,0,999,999,25);
+                    world=new World(418,0,rules,maps:[populated]);
+                    foreach(int cell in Enumerable.Range(0,populated.Cells.Length).Where(populated.OpenGround)
+                        .OrderBy(c=>populated.DistanceSquared(c,hubCell)).Take(10000))world.SpawnAt(0,cell);
                     EnterWorld();Speed(0);camera=V.Zero;zoom=.2f;labels=false;
                     Press(Key.B);Press(Key.Key1);sizeIndex=diameters.Length-1;pointer=CellScreen(world.Maps[0],hubCell);break;
                 case 32:
@@ -129,15 +131,15 @@ public partial class Main
                 case 35:
                     Expect(view==Page.Game&&world.People.Count==10000&&m.Revision==0,"preserve all actors after closing brush");
                     if(!OS.GetCmdlineUserArgs().Contains("--brush-large"))goto case 40;
-                    var giant=new Region{Name="大千",Wild=true,Width=5000,Height=5000,Cells=new byte[25_000_000]};
-                    Array.Fill(giant.Cells,(byte)Ground.Grass);giant.Settle();
+                    var giant=Region.Generate(418,0,5000,5000,25,forest:0);
+                    brushInitialLand=giant.Habitable;
                     world=new World(418,0,rules,maps:[giant]);EnterWorld();Speed(0);
                     zoom=.12f;Press(Key.B);Press(Key.Key3);sizeIndex=diameters.Length-1;
                     break;
                 case 36:
                     Drag(new(420,435),new(680,468),new(977,450));
                     riverCount=terrainBrush!.Changed;
-                    Expect(riverCount>12000&&m.Habitable==25_000_000&&m.Cells.All(k=>k==1),
+                    Expect(riverCount>12000&&m.Habitable==brushInitialLand&&!m.Cells.Contains((byte)Ground.Wood),
                         "129-cell tip on 5000 square keeps original intact");
                     break;
                 case 37:

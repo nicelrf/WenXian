@@ -5,7 +5,7 @@ static class PersonalTradeTests {
     public static void Run(Rules rules,Action<bool,string> check){
         World.CheckTreasuryExchange(rules,check);
         World New()=>new(418,0,rules,new(rules.Default){["buildMonths"]=1,["visitors"]=0,["shopChance"]=0,["sectChance"]=0,
-            ["insight"]=0,["artisanRate"]=0,["craftBase"]=100,["craftMonths"]=1,["stipend"]=0,["copyTurns"]=0});
+            ["insight"]=0,["artisanRate"]=0,["craftBase"]=100,["craftMonths"]=1,["copyTurns"]=0});
         Actor Add(World sim,int site=0,int roots=1){
             var a=sim.SpawnOnLand(site,new BirthPlan{Roots=roots});
             // Keep independent starter talisman preferences out of the pill and manuscript fixtures.

@@ -10,7 +10,7 @@ public sealed partial class World {
             var b=w.SpawnOnLand(offset,new BirthPlan{Type=8,Goal=2,NatureIds=[HeartId("质朴")]});
 
             a.Links[b.Id]=new(){Like=72,Trust=35};b.Links[a.Id]=new(){Like=72,Trust=35};
-            w.Attune(b,Work.Keep,1);w.RefreshOffers(a);w.RefreshOffers(b);
+            a.PreviouslyMet(b);w.Attune(b,Work.Keep,1);w.RefreshOffers(a);w.RefreshOffers(b);
             return (w,a,b);
         }
         {

@@ -9,13 +9,14 @@ public sealed partial class World {
         if(Families==null)throw new InvalidDataException("缺失家谱");
         bool Exists(int id)=>id>0&&id<=Seq&&(Index.ContainsKey(id)||Past.ContainsKey(id));
         foreach(var a in People){
+            CheckReports(a);
             a.Wards=null;a.Family=Families.GetValueOrDefault(a.Id);
             Require(a.MatureAt>=0&&a.Guardian>=0&&(a.Beloved==0||Exists(a.Beloved)&&a.Beloved!=a.Id&&a.Links.ContainsKey(a.Beloved)));
             Require(a.CallingOn==0?!a.MarketVisit:a.CallingOn!=a.Id&&Exists(a.CallingOn));
             if(a.Interests is {} list)Require(!a.Child&&a.Family?.Mate is not >0&&list.Count is >=1 and <=3&&
                 list.Distinct().Count()==list.Count&&list.Contains(a.Beloved)&&list.All(id=>id!=a.Id&&Exists(id)&&a.Links.ContainsKey(id)));
             if(a.Appointment is {} d)Require(!a.Child&&a.Family?.Mate is not >0&&d.Peer!=a.Id&&a.Links.ContainsKey(d.Peer)&&
-                Get(d.Peer)?.Appointment==d with{Peer=a.Id}&&ValidSite(d.Site)&&d.Due>0&&d.Until>d.Due&&d.Until-d.Due<=Year);
+                (Get(d.Peer)?.Appointment==d with{Peer=a.Id}||Past.ContainsKey(d.Peer)&&!a.KnowsDeath(d.Peer))&&ValidSite(d.Site)&&d.Due>0&&d.Until>d.Due&&d.Until-d.Due<=Year);
             foreach(var bond in a.Links.Values)Require(bond!=null&&bond.Meetings>=0&&bond.LastMet>=0&&bond.LastMet<=Tick);
         }
         foreach(var (id,k) in Families){
@@ -110,6 +111,8 @@ public sealed partial class World {
         }
         p.Why="随"+g.Name+"学习吐纳";
         p.Xp=Math.Min(Need(p),p.Xp+lesson);
+        if(!p.KnowsPerson(g.Id)&&Converse(p,g))
+            FactOf(p,Deed.Tutor,"当面向"+g.Name+"请教吐纳之法",g.Id);
         var affection=Link(p,g);var care=Link(g,p);
         if(Tick>=p.NextYear){
             p.NextYear=Tick+Year;
@@ -179,22 +182,6 @@ public sealed partial class World {
     void FamilyLoss(Actor a){
         EndPastime(a);
         Get(a.Guardian)?.Wards?.Remove(a);
-        if(a.Family is {} k){
-            void Grieve(int id,string relation,string rule){
-                if(Get(id) is not {} p)return;
-                Haunt(p,2,"痛失至亲");
-                FactOf(p,Deed.Bereaved,"痛失"+relation+a.Name,a.Id);
-                int loss=I(rule);
-                if(p.Teacher==a.Id)loss=Math.Min(loss,TeacherLoss(p,a));
-                if(p.Friend==a.Id)loss=Math.Min(loss,-9);
-                Change(p,loss);TurningPoint(p,VoiceTopic.KinLoss,relation);
-                LostFamily(p,a,relation);
-            }
-            Grieve(k.Mate,"道侣","lossMate");
-            string title=Woman(a.Id)?"女儿":"儿子";
-            Grieve(k.Father,title,"lossChild");Grieve(k.Mother,title,"lossChild");
-            foreach(int id in k.Children)Grieve(id,Woman(a.Id)?"母亲":"父亲","lossParent");
-        }
         if(a.Wards==null)return;
         foreach(var p in a.Wards){
             if(p.Passenger){SettlePassenger(p,a);continue;}

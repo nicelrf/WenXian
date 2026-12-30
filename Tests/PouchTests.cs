@@ -5,7 +5,7 @@ static class PouchTests {
     public static void Run(Rules rules,Action<bool,string> check){
         World New()=>new(418,0,rules,new(rules.Default){
             ["visitors"]=0,["shopChance"]=0,["sectChance"]=0,["artisanRate"]=0,
-            ["copyTurns"]=0,["stipend"]=0,["insight"]=0});
+            ["copyTurns"]=0,["insight"]=0});
         World Reload(World sim)=>Storage.Decode(Storage.Encode(sim),rules);
         Actor Add(World sim,int type,int stones=3){
             var a=sim.SpawnOnLand(0,new BirthPlan{Type=type,NatureIds=[Array.FindIndex(Natures,n=>n.Name=="守信")],Roots=3,Goal=1});

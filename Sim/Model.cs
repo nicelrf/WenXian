@@ -45,6 +45,12 @@ public sealed class Rules
             throw new InvalidDataException("战中起飞距离须为正整数格");
         if(!ById.TryGetValue("airChaseGap",out var chase)||chase.Min<1||chase.Min!=Math.Truncate(chase.Min)||chase.Step!=Math.Truncate(chase.Step))
             throw new InvalidDataException("空中追丢距离须为正整数格");
+        if(!ById.TryGetValue("mineWill",out var mining)||mining.Min!=0||mining.Max!=100||mining.Step!=1)
+            throw new InvalidDataException("自主采矿意愿须为 0 至 100 的整数百分比");
+        if(!ById.TryGetValue("passageRadius",out var passage)||passage.Min!=1||passage.Max!=16||passage.Step!=1)
+            throw new InvalidDataException("通路禁停半径须为 1 至 16 的整数格");
+        if(!ById.TryGetValue("stoneFloor",out var floor)||floor.Min!=0||floor.Max!=10000||floor.Step!=1)
+            throw new InvalidDataException("随身灵石目标须为 0 至 10000 的整数");
         foreach(string key in new[]{"produceGrowth","produceDuration","produceEffort"})
             if(!ById.TryGetValue(key,out var production)||production.Min<(key=="produceEffort"?0:1)||production.Max>300||
                 production.Step!=Math.Truncate(production.Step)||production.Min!=Math.Truncate(production.Min))
@@ -96,6 +102,7 @@ public record Dead(int Id,string Name,int Rank,int Age,int Site,int Master,long 
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public int[]? Pupils {get;init;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public long? TeacherSince {get;init;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string[]? FormerNames {get;init;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public CaveSuccession? Bequest {get;init;}
     public int Killer {get;init;}
     public int[]? Witnesses {get;init;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public Mourner[]? Circle {get;init;}
@@ -103,6 +110,8 @@ public record Dead(int Id,string Name,int Rank,int Age,int Site,int Master,long 
 public sealed record Book(int Id,string Story);
 public record Town(string Name,string Type,int X,int Y,double Qi);
 public class Bond {
+    // Debts, hostility and family records alone are not introductions.
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public Conversation? Talked;
     public int Like, Trust;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int Meetings;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public long LastMet;
@@ -123,7 +132,7 @@ public partial class Law
         LawCondition.Home=>"在定居地",LawCondition.Travel=>"有游历经历",LawCondition.Contact=>"已结识他人",_=>"不限"
     };
     public bool Active(Actor a)=>a.Slotted(Id)&&a.Rank>=Need&&a.Suspended?.Contains(Id)!=true&&Condition switch{
-        LawCondition.Home=>a.Settled&&a.Site==a.Home,LawCondition.Travel=>a.Trips>0,LawCondition.Contact=>a.Links.Count>0,_=>true
+        LawCondition.Home=>a.Settled&&a.Site==a.Home,LawCondition.Travel=>a.Trips>0,LawCondition.Contact=>a.HasContacts(1),_=>true
     };
     public int Shrine=-1;
     public string ShrineRoute="";
@@ -133,22 +142,30 @@ public partial class Law
 }
 public sealed partial class Actor
 {
-    public int Id,Type,Roots,Rank,Home;
+    public int Id,Type,Roots;
+    [field:JsonInclude,JsonPropertyName("rank")]
+    [JsonIgnore,JsonPropertyName(nameof(Rank))] public int Rank {get;set{field=value;ChangedActivity();}}
+    public int Home;
     [field:JsonInclude,JsonPropertyName("site")]
     [JsonIgnore,JsonPropertyName(nameof(Site))] public int Site {get;set{field=value;MovedColumn();}}
-    public int Goal,Mood,Trips,Teacher,Friend,Focus,Depth,Journey,Target=-1,Pending=-1;
+    public int Goal,Mood,Trips,Teacher,Friend,Focus,Depth,Journey;
+    [field:JsonInclude,JsonPropertyName("target")]
+    [JsonIgnore,JsonPropertyName(nameof(Target))] public int Target {get;set{field=value;ChangedActivity();}}=-1;
+    public int Pending=-1;
     public int Birthplace=-1;
     public int Beloved;
     // Reserve the original field order in saves. Give the ignored
     // accessors a distinct name so they do not take the field slots.
     [field:JsonInclude,JsonPropertyName("guardian")]
     [JsonIgnore,JsonPropertyName(nameof(Guardian))] public int Guardian {get;set{field=value;MovedColumn();}}
-    public long MatureAt;
+    [field:JsonInclude,JsonPropertyName("matureAt")]
+    [JsonIgnore,JsonPropertyName(nameof(MatureAt))] public long MatureAt {get;set{field=value;ChangedActivity();}}
     [JsonIgnore] public bool Child=>MatureAt>0;
     [JsonIgnore] public List<Actor>? Wards;
     [JsonIgnore] public Kin? Family;
     public long GriefUntil,InjuryUntil;
-    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int RestAfterEscape;
+    [field:JsonInclude,JsonPropertyName("restAfterEscape"),JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonIgnore,JsonPropertyName(nameof(RestAfterEscape))] public int RestAfterEscape {get;set{field=value;ChangedActivity();}}
     public Mind Mind=new();
     public int VisitWho;
     [JsonIgnore] public Appeal? Alert;
@@ -158,25 +175,38 @@ public sealed partial class Actor
     [JsonIgnore] public Invitation? Incoming;
     [JsonIgnore] public Invitation? Plan=>Invitation??Incoming;
     [JsonIgnore] public bool Corresponding=>Act==Work.Visit&&Target<0;
-    public int Sword,Boat,AirStep=-1;
+    public int Sword,Boat;
+    [field:JsonInclude,JsonPropertyName("airStep")]
+    [JsonIgnore,JsonPropertyName(nameof(AirStep))] public int AirStep {get;set{field=value;ChangedActivity();}}=-1;
     public bool PreferBoat;
     public double AirRatio;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public int[]? Footpath;
     [JsonIgnore] public bool WalkingOut=>Act is Work.Stroll or Work.Rejoin;
     public Way Mode;
-    public long CrossingId;
+    [field:JsonInclude,JsonPropertyName("crossingId")]
+    [JsonIgnore,JsonPropertyName(nameof(CrossingId))] public long CrossingId {get;set{field=value;ChangedActivity();}}
     public int[] Values=Array.Empty<int>();
-    public long Start,Born,NaturalEnd,Until,Since,Retry,NextYear;
+    public long Start,Born;
+    [field:JsonInclude,JsonPropertyName("naturalEnd")]
+    [JsonIgnore,JsonPropertyName(nameof(NaturalEnd))] public long NaturalEnd {get;set{field=value;ChangedActivity();}}
+    [field:JsonInclude,JsonPropertyName("until")]
+    [JsonIgnore,JsonPropertyName(nameof(Until))] public long Until {get;set{field=value;Wake();}}
+    [field:JsonInclude,JsonPropertyName("since")]
+    [JsonIgnore,JsonPropertyName(nameof(Since))] public long Since {get;set{field=value;Wake();}}
+    public long Retry,NextYear;
     public bool Star,Auto,Devil,Scar;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool DarkPath;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int SteadyMonths;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public List<int>? Suspended;
     public string Name="",Intent="",Why="",Concern="";
-    public Work Act;
+    [field:JsonInclude,JsonPropertyName("act")]
+    [JsonIgnore,JsonPropertyName(nameof(Act))] public Work Act {get;set{field=value;ChangedActivity();}}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int TalkWith;
     [field:JsonInclude,JsonPropertyName("x")]
     [JsonIgnore,JsonPropertyName(nameof(X))] public double X {get;set{field=value;MovedColumn();}}
-    public double Y,FromX,FromY,ToX,ToY,Xp,Stress;
+    [field:JsonInclude,JsonPropertyName("y")]
+    [JsonIgnore,JsonPropertyName(nameof(Y))] public double Y {get;set{field=value;ChangedActivity();}}
+    public double FromX,FromY,ToX,ToY,Xp,Stress;
     public List<Fact> History=new();
     public Thought? Voice;
     // Cooldowns only. Past thoughts have no record, including in a save.
@@ -188,21 +218,24 @@ public sealed partial class Actor
     public int Age(long tick)=>(int)((tick-Born)/World.Year);
     public double LifeShare(long tick)=>Math.Clamp((tick-Born)/(double)Math.Max(1,End-Born),0,1);
     public int Left(long tick)=>(int)Math.Max(0,(End-tick+World.Year-1)/World.Year);
-    public Facing Facing=Facing.South;
+    [field:JsonInclude,JsonPropertyName("facing")]
+    [JsonIgnore,JsonPropertyName(nameof(Facing))] public Facing Facing {get;set{field=value;ChangedActivity();}}=Facing.South;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool FourWayLeg;
-    [JsonIgnore] public Trail? Route;
-    [JsonIgnore] public double Entry,Exit;
+    [JsonIgnore] public Trail? Route {get;set{field=value;ChangedActivity();}}
+    [JsonIgnore] public double Entry {get;set{field=value;Wake();}}
+    [JsonIgnore] public double Exit;
     // An adult birthday can fall mid-leg. The escort still owns the path until arrival.
     [JsonIgnore] public bool Passenger=>Guardian!=0&&!Child;
     [JsonIgnore] public bool OwnJourney=>Act is Work.Away or Work.Return or Work.Wander or Work.Seek or Work.Explore or Work.Arrive or Work.Lodge or Work.Stroll or Work.Rejoin||
         Target>=0&&(RestAfterEscape>0||Act is Work.Aid or Work.Visit or Work.Keep or Work.Invite or Work.Revenge or Work.Construct);
     public bool Moving=>Passenger||OwnJourney;
-    public string Action()=>FieldAction.Length>0?FieldAction:RestAfterEscape>0?"撤离":Encounter is {} d?d.Stage(Id):
+    public string Action()=>Step?.Passage!=null&&!Moving&&Encounter==null?"让开通路":
+        FieldAction.Length>0?FieldAction:RestAfterEscape>0?"撤离":Encounter is {} d?d.Stage(Id):
         Passenger?"随行":Refining?"炼化":Child?ChildAction():Party!=null?Party.ActivityText:
         Corresponding&&Invitation!=null?Invitation.Study:MountainQuarry!=0&&Act is Work.Rest or Work.Wander?"围猎":Lore.Actions[(int)Act];
     // Route prediction may change scalar travel fields and Interrupted only.
     internal Actor TravelPreview(Mind scratch){
-        var copy=(Actor)MemberwiseClone();copy.Mind=scratch;copy.Invitation=copy.Incoming=null;copy.Party=null;
+        var copy=(Actor)MemberwiseClone();copy.Activity=null;copy.Mind=scratch;copy.Invitation=copy.Incoming=null;copy.Party=null;
         copy.Asks=null;copy.TradingAt=-1;return copy;
     }
     public int Affinity(int who)=>Links.TryGetValue(who,out var r)?r.Like:0;
@@ -318,8 +351,48 @@ public sealed partial class World
         }
     }
     long groupedAt=-1;
+    int[] previousLocal=[],siteSeen=[];
+    bool[] changedSite=[];
+    int localSeq=-1,localCount=-1,groupNumber;
+    void RemoveLocal(Actor p){
+        if(Local[p.Site].Remove(p)&&localCount>=0&&p.Site<changedSite.Length)changedSite[p.Site]=true;
+    }
+    // Rebuild just the changed lists. The first occupant and all other
+    // occupants still follow population order, including after departures.
+    void GroupChanges(){
+        if(++groupNumber==int.MaxValue){Array.Clear(siteSeen);groupNumber=1;}
+        for(int i=0;i<rowCount;i++){
+            ref readonly var row=ref rows[i];
+            int next=row.Local?row.Site:-1;
+            int old=previousLocal[i];
+            if(old==next)continue;
+            if(old>=0){Local[old].Clear();changedSite[old]=true;}
+            if(next>=0)changedSite[next]=true;
+            previousLocal[i]=next;
+        }
+        occupied.Clear();
+        for(int i=0;i<rowCount;i++){
+            int site=previousLocal[i];
+            if(site<0)continue;
+            if(siteSeen[site]!=groupNumber){
+                occupied.Add(site);siteSeen[site]=groupNumber;
+                if(changedSite[site])Local[site].Clear();
+            }
+            if(changedSite[site])Local[site].Add(People[i]);
+        }
+        Array.Clear(changedSite);
+    }
     void Groups(bool prepared=false){
         groupedAt=Tick;
+        if(prepared&&Wild){
+            if(siteSeen.Length<Local.Count){
+                Array.Resize(ref siteSeen,Local.Count*2);
+                Array.Resize(ref changedSite,siteSeen.Length);
+            }
+            if(localSeq==Seq&&localCount==People.Count){GroupChanges();return;}
+            localSeq=Seq;localCount=People.Count;
+            if(previousLocal.Length<localCount)Array.Resize(ref previousLocal,localCount*2);
+        }else localCount=-1;
         if(!Wild){foreach(var g in Local)g.Clear();}
         else {
             foreach(var site in occupied)Local[site].Clear();
@@ -329,7 +402,8 @@ public sealed partial class World
         // order; ties, local invitation seats and random starting slots depend on it.
         for(int i=0;i<People.Count;i++){
             var p=People[i];
-            int site=prepared?peerColumns.LocalSite(i):p.Moving||p.Child||p.BusyField?-1:p.Site;
+            int site=prepared?(rows[i].Local?rows[i].Site:-1):p.Moving||p.Child||p.BusyField?-1:p.Site;
+            if(prepared&&Wild)previousLocal[i]=site;
             if(site<0)continue;
             var here=Local[site];
             if(Wild&&here.Count==0)occupied.Add(site);

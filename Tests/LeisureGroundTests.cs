@@ -5,7 +5,7 @@ public sealed partial class World {
         const int seed=418;
         var map=Region.Generate(seed,0,96,96);
         var w=new World(seed,0,rules,new(rules.Default){
-            ["risk"]=0,["visitors"]=0,["sectChance"]=0,["plunder"]=0
+            ["risk"]=0,["visitors"]=0,["sectChance"]=0,["plunder"]=0,["passageRadius"]=1
         },[map]);
         var dry=Enumerable.Range(0,map.Cells.Length).Where(map.OpenGround).ToArray();
         var founder=w.SpawnAt(0,dry[dry.Length/2]);
@@ -22,8 +22,8 @@ public sealed partial class World {
             if(w.FoundSect(founder))break;
         }
         var court=w.MemberOf(founder)??throw new Exception("现行山野未找到合适的开宗地");
-        int inside=court.Land.First(k=>map.OpenGround(k)&&!map.OccupiedPlots.Contains(k));
-        int outside=dry.First(k=>map.Connected(inside,k)&&!court.Land.Contains(k)&&w.GroundClear(0,map.Point(k).X,map.Point(k).Y,map.Point(k).X,map.Point(k).Y));
+        int inside=court.Land.First(k=>map.OpenGround(k)&&!map.OccupiedPlots.Contains(k)&&!w.PassageCell(0,k));
+        int outside=dry.First(k=>map.Connected(inside,k)&&!court.Land.Contains(k)&&!w.PassageCell(0,k)&&w.GroundClear(0,map.Point(k).X,map.Point(k).Y,map.Point(k).X,map.Point(k).Y));
         var guest=w.SpawnAt(0,inside);
         var (ix,iy)=map.Point(inside);
         var (ox,oy)=map.Point(outside);
@@ -59,14 +59,14 @@ public sealed partial class World {
         w.Own(owner,cave,"在山野开辟洞府");
         var step=(X:ox-20,Y:oy+33);
         check(map.CellAt(step.X,step.Y)>=0&&map.CellAt(step.X,step.Y)!=caveCell&&!w.AllowsLeisure(guest,0,step.X,step.Y)&&
-            w.AllowsLeisure(owner,0,ox,oy),
-            "私人洞府门前石阶跨格时仍受保护，主人可以使用自家洞府");
+            !w.AllowsLeisure(owner,0,ox,oy)&&w.IndoorAt(owner)!=null&&w.CanMeditateHere(owner),
+            "洞府门前石阶跨格时仍受保护，主人进屋后可以打坐");
         Stand(guest,caveCell);
-        check(w.Possess(guest)&&w.ControlWork(Work.Meditate)==PrivateLeisure,
+        check(w.Possess(guest)&&w.ControlWork(Work.Meditate)==PassageNotice,
             "附身修士不能在别人洞府门前打坐");
         w.ReleasePossession();
         w.Relinquish(owner);
-        check(w.AllowsLeisure(guest,0,ox,oy),"无主洞府门前解除私人限制");
+        check(w.AllowsPrivateGround(guest,0,ox,oy)&&!w.AllowsLeisure(guest,0,ox,oy),"无主洞府解除私人限制，洞口仍须通行");
 
         int clearing=w.FindLeisureClearing(0,inside,(x,y)=>w.AllowsLeisure(guest,0,x,y)&&
             map.CellAt(x,y)!=caveCell);

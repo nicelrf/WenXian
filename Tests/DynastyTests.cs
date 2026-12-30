@@ -6,7 +6,7 @@ static class DynastyTests {
         const int side=96,center=side*48+48;
         var config=new Dictionary<string,double>(rules.Default){
             ["visitors"]=0,["sectChance"]=0,["shopChance"]=0,["artisanRate"]=0,["risk"]=0,
-            ["stipend"]=0,["insight"]=0,["warKill"]=0,["warMuster"]=2,["warDuration"]=3,
+            ["insight"]=0,["warKill"]=0,["warMuster"]=2,["warDuration"]=3,
             ["warParty"]=4,["duelForce"]=rules.Fields.Single(f=>f.Id=="duelForce").Min
         };
         Region Map(int id=0)=>Region.Generate(315,id,side,side,pixels:Enumerable.Repeat((byte)1,side*side).ToArray());

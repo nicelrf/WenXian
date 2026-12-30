@@ -35,7 +35,8 @@ public partial class Main {
                     Snapshot("02-选门");
                     Click(1060,616);break;
                 case 5:
-                    Expect(view==Page.Game&&p!=null&&world.Passage(p) is {Mode:Way.Gate},"界面确认后开启炼气界门行程");
+                    Expect(view==Page.Game&&p!=null&&world.Passage(p) is {Mode:Way.Gate} enter&&
+                        enter.Start==world.Tick&&enter.Due==world.Tick+1,"界面确认后炼气修士立即过门");
                     world.Advance(p!.Until-world.Tick);
                     Expect(world.OnMap(p)==mount,"炼气实际抵山");
                     FocusControl(p);
@@ -50,7 +51,8 @@ public partial class Main {
                     break;
                 case 7:Click(1060,616);break;
                 case 8:
-                    Expect(p!=null&&world.Passage(p) is {Mode:Way.Gate},"山界可以选择界门回程");
+                    Expect(p!=null&&world.Passage(p) is {Mode:Way.Gate} exit&&
+                        exit.Start==world.Tick&&exit.Due==world.Tick+1,"从选定的山界门立即返程");
                     world.Advance(p!.Until-world.Tick);
                     Expect(p.Site==world.HumanMountainGates[0]&&world.OnMap(p)==0,"穿门回到原人界门");
                     world.ReleasePossession();ResetControlView();selected=following=0;toastLife=0;
@@ -80,6 +82,13 @@ public partial class Main {
                     Expect(Native(index),"青玉月门近景精度 "+index);
                     Snapshot($"{10+index}-人界{world.Seed}");
                     if(index<3){NewValley(index==1?423:424);break;}
+                    int from=world.HumanMountainGates[0],to=world.MountainGates[0];
+                    var arrivals=Enumerable.Range(0,100).Select(_=>world.SpawnAt(0,world.Cell(from))).ToArray();
+                    Expect(arrivals.All(a=>world.Send(a,to,true)&&world.Passage(a) is {Mode:Way.Gate} crossing&&
+                        crossing.Start==world.Tick&&crossing.Due==world.Tick+1),"同门百人同时进入界门");
+                    world.Advance(1);
+                    Expect(arrivals.All(a=>a.Site==to&&world.OnMap(a)==world.GreatWildMap),"同门百人一刻内抵山");
+                    GD.Print($"MOUNTAIN GATE CROWD OK seed={world.Seed} tick={world.Tick} arrived={arrivals.Length}");
                     GD.Print("MOUNTAIN GATES OK");
                     GetTree().Quit();break;
             }

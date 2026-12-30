@@ -5,7 +5,7 @@ namespace WenXian.Sim;
 // Immutable so a later change of plans cannot rewrite a recalled decision.
 // Depart == 0 means the answer is still in transit. Only an accepted plan reserves time.
 public sealed record Invitation(int Guest,int Host,int Site,long Reply,string Study,
-    long Depart=0,long Meet=0,long Expires=0,Work Purpose=Visit,int Art=-1,bool Last=false,bool Extra=false,Terms Terms=Terms.Unspecified);
+    long Depart=0,long Meet=0,long Expires=0,Work Purpose=Visit,int Art=-1,bool Last=false,bool Extra=false,Terms Terms=Terms.Unspecified,bool Received=false);
 
 public sealed partial class World {
     public bool CanMessage(Actor a,int destination){
@@ -41,22 +41,21 @@ public sealed partial class World {
         }
         if(m.Purpose!=Visit){RestoreJoint(a,m);return;}
         var host=Get(m.Host);
-        if(m.Guest!=a.Id||host==null||host==a||host.Incoming!=null||host.Invitation!=null||
-            host.Site!=m.Site||!ValidSite(m.Site)||host.Moving||a.VisitWho!=m.Host||m.Reply<=0||
+        if(m.Guest!=a.Id||!KnownId(m.Host)||!a.KnowsPerson(m.Host)||host==a||
+            m.Depart>0&&(host==null||host.Plan!=null||host.Moving||host.Site!=m.Site)||
+            !ValidSite(m.Site)||a.VisitWho!=m.Host||m.Reply<=0||
             m.Study is not ("温习功法" or "凝神吐纳" or "整理见闻" or "调息养神")||
             (m.Depart==0?m.Meet!=0||m.Expires!=0||!a.Corresponding||!a.Mind.Interrupted&&m.Reply!=a.Until||m.Reply<=Tick:
              m.Reply>Tick||m.Depart<m.Reply||m.Meet<=m.Depart||m.Expires<m.Meet||
              (a.Corresponding?!a.Mind.Interrupted&&m.Depart!=a.Until||m.Depart<=Tick:a.Act!=Keep||a.Focus!=m.Site||m.Depart>Tick)))
             throw new InvalidDataException("传讯或约期异常");
-        host.Incoming=m;
+        if(m.Depart>0)host!.Incoming=m;
     }
 
     bool SendLetter(Actor a,Actor host,MindFrame choice){
-        if(IsPossessed(host)||Solitary(a)||Solitary(host))return false;
-        if(!CanMessage(a,host.Site))return false; // Retain ordinary, unannounced visits.
+        if(!KnownGuest(a,host)||Solitary(a)||InConversation(a,host)||!CanMessage(a,host.Site))return false;
         int i=(int)Keep;
-        if(!IsPossessed(a)&&a.Mind.Bias[i]==2||host.Mind.Bias[i]==2||a.Mind.Ready[i]>Tick||host.Mind.Ready[i]>Tick||
-            a.Mind.Again[i]>Tick||host.Mind.Again[i]>Tick)return false;
+        if(!IsPossessed(a)&&a.Mind.Bias[i]==2||a.Mind.Ready[i]>Tick||a.Mind.Again[i]>Tick)return false;
         int months=I("messageWait")+(Area[a.Site]==Area[host.Site]?0:1);
         string task=a.Stress>40||a.Rank>0&&a.Spirit<4?"调息养神":a.Arts.Count>0?"温习功法":
             a.Goal is 1 or 2?"整理见闻":"凝神吐纳";
@@ -64,11 +63,9 @@ public sealed partial class World {
         // Disperse replies within the delivery month even for a whole wave of
         // simultaneous requests. This consumes no random draw or global queue.
         int delay=months*Month+LetterLag(a,host,Tick);
-        var mail=new Invitation(a.Id,host.Id,host.Site,Tick+delay,task);
-        choice.Plan=a.Invitation=host.Incoming=mail;
-        // An incoming commitment closes the host's counter immediately. Otherwise
-        // loading before the next market tick removes a stall that still looks open.
-        PackStall(host);
+        var mail=new Invitation(a.Id,host.Id,a.Site,Tick+delay,task);
+        // In transit only the sender knows. The recipient may leave or take another job.
+        choice.Plan=a.Invitation=mail;
         Set(a,Visit,delay,$"已传讯给{host.Name}，边{task}边等回音");
         React(a,task switch{
             "温习功法"=>"拜帖已发，正好温习前几日的功课。",
@@ -102,11 +99,11 @@ public sealed partial class World {
         if(guest.Act!=Keep){
             guest.VisitWho=0;
             if(guest!=cause&&guest.Corresponding){
-                Set(guest,Rest,1,reason+"，暂缓拜访");
+                Set(guest,Rest,1,"未能如约相见，暂缓拜访");
             }
         }
-        if(guest!=cause)React(guest,reason.EndsWith("已辞世")?"竟没能赶上见故友最后一面。":"既然此时不便，改天再寄一封信吧。");
-        if(host!=null&&host!=cause)React(host,reason.EndsWith("已辞世")?"那封拜帖，竟成了绝笔。":reason+"，改日再和"+guest.Name+"相聚吧。");
+        if(guest!=cause)React(guest,"未能如约相见，改日再寄一封信吧。");
+        if(host!=null&&host!=cause&&m.Depart>0)React(host,"这回未能如约相聚。");
     }
     void CheckCommitment(Actor a,Work next){
         if(a.Plan is not {} m)return;
@@ -127,9 +124,14 @@ public sealed partial class World {
     void ReadReply(Actor a){
         var m=a.Invitation!;
         var b=Get(m.Host);
+        // Only the reply discloses the meeting place.
+        if(b!=null&&m.Depart==0&&b.Plan==null&&b.Party==null&&b.Alert==null&&Free(b)&&!IsPossessed(b)&&
+            !Solitary(b)&&CanMessage(b,a.Site)&&CanMessage(a,b.Site)){
+            a.Invitation=b.Incoming=m=m with{Site=b.Site,Received=true};
+        }
         string? no=null;var inhibit=Inhibit.Broken;
         if(a.Mind.Interrupted||Solitary(a))no="眼下另有急事，改日再聚";
-        else if(b==null||b.Incoming!=m||b.Site!=m.Site||!Free(b))no="故友行程有变，改日再聚";
+        else if(b==null||b.Incoming!=m||b.Site!=m.Site||!Free(b))no="未等到会面的回音，改日再约";
         else if(m.Depart!=0&&Tick>m.Expires)no="已误约期，改日再聚";
         else if(!IsPossessed(a)&&(a.Mind.Bias[(int)Visit]==2||!Receptive(a,Keep))||!Receptive(b,Keep))no="暂不便应约，改日再聚";
         else if(Shuns(b,a.Id)){Decline(b,a,"拜访");no=b.Name+"不愿再见";inhibit=Inhibit.Declined;}
@@ -139,7 +141,7 @@ public sealed partial class World {
             double welcome=76+b.Affinity(a.Id)*.14+trust*.08+
                 (b.Goal==2?6:0)+b.Mood*.12+Gratitude(b,a.Id)*.5-Doubt(b,a.Id);
             var n=b.Temper;
-            double hospitality=(n.Social+n.Loyalty+n.Trust)/3+n.StatusBias*.25*Math.Clamp(a.Rank-b.Rank,-2,2);
+            double hospitality=(n.Social+n.Loyalty+n.Trust)/3;
             bool breakthrough=b.Rank<4&&b.Xp>=Need(b);
             if(breakthrough||b.Mind.Bias[(int)Keep]!=1&&!Chance(PersonalChance(Math.Clamp(welcome,10,97),Types[b.Type][0]=='E'?57:43,hospitality))){
                 inhibit=Inhibit.Declined;
@@ -157,7 +159,7 @@ public sealed partial class World {
                 else{
                     arrival+=leave-Tick;
                     m=m with{Depart=leave,Meet=direct?0:arrival,Expires=direct?0:arrival+I("messageGrace")*Month};
-                    a.Invitation=b.Incoming=m;
+                    a.Invitation=b.Incoming=m;PackStall(b);
                     React(b,leave>Tick?$"待这番功课做完，再与{a.Name}相叙。":$"{a.Name}要来，近日便不远行了。");
                     if(leave>Tick){
                         Set(a,Visit,leave-Tick,$"{b.Name}另约稍后相见，先{m.Study}");

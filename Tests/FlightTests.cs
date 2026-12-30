@@ -44,9 +44,8 @@ static class FlightTests
         check(valley.Send(walker,valley.Locate(0,B),false)&&walker.Footpath![walker.AirStep]==A+12&&
             walker.Footpath[walker.AirStep+1]==B-12&&walker.Footpath.All(rough.Land)&&Round(valley).Get(1)!.Spirit==0,
             "walk around isolated peaks on both banks before measuring sword range");
-        // A leisurely round trip now spans a new year. Isolate the fare
-        // from the yearly stipend in the zero-balance assertion below.
-        var guided=new World(19,0,rules,new(rules.Default){["stipend"]=0},maps:[Banks(Ground.Sea)]);
+        // Crossing a year boundary must leave the empty purse unchanged.
+        var guided=new World(19,0,rules,maps:[Banks(Ground.Sea)]);
         var p=guided.SpawnAt(0,A);check(guided.GiveBoat(p)&&!guided.GiveBoat(p),"one personal boat");
         p.Stones=0;
         check(guided.GuideWalk(p,0,B)==""&&p.Mode==Way.Boat&&p.Spirit==0&&p.Stones==0,"boat round trip costs nothing");

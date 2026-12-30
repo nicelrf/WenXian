@@ -19,6 +19,7 @@ public sealed partial class World {
             case CaveOrder.NameHeir:
                 if(recipient==null||recipient==p||Get(recipient.Id)!=recipient||recipient.End<=Tick)
                     return "请选一位在世修士";
+                if(!KnownGuest(p,recipient))return "须先当面交谈相识";
                 if(!CanMessage(p,recipient.Site))return "传讯未能送达此人";
                 if(order==CaveOrder.Give)return Relinquish(p,recipient)?"":"对方已有私人洞府";
                 if(cave.Heir!=recipient.Id){

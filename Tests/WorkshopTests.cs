@@ -4,7 +4,7 @@ using static WenXian.Sim.World;
 static class WorkshopTests {
     public static void Run(Rules rules,Action<bool,string> check){
         World New()=>new(418,0,rules,new(rules.Default){["visitors"]=0,["insight"]=0,["shopChance"]=0,
-            ["stipend"]=0,["artisanRate"]=0,["craftMonths"]=1,["craftBase"]=100,["sectChance"]=0});
+            ["artisanRate"]=0,["craftMonths"]=1,["craftBase"]=100,["sectChance"]=0});
         World Round(World a)=>Storage.Decode(Storage.Encode(a),rules);
         bool Reject(World a){try{Round(a);return false;}catch(InvalidDataException){return true;}}
         var w=New();var p=w.SpawnOnLand();p.Until=Year*4;

@@ -143,7 +143,7 @@ public sealed partial class Actor {
         if(item is {Broken:true})BrokenSlots|=bit;
         else BrokenSlots&=~bit;
     }
-    [JsonIgnore] public WearBonus Benefits {get;internal set;}
+    [JsonIgnore] public WearBonus Benefits {get;internal set{field=value;ChangedActivity();}}
     public Wearable? Wearing(BodySlot slot)=>EquippedSlots?[(int)slot];
     // Bare lifespan is the only deadline written to disk. Restoring or changing
     // a loadout never increments this value. Promotion rebases it once.

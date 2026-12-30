@@ -215,6 +215,11 @@ public static class Storage
         config.TryAdd("heartResolve",rules.Default["heartResolve"]);
     }
     static void MountainDefaults(Dictionary<string,double> config,Rules rules){
+        // Embedded worlds and saved rule presets can still contain the retired grant.
+        config.Remove("stipend");
+        config.TryAdd("passageRadius",rules.Default["passageRadius"]);
+        config.TryAdd("mineWill",rules.Default["mineWill"]);
+        config.TryAdd("stoneFloor",rules.Default["stoneFloor"]);
         config.Remove("wildsRoam");
         foreach(string key in World.ArtStudyKeys)config.TryAdd(key,rules.Default[key]);
         config.TryAdd("combatFlightGap",rules.Default["combatFlightGap"]);

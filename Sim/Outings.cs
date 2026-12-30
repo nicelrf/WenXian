@@ -37,7 +37,8 @@ public sealed class Outing {
         OutingKind.Gift=>"当面赠礼",OutingKind.Sect=>"引荐入宗",OutingKind.Treasure=>"结伴夺宝",
         OutingKind.Raid=>"合谋夺宝",OutingKind.Market=>"结伴赶集",OutingKind.Mountain=>"结伴入山",_=>"结伴游山"
     };
-    [JsonIgnore] public int Target=>Stop==0?Origin:Route[Stop-1];
+    [JsonIgnore] public int Target=>Stop>0?Route[Stop-1]:
+        Kind==OutingKind.Mountain&&Stage==OutingStage.Gather?Destination:Origin;
     [JsonIgnore] public string ActivityText=>Stage switch {
         OutingStage.Letters=>"发出邀约",OutingStage.Gather=>"相约会合",
         OutingStage.Pause=>Scene??World.RambleName(Activity),_=>Title
@@ -72,7 +73,7 @@ public sealed partial class World {
             _=>o.Title
         };
         string step=o.Stage switch {
-            OutingStage.Letters=>"等待回音",OutingStage.Gather=>"在"+Place(o.Origin)+"会合",
+            OutingStage.Letters=>"等待回音",OutingStage.Gather=>"在"+Place(o.Target)+"会合",
             _=>$"第 {o.Stop}/{o.Route.Count} 站 · "+Place(o.Target)
         };
         if(o.Kind==OutingKind.Ramble&&o.Stage==OutingStage.Walk)
@@ -124,11 +125,13 @@ public sealed partial class World {
     }
 
     bool OutingFree(Actor p)=>!IsPossessed(p)&&ReadyForOuting(p);
-    bool OutingExplorer(Actor p)=>Receptive(p,Explore)||RestingForLetter(p,Explore);
     bool ReadyForOuting(Actor p)=>p.Party==null&&p.Plan==null&&p.Alert==null&&!p.Mind.Interrupted&&
         p.End>Tick&&p.Cargo.Count==0&&p.TaskMine<0&&p.RescueBank<0&&!p.Refining&&
         p.TalkWith==0&&Free(p)&&!OutdoorPost(p)&&!(MemberOf(p) is {} court&&RequiredDuty(court,p));
-    bool CanAsk(Actor a,Actor b)=>a!=b&&!Solitary(a)&&b.Act is Rest or Meditate&&Area[a.Site]==Area[b.Site]&&
+    // Only the recipient can decide willingness, duties and travel feasibility.
+    bool CanSendOuting(Actor a,Actor b)=>a!=b&&KnownGuest(a,b)&&!Solitary(a)&&!Shuns(a,b.Id)&&
+        !a.KnowsDeath(b.Id)&&CanMessage(a,b.Site);
+    bool CanAsk(Actor a,Actor b)=>a!=b&&KnownGuest(a,b)&&!Solitary(a)&&b.Act is Rest or Meditate&&Area[a.Site]==Area[b.Site]&&
         (Receptive(b,Keep)||RestingForLetter(b,Keep))&&ReadyForOuting(b)&&
         CanMessage(a,b.Site)&&!Shuns(a,b.Id)&&!Shuns(b,a.Id)&&
         (a.Site==b.Site||SameLand(a.Site,b.Site));
@@ -138,26 +141,25 @@ public sealed partial class World {
         int seen=0;
         foreach(var (id,b) in a.Links){
             if(n==ids.Length||seen++>=16)break;
-            if(b.Like>0&&!ids[..n].Contains(id))ids[n++]=id;
+            if(b.Talked!=null&&b.Like>0&&!ids[..n].Contains(id))ids[n++]=id;
         }
         return n;
     }
     int OutingContacts(Actor a,Span<int> ids){
         int n=OutingCandidates(a,ids),count=0;
-        for(int i=0;i<n;i++)if(Get(ids[i]) is {} b&&CanAsk(a,b)&&!ids[..count].Contains(b.Id))
+        for(int i=0;i<n;i++)if(Get(ids[i]) is {} b&&CanSendOuting(a,b)&&!ids[..count].Contains(b.Id))
             ids[count++]=b.Id;
         return count;
     }
     bool CouldInvite(Actor a){
-        if(!Wild||a.Mind.Bias[(int)Keep]==2||!Receptive(a,Invite)||!OutingFree(a)||
-            a.Friend==0&&a.Links.Count==0&&a.Teacher==0&&a.Pupils.Count==0&&a.Family==null)return false;
+        if(!Wild||a.Mind.Bias[(int)Keep]==2||!Receptive(a,Invite)||!OutingFree(a)||!a.HasContacts(1))return false;
         Span<int> ids=stackalloc int[16];
         // A preview only needs existence. The actual invitation still builds
         // and ranks the complete list at execution time.
         int n=OutingCandidates(a,ids);
         bool isolated=false;
         for(int i=0;i<n;i++){
-            if(Get(ids[i]) is not {} p||!CanAsk(a,p))continue;
+            if(Get(ids[i]) is not {} p||!CanSendOuting(a,p))continue;
             if(!isolated){
                 if(NearbyWalk(Maps[Area[a.Site]],Cell(a.Site),Math.Min(8,I("radius")))>=0)return true;
                 isolated=true;
@@ -179,17 +181,16 @@ public sealed partial class World {
             guests.RemoveAll(p=>p.Site!=a.Site);
             if(!guests.Contains(visit))guests.Add(visit);
         }
-        int Score(Actor b)=>b==visit?1000:a.Affinity(b.Id)+b.Affinity(a.Id)+
-            (a.Site==b.Site?40:0)+(Friendly(a,b)?25:0)+(a.Family?.Mate==b.Id?35:a.Beloved==b.Id?20:0);
+        int Score(Actor b)=>b==visit?1000:a.Affinity(b.Id)+
+            (CanRecognize(a,b)?40:0)+(Friendly(a,b)?25:0)+(a.Family?.Mate==b.Id?35:a.Beloved==b.Id?20:0);
         guests=guests.OrderByDescending(Score).ToList();
         var o=new Outing{Leader=a.Id,Origin=a.Site,Destination=a.Site};
         Actor? one=null;
         if(visit==null){
             var treasure=Receptive(a,Explore)?FindOutingTreasure(a):null;
-            if(treasure is {} loot&&SameLand(a.Site,loot.Site)&&guests.Any(OutingExplorer)&&
+            if(treasure is {} loot&&SameLand(a.Site,loot.Site)&&
                 Chance(PersonalChance(80,a,Explore))){
                 o.Kind=OutingKind.Treasure;o.Subject=loot.Owner;o.Destination=loot.Site;
-                guests.RemoveAll(p=>!OutingExplorer(p));
             }else if(MemberOf(a) is {} sect&&(sect.Site==a.Site||SameLand(a.Site,sect.Site))&&
                 guests.Find(p=>CanOfferSect(a,p)) is {} novice&&Chance(PersonalChance(54,a,Invite))){
                 o.Kind=OutingKind.Sect;o.Subject=sect.Id;o.Destination=sect.Site;one=novice;
@@ -204,24 +205,11 @@ public sealed partial class World {
         }
         if(o.Kind==OutingKind.Ramble&&NearbyWalk(Maps[Area[a.Site]],Cell(a.Site),Math.Min(8,I("radius")))<0)
             return false;
-        // A friend can introduce nearby companions. Only consider people
-        // already within sight, after an invitation to a known person exists.
-        if(one==null&&visit==null&&guests.Count<I("outingSize")-1){
-            int radius=Math.Min(Sense(a),5);
-            int offset=People.Count<=512?0:(int)((a.Id+Tick/Month)%People.Count);
-            for(int i=0;i<Math.Min(People.Count,512);i++){
-                if(guests.Count>=I("outingSize")-1)break;
-                var p=People[(i+offset)%People.Count];
-                if(p==a||!Within(a,p,radius)||p.Hidden&&!a.Pierced.GetValueOrDefault(p.Id)||
-                    guests.Contains(p)||!CanAsk(a,p)||o.Kind==OutingKind.Treasure&&!OutingExplorer(p))continue;
-                if(Within(a,p,1)||guests.Any(q=>q.Links.ContainsKey(p.Id))||(MemberOf(a) is {} home&&MemberOf(p)==home)||
-                    Chance(PersonalChance(48,a,Talk)))guests.Add(p);
-            }
-        }
+        // Approach strangers through VisitPeer first.
         if(one!=null)o.Asked.Add(one.Id);
         else foreach(var p in guests){
             if(o.Asked.Count>=I("outingSize")-1)break;
-            if(o.Asked.All(id=>!Shuns(p,id)&&!Shuns(Get(id)!,p.Id)))o.Asked.Add(p.Id);
+            o.Asked.Add(p.Id);
         }
         if(o.Asked.Count==0)return false;
         SendOuting(a,o,f);
@@ -239,7 +227,7 @@ public sealed partial class World {
     }
     internal void SendOuting(Actor a,Outing o,MindFrame f){
         if(Solitary(a))return;
-        o.Asked.RemoveAll(id=>Get(id) is {} guest&&Solitary(guest));
+        o.Asked.RemoveAll(id=>Get(id) is not {} guest||!KnownGuest(a,guest)||!CanMessage(a,guest.Site));
         if(o.Asked.Count==0)return;
         int delay=1;
         foreach(int id in o.Asked)if(Get(id) is {} p&&p.Site!=a.Site)
@@ -259,20 +247,25 @@ public sealed partial class World {
         FactOf(a,Deed.Petition,why,o.Asked[0],personal:true);
     }
     bool AnswerOuting(Actor a,Actor p,Outing o){
-        if(IsPossessed(p)||!CanAsk(a,p)||o.Kind==OutingKind.Treasure&&!Receptive(p,Explore))return false;
+        if(IsPossessed(p)||!CanAsk(a,p)||InCampaign(p)||o.Kind==OutingKind.Treasure&&!Receptive(p,Explore))return false;
+        foreach(int id in o.Members)if(Shuns(p,id)||Get(id) is {} peer&&Shuns(peer,p.Id))return false;
+        if(o.Kind==OutingKind.Raid&&KnownId(o.Subject))HearOf(p,o.Subject,a.Id,ReportKind.Raid);
         if(o.Kind==OutingKind.Mountain&&(p.Wards is {Count:>0}||!SameLand(p.Site,o.Origin)))return false;
+        bool expedition=o.Kind==OutingKind.Mountain&&!IsPossessed(a);
+        if(expedition&&!CanSetOutForWilds(p))return false;
         bool willing=o.Kind switch{
             OutingKind.Raid=>Get(o.Subject) is {} target&&WillJoinRaid(a,p,target,o.Prize!),
             OutingKind.Sect=>MemberOf(a)?.Id==o.Subject&&WillVisitSect(a,p),
             OutingKind.Gift=>MatchesOutingGift(a,p,o)&&WillTakeGift(a,p,o),
-            _=>p.Mind.Bias[(int)Keep]==1||Chance(PersonalChance(Math.Clamp(
+            _=>p.Mind.Bias[(int)Keep]==1||Chance(PersonalChance(Odds(Math.Clamp(
                 (o.Kind==OutingKind.Mountain?68:60)+p.Affinity(a.Id)*.19+
                 (p.Links.GetValueOrDefault(a.Id)?.Trust??0)*.1+Gratitude(p,a.Id)*.4-Doubt(p,a.Id)-
-                (p.Rank<4&&p.Xp>=Need(p)?40:0),5,97),p,o.Kind==OutingKind.Treasure?Explore:Invite))
+                (p.Rank<4&&p.Xp>=Need(p)?40:0),5,97),expedition?-.6*MountainTripCost(p,o.Origin):0),p,o.Kind==OutingKind.Treasure?Explore:Invite))
         };
         if(!willing)return false;
         Observe(p,response,null,a);
         if(Choose(response)!=Keep)return false;
+        if(expedition)p.NextWild=Tick+Year;
         var frame=p.Mind.Accept(ref response);
         frame.Choice=Keep;
         frame.Guided=p.Mind.Guided=false;

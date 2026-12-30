@@ -10,7 +10,7 @@ public sealed partial class World {
         return Math.Sqrt((s.Health+s.Defense)*(s.Damage+force))*(1+.1*(p.Wolves?.Count??0));
     }
     bool ProtectedFrom(Actor p,Actor mark)=>p==mark||!ForsakesBonds(p)&&
-        (Friendly(p,mark)||Friendly(mark,p)||Related(p.Id,mark.Id)||MemberOf(p) is {} home&&MemberOf(mark)==home);
+        (Friendly(p,mark)||ImmediateKin(p,mark.Id)||p.Teacher==mark.Id||p.Pupils.Contains(mark.Id)||Related(p.Id,mark.Id)||MemberOf(p) is {} home&&MemberOf(mark)==home);
     bool RaidMark(Actor mark)=>HasKit(mark)&&mark.Act is Rest or Meditate&&ReadyForOuting(mark)&&
         mark.DuelReady<=Tick&&!InCampaign(mark)&&IndoorAt(mark)==null;
     bool RaidSight(Actor p,Actor mark)=>Within(p,mark,Math.Min(Sense(p),6))&&
@@ -18,7 +18,7 @@ public sealed partial class World {
         Sight(Area[p.Site],p.X,p.Y,mark.X,mark.Y);
     bool RaidAlly(Actor leader,Actor helper,Actor target,RaidPrize prize)=>
         helper!=leader&&!Solitary(leader)&&!Solitary(helper)&&!ProtectedFrom(helper,target)&&!HasBehaviorNature(helper,"善良")&&!HasBehaviorNature(helper,"仁慈")&&
-        helper.DuelReady<=Tick&&!InCampaign(helper)&&Armed(helper)&&WorthJoiningRaid(leader,helper,target,prize);
+        helper!=target&&helper.DuelReady<=Tick&&!InCampaign(helper)&&Armed(helper)&&prize.Owner==target.Id;
     bool WillJoinRaid(Actor leader,Actor helper,Actor target,RaidPrize prize){
         if(IsPossessed(helper)||C("plunder")<=0||!RaidAlly(leader,helper,target,prize))return false;
         if(helper.Mind.Bias[(int)Keep]==1)return true;
@@ -45,7 +45,7 @@ public sealed partial class World {
 
     bool TryPlanRaid(Actor a){
         if(!Receptive(a,Invite)||!OutingFree(a)||IndoorAt(a)!=null||a.Mind.Bias[(int)Keep]==2||
-            IdentityRoll(Seed,a.Id,unchecked((int)Tick+38917))%10000>=C("plunder")*100)return false;
+            IdentityRoll(Seed,a.Id,unchecked((int)Tick+38917))%10000>=PlunderInterest(a)*100)return false;
         double alone=RaidStrength(a);
         foreach(var mark in NearRaid(a).Take(48)){
             if(!RaidMark(mark)||ProtectedFrom(a,mark)||!RaidSight(a,mark)||
@@ -54,14 +54,14 @@ public sealed partial class World {
             if(alone>=opponent||CovetedPrize(a,mark) is not {} item)continue;
             var o=new Outing{Kind=OutingKind.Raid,Origin=a.Site,Destination=mark.Site,
                 Leader=a.Id,Subject=mark.Id,Prize=item};
-            int limit=(int)Math.Min(I("outingSize")-1,(long)Math.Min(I("ransom"),mark.Available)+a.Available);
+            int limit=(int)Math.Min(I("outingSize")-1,(long)I("ransom")+a.Available);
             if(limit<1)continue;
             double assembled=alone;
-            // Invite dependable contacts first. A nearby accomplice may also
-            // join in if already inclined to rob others.
+            // Only invite prior contacts.
             foreach(var q in RaidContacts(a)){
-                if(IsPossessed(q)||!CanAsk(a,q)||!RaidAlly(a,q,mark,item)||o.Asked.Any(id=>Shuns(q,id)||Shuns(Get(id)!,q.Id)))continue;
-                o.Asked.Add(q.Id);assembled+=RaidStrength(q);
+                if(q==mark||IsPossessed(q))continue;
+                o.Asked.Add(q.Id);
+                assembled+=CanJudgeRank(a,q)?RaidStrength(q):alone;
                 if(o.Asked.Count>=limit)break;
             }
             if(assembled<opponent||o.Asked.Count==0)continue;
@@ -76,11 +76,7 @@ public sealed partial class World {
         int[] ids=new int[16];int count=OutingContacts(a,ids);
         var choices=new List<Actor>();
         for(int i=0;i<count;i++)choices.Add(Get(ids[i])!);
-        foreach(var q in NearRaid(a).Take(36)){
-            if(!choices.Contains(q)&&RaidSight(a,q)&&(HasBehaviorNature(q,"贪婪")||HasBehaviorNature(q,"残暴")||HasBehaviorNature(q,"邪恶")))
-                choices.Add(q);
-        }
-        return choices.OrderByDescending(q=>q.Affinity(a.Id)+a.Affinity(q.Id)+(q.Site==a.Site?90:0));
+        return choices.OrderByDescending(q=>a.Affinity(q.Id)+(CanRecognize(a,q)?90:0));
     }
     void MeetRaidTarget(Outing o){
         var a=Get(o.Leader)!;

@@ -5,7 +5,9 @@ public sealed partial class World {
 
     // Check the actual ground. A person's travel address can still point to
     // a different tile when they are standing beside a door or a companion.
-    public bool AllowsLeisure(Actor p,int map,double x,double y){
+    public bool AllowsLeisure(Actor p,int map,double x,double y)=>
+        p.InRealm||!InPassage(map,x,y)&&AllowsPrivateGround(p,map,x,y);
+    bool AllowsPrivateGround(Actor p,int map,double x,double y){
         if(!Wild||p.InRealm)return true;
         var m=Maps[map];
         int cell=m.CellAt(x,y);
@@ -38,15 +40,19 @@ public sealed partial class World {
             if(IndoorAt(guardian) is {} lodging){
                 if(lodging.Room==null&&Caves[lodging.Site] is {Owner:>0} cave&&CaveAccess(p,cave))return true;
                 var point=IndoorPoint(lodging);
-                return AllowsLeisure(p,Area[guardian.Site],point.X,point.Y);
+                return AllowsPrivateGround(p,Area[guardian.Site],point.X,point.Y);
             }
             return CanPlayHere(p,guardian);
         }
         int map=Area[p.Site];
         var room=LodgingAt(p);
         if(room is {Room:null} home&&Caves[home.Site].Owner>0)return true;
-        var (x,y)=room is {} inside?IndoorPoint(inside):(p.X,p.Y);
-        return AllowsLeisure(p,map,x,y);
+        if(room is {} inside&&!OutdoorPost(p)&&p.Cargo.Count==0){
+            var point=IndoorPoint(inside);
+            return AllowsPrivateGround(p,map,point.X,point.Y);
+        }
+        var foot=MotionAt(p);
+        return AllowsLeisure(p,map,foot.X,foot.Y);
     }
 
     bool CanPlayHere(Actor p,Actor guardian){
@@ -92,7 +98,7 @@ public sealed partial class World {
     void SeekMeditationGround(Actor p){
         int map=Area[p.Site];
         int cell=FindLeisureClearing(map,Maps[map].CellAt(p.X,p.Y),(x,y)=>AllowsLeisure(p,map,x,y));
-        if(cell>=0&&Go(p,Locate(map,cell),"离开私人领地，另寻清静处打坐"))return;
+        if(cell>=0&&Go(p,Locate(map,cell),"另寻清静空地打坐"))return;
         Halt(p,"附近暂无可打坐的空地，先歇歇脚");
     }
 }

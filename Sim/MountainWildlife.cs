@@ -57,7 +57,7 @@ public sealed partial class World {
             Random=(unchecked((uint)Seed*2654435761u)^0x9d784397u)|1u,
             Brood=new long[Maps.Length],NextChief=(Tick/(100*Year)+1)*100*Year
         };
-        for(int i=0;i<Maps.Length;i++)life.Brood[i]=Tick+Month*(1+life.Roll(I("mountainBroodMonths")));
+        if(Mountains!=null)life.Brood[GreatWildMap]=Tick+Month*(1+life.Roll(I("mountainBroodMonths")));
     }
 
     const int HabitatSize=16;
@@ -137,35 +137,33 @@ public sealed partial class World {
     }
     void MountainBroods(){
         var life=MountainLife!;
-        for(int map=0;map<Maps.Length;map++){
-            if(life.Brood[map]>Tick)continue;
-            life.Brood[map]=Tick+Month*(1+life.Roll(I("mountainBroodMonths")));
-            if(!IsGreatWild(map))continue;
-            var blocks=MountainBlocks(map,peaks:false);
-            if(blocks.Length==0)continue;
-            int limit=Math.Clamp(10+blocks.Length/3,12,36);
-            int count=life.Beasts.Count(b=>b.Map==map&&!b.Boss);
-            int brood=Math.Min(1+life.Roll(I("mountainBroodSize")),limit-count);
-            if(brood<=0)continue;
-            int approach=-1,block=-1;
-            if(People.Count!=0&&life.Roll(4)!=0){
-                int first=life.Roll(People.Count);
-                for(int i=0;i<People.Count;i++){
-                    var p=People[(first+i)%People.Count];
-                    if(p.Child||p.CrossingId!=0||OnMap(p)!=map)continue;
-                    int cell=Cell(p.Site);
-                    if(!Maps[map].Land(cell))continue;
-                    block=NearbyHabitatBlock(map,cell,blocks);
-                    if(block>=0)approach=cell;
-                    break;
-                }
+        int map=GreatWildMap;
+        if(map<0||life.Brood[map]>Tick)return;
+        life.Brood[map]=Tick+Month*(1+life.Roll(I("mountainBroodMonths")));
+        var blocks=MountainBlocks(map,peaks:false);
+        if(blocks.Length==0)return;
+        int limit=Math.Clamp(10+blocks.Length/3,12,36);
+        int count=life.Beasts.Count(b=>b.Map==map&&!b.Boss);
+        int brood=Math.Min(1+life.Roll(I("mountainBroodSize")),limit-count);
+        if(brood<=0)return;
+        int approach=-1,block=-1;
+        if(People.Count!=0&&life.Roll(4)!=0){
+            int first=life.Roll(People.Count);
+            for(int i=0;i<People.Count;i++){
+                var p=People[(first+i)%People.Count];
+                if(p.Child||p.CrossingId!=0||OnMap(p)!=map)continue;
+                int cell=Cell(p.Site);
+                if(!Maps[map].Land(cell))continue;
+                block=NearbyHabitatBlock(map,cell,blocks);
+                if(block>=0)approach=cell;
+                break;
             }
-            if(block<0)block=blocks[life.Roll(blocks.Length)];
-            for(int i=0;i<brood;i++){
-                if(SpawnAtHabitat(map,block,approach))continue;
-                block=blocks[life.Roll(blocks.Length)];approach=-1;
-                if(!SpawnAtHabitat(map,block,-1))break;
-            }
+        }
+        if(block<0)block=blocks[life.Roll(blocks.Length)];
+        for(int i=0;i<brood;i++){
+            if(SpawnAtHabitat(map,block,approach))continue;
+            block=blocks[life.Roll(blocks.Length)];approach=-1;
+            if(!SpawnAtHabitat(map,block,-1))break;
         }
     }
     int NearbyMountainBlock(int map,int cell,int[] blocks,int range){
@@ -260,9 +258,8 @@ public sealed partial class World {
             p.MountainQuarry=0;p.HuntUntil=0;
         }
         // A mountain visit has its own route, quarry and return deadline.
-        if(IsGreatWild(map)&&Mountains!.Visits.ContainsKey(p.Id))return false;
-        if(p.NextHunt>Tick||wound?.Loss is >=.22||p.Fatigue>.72||
-           !IsGreatWild(map)&&MemberOf(p) is {} sect&&RequiredDuty(sect,p))return false;
+        if(Mountains!.Visits.ContainsKey(p.Id))return false;
+        if(p.NextHunt>Tick||wound?.Loss is >=.22||p.Fatigue>.72)return false;
         uint roll=IdentityRoll(Seed,p.Id,unchecked((int)Tick)^0x32569e);
         p.NextHunt=Tick+Month*(5+roll%18);
         var temper=BehaviorNature(p);
@@ -492,7 +489,8 @@ public sealed partial class World {
         PrepareMountainLife();
         if(MountainLife is not {} life)return;
         if(!Wild||life.Random==0||life.Brood==null||life.Brood.Length!=Maps.Length||
-           life.Brood.Any(t=>t<=Tick||t>Tick+24*Month)||life.NextChief!=(Tick/(100*Year)+1)*100*Year||
+           Mountains!=null&&(life.Brood[GreatWildMap]<=Tick||life.Brood[GreatWildMap]>Tick+24*Month)||
+           life.NextChief!=(Tick/(100*Year)+1)*100*Year||
            life.Serial is <0 or >=MountainIdStart||life.Beasts==null||life.Beasts.Count>36*Maps.Length+1||
            life.Fighters==null||Mountains!=null&&life.Fighters.Count!=0)
             throw new InvalidDataException("山野妖兽时序异常");

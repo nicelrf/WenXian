@@ -8,7 +8,7 @@ internal static class LeagueTests {
         var map=Region.Generate(315,0,N,N,pixels:Enumerable.Repeat((byte)1,N*N).ToArray());
         var config=new Dictionary<string,double>(rules.Default){
             ["visitors"]=0,["sectChance"]=0,["shopChance"]=0,["artisanRate"]=0,["risk"]=0,
-            ["stipend"]=0,["insight"]=0,["warKill"]=0,["warParty"]=2,["leagueCall"]=1,["warMuster"]=4,["warDuration"]=6,
+            ["insight"]=0,["warKill"]=0,["warParty"]=2,["leagueCall"]=1,["warMuster"]=4,["warDuration"]=6,
             ["duelForce"]=1,["evadeWill"]=0,["splitYears"]=1
         };
         var w=new World(761,0,rules,config,[map]);

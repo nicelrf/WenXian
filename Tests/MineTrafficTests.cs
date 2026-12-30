@@ -12,7 +12,7 @@ static class MineTrafficTests {
             map.Manual.Add(new(peak,peak+1,3,0));
             return new World(418,0,rules,new(rules.Default){
                 ["visitors"]=0,["risk"]=0,["sectChance"]=0,["settle"]=0,["shopChance"]=0,
-                ["artisanRate"]=0,["stipend"]=0,["insight"]=0,["courtShare"]=0
+                ["artisanRate"]=0,["insight"]=0,["courtShare"]=0
             },[map]);
         }
         World Reload(World w)=>Storage.Decode(Storage.Encode(w),rules);
@@ -270,8 +270,9 @@ static class MineTrafficTests {
         }
         {
             var w=Field();var m=w.Mines.Values.Single();
-            var s=Found(w,peak+22);
-            var p=w.SpawnAt(0,peak+8);p.Until=1;p.Stones=0;
+            // The blocking ring must stand clear of both the mine and the court entrances.
+            var s=Found(w,peak+28);
+            var p=w.SpawnAt(0,peak+12);p.Until=1;p.Stones=0;
             var load=new Cargo(m.Site,s.Site,56,24,0,0);p.Cargo.Add(load);
             var store=s.Buildings.Single(b=>b.Kind==Hall.Store);
             int vault=w.Locate(0,store.Cell(w.Maps[0],s.Site));
@@ -281,7 +282,7 @@ static class MineTrafficTests {
             check(p.Cargo.Single()==load&&p.Stones==0&&s.Stones==0&&!w.DeliverCargo(p,load),
                 "no remote payment or immediate redispatch after a traffic stop");
             foreach(var q in ring)w.Die(q,"测试退场");
-            var other=w.Locate(0,peak+7);
+            var other=w.Locate(0,peak+11);
             check(w.Send(p,other,true),"unrelated journey while holding cargo");
             while(p.Moving&&w.Tick<Year)w.Advance(1);
             check(p.Site==other&&!p.Moving&&p.Cargo.Single()==load&&s.Stones==0&&p.Stones==0,

@@ -4,7 +4,7 @@ public sealed partial class World {
     internal static void CheckTreasuryExchange(Rules rules,Action<bool,string> check){
         var config=new Dictionary<string,double>(rules.Default){
             ["visitors"]=0,["insight"]=0,["sectChance"]=0,["artisanRate"]=0,["shopChance"]=0,
-            ["robeShare"]=0,["stipend"]=0,["craftMonths"]=1,["copyTurns"]=0,["craftBase"]=100,["buildMonths"]=1
+            ["robeShare"]=0,["craftMonths"]=1,["copyTurns"]=0,["craftBase"]=100,["buildMonths"]=1
         };
         World New()=>new(418,0,rules,config);
         World Load(World w)=>Storage.Decode(Storage.Encode(w),rules);
@@ -79,7 +79,10 @@ public sealed partial class World {
                     SecretArt.Marsh or SecretArt.Waves=>Discipline.Spell,_=>Discipline.None};
                 if(path!=Discipline.None){w.PlanPath(customer,path);w.Promote(customer,true);}
                 if(art==SecretArt.Waves)w.Promote(customer,true);
-                if(art==SecretArt.Lovers&&w.EditTie(customer,Add(w,true),DivineTie.Pair)!="")throw new Exception("道侣未结成");
+                if(art==SecretArt.Lovers){
+                    var partner=Add(w,true);customer.PreviouslyMet(partner);
+                    if(w.EditTie(customer,partner,DivineTie.Pair)!="")throw new Exception("道侣未结成");
+                }
             }else if(!w.Possess(customer))throw new Exception("未能接管买家");
             int n=robe!=0?1:w.ScrollLaw(key)!=null?Law.CopyLimit:40;
             if(!(key==PillKey?w.StockTestPills(vendor,n):w.GiveTreasure(vendor,key,n)))throw new Exception("未能备货 "+key);

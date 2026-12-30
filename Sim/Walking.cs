@@ -286,9 +286,10 @@ public sealed partial class World
     Dictionary<int,int> Walkers(Region m,int map){
         if(walkedAt==Tick&&map==walkerMap)return walkersByCell;
         walkersByCell.Clear();walkedAt=Tick;walkerMap=map;
-        var slots=batchPeers?peerColumns.Footsteps(this,map):default;
-        foreach(var q in new PeerRows(People,slots)){
-            if(Area[q.Site]!=map||q.Step is not {} step)continue;
+        SyncActivity();
+        for(int i=0;i<rowCount;i++){
+            ref readonly var q=ref rows[i];
+            if(q.Map!=map||q.Step is not {} step)continue;
             int cell=m.CellAt(step.NextX,step.NextY);
             if(cell<0)continue;
             int cost=step.Wait?32:q.Moving?8:25;
@@ -302,7 +303,8 @@ public sealed partial class World
         int start=m.CellAt(a.X,a.Y);
         var (x,y)=guided?((double)Sites[destination].X,(double)Sites[destination].Y):LodgingOrSpot(a,destination);
         int end=m.CellAt(x,y);
-        var outing=a.Party is {} party&&destination==party.Target&&act==OutingRole(party,a)?party:null;
+        var outing=a.Party is {} party&&destination==(party.Stage==OutingStage.Gather?party.Origin:party.Target)&&
+            act==OutingRole(party,a)?party:null;
         var houses=Houses(Area[a.Site]);
         if(houses!=null){
             start=DepartureCell(a,m,houses,start);
@@ -331,7 +333,9 @@ public sealed partial class World
         bool near=Math.Max(Math.Abs(start%m.Width-end%m.Width),Math.Abs(start/m.Width-end/m.Width))<=48;
         bool directOnly=Wild||guided||!m.ClearPatch(end,m.Center(destination));
         if(directOnly||near){
-            uint style=guided&&purpose!=JourneyPurpose.Mining?0:WalkingStyle(a);
+            bool headingToGate=HumanMountainGates.Contains(destination)&&!IsPossessed(a)&&
+                (outing?.Kind==OutingKind.Mountain||act==Work.Wander&&MountainGates.Contains(a.Focus));
+            uint style=guided&&purpose!=JourneyPurpose.Mining&&!headingToGate?0:WalkingStyle(a);
             var traffic=Wild&&(act is Work.Wander or Work.Away or Work.Return||
                 outing is {Kind:OutingKind.Mountain,Stage:OutingStage.Gather})?Walkers(m,Area[a.Site]):null;
             var forbidden=ArrayPath(a,start);
@@ -444,7 +448,7 @@ public sealed partial class World
         if(blocked?.Blocks(cell)==true)return "宗门大阵封锁，无法穿行";
         if(!m.Connected(start,cell)){
             string error=CrossBarrier(a,a.Site,cell,Stroll,"应天道指引，越过山水后原路折返");
-            if(error==""){Forced(a,Stroll,true);Local[a.Site].Remove(a);}
+            if(error==""){Forced(a,Stroll,true);RemoveLocal(a);}
             return error;
         }
         var houses=Houses(map);
@@ -462,7 +466,7 @@ public sealed partial class World
         else if(!TryDirectFlight(a,a.Site,cell,Stroll,"应天道指引，越过阻隔后原路折返",JourneyPurpose.Routine))
             return "此处没有可走的陆路";
         Forced(a,Stroll,true);
-        Local[a.Site].Remove(a);
+        RemoveLocal(a);
         return "";
     }
     void TurnAround(Actor a,int outwardCapacity){

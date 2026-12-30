@@ -43,7 +43,7 @@ public sealed partial class World {
     public string PlayerChallenge(Actor p,Actor target,DuelMotive motive)=>PlayerFight(p,target,motive,null);
     public string ChallengeBlood(Actor p,Dispute d){
         if(d.Proof==null||!d.Active||p.Ties?.Cases?.Contains(d)!=true)return "没有这桩未结血仇";
-        return Get(d.Target) is {} target?PlayerFight(p,target,DuelMotive.Blood,d):"对方已故";
+        return Get(d.Target) is {} target?PlayerFight(p,target,DuelMotive.Blood,d):p.KnowsDeath(d.Target)?"对方已故":"未见对方";
     }
     string PlayerFight(Actor p,Actor target,DuelMotive motive,Dispute? grievance,OpeningStrike? opening=null){
         if((!IsPossessed(p)&&opening==null)||Get(p.Id)!=p)return "请先附身";

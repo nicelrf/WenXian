@@ -10,7 +10,7 @@ static class CompoundTests {
         var map=Region.Generate(418,0,side,side,pixels:Enumerable.Repeat((byte)Ground.Grass,side*side).ToArray());
         World New(int seed)=>new(seed,0,rules,new(rules.Default){
             ["buildMonths"]=1,["visitors"]=0,["shopChance"]=0,["sectChance"]=0,["craftBase"]=100,
-            ["insight"]=0,["stipend"]=0,["artisanRate"]=0,["pillPrice"]=1000000
+            ["insight"]=0,["artisanRate"]=0,["pillPrice"]=1000000
         },maps:[map]);
         Actor Founder(World world,int cell){
             var p=world.SpawnAt(0,cell,new BirthPlan{Roots=1});

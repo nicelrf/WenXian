@@ -5,10 +5,8 @@ static class GeographyTests
     public static void Valleys(Rules rules,Action<bool,string> check){
         const byte valley=(byte)Ground.Valley,peak=(byte)Ground.Peak;
         int passes=0,valleys=0;
-        for(int seed=1;seed<=32;seed++){
-            var m=Region.Generate(seed,0,127,113,mountains:24);
-            if(!m.Cells.SequenceEqual(Region.Generate(seed,0,127,113,mountains:24).Cells))
-                throw new Exception("同种子山谷不一致");
+        void CheckGaps(Region m){
+            int seed=m.Seed;
             int count=m.Cells.Count(b=>b==valley);
             if(count==0)throw new Exception($"种子 {seed} 没有山谷");
             valleys+=count;
@@ -30,7 +28,25 @@ static class GeographyTests
                 }
             }
         }
-        check(passes>0,$"32 张山野生成图，{passes} 处相向山峰间的旱地均为谷底，共 {valleys} 格山谷");
+        for(int seed=1;seed<=32;seed++){
+            var m=Region.Generate(seed,0,127,113,mountains:24);
+            if(!m.Cells.SequenceEqual(Region.Generate(seed,0,127,113,mountains:24).Cells))
+                throw new Exception("同种子山谷不一致");
+            var flat=Region.Generate(seed,0,127,113,mountains:0);
+            if(flat.Cells.Contains(valley)||m.Cells.Where((t,i)=>(t==0)!=(flat.Cells[i]==0)).Any())
+                throw new Exception("无山生谷或谷地侵占水域");
+            CheckGaps(m);
+        }
+        check(passes>0,$"32 张山野生成图，{passes} 处相向山峰间的旱地均为谷底，共 {valleys} 格山谷，水域未改变");
+        passes=valleys=0;
+        for(int seed=1;seed<=8;seed++){
+            var wild=new World(seed,0,rules,maps:[Region.Generate(seed,0,128,128)],greatWild:true);
+            var mountain=wild.Maps[wild.GreatWildMap];
+            CheckGaps(mountain);
+            if(!wild.MountainGates.All(site=>mountain.Land(wild.Cell(site))))
+                throw new Exception("生成山谷后界门无落脚点");
+        }
+        check(passes>0,$"8 张十万大山，{passes} 处山间旱地均为谷底，界门可落脚");
         var map=Region.Generate(381907,0,127,113);
         var w=new World(381907,0,rules,new(rules.Default){["visitors"]=0},[map]);
         var brush=new TerrainBrush(w,0);

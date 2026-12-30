@@ -92,6 +92,7 @@ public sealed partial class World
     public double Rate(Actor a)=>a.Rank>=4?0:C("annual")*Apt(a)*InjuryFactor(a,LastingInjury.Channels)*(Wild?Efficiency(a)*Absorption(Aura(a.Site)):C("wild")/100*Sites[a.Site].Qi)*C(conversionKeys[a.Rank])*(1+Bonus(a,0))*(a.Stress>70?0.8:1)*DualRate(a);
     void Change(Actor a,int change){if(!IsPossessed(a))a.Mood=Math.Clamp(a.Mood+change,-100,100);}
     void Set(Actor a,Work act,long span,string reason,Distillation? furnace=null){
+        a.Errand=FieldErrand.None;
         if(act!=Wander){a.CallingOn=0;a.MarketVisit=false;}
         if(a.GiftFlight!=null)ReturnGiftBoat(a);
         // A detour around a crowded doorway renews the same journey.
@@ -173,7 +174,9 @@ public sealed partial class World
     }
     void BeginCrossing(Actor a,Work type,string why,bool fly,int gate,int distance,bool preview,PilotFlight? border=null){
         a.Mode=fly?Way.Flight:Way.Gate;
-        long duration=fly?(long)Math.Ceiling(distance*TickRate/C("flightSpeed")):I("gateTime");
+        // Mountain gates accept everyone on arrival. Use the next world
+        // tick for the landing so a crossing remains atomic and saveable.
+        long duration=fly?(long)Math.Ceiling(distance*TickRate/C("flightSpeed")):gate==0?1:I("gateTime");
         RealmFlight? route=null;
         if(fly&&Wild&&border==null&&!IsPossessed(a))
             route=PlanRealmFlight(a,ref duration);
@@ -255,19 +258,27 @@ public sealed partial class World
             if(appeals.Count!=0)DeliverAppeals();
             bool needLocals=false;
             dueActors.Clear();
+            SyncActivity();
             for(int i=People.Count-1;i>=0;i--){
+                if(activity.Due[i]>Tick){
+                    if(!activity.CheckStamina[i])continue;
+                    // A previous plan may have sampled this precise instant.
+                    // Any hold or change of journey wakes the full actor pass.
+                    ref readonly var stamina=ref activity.Stamina[i];
+                    if(stamina.At==Tick){People[i].Fatigue=stamina.Value;continue;}
+                }
                 var p=People[i];
                 if(p.Moment.Lead==p.Id&&!TryMoment(p,out _))EndMoment(p);
                 if(p.ToolSpent>0||p.EscapeSpent>0||p.Leg is {Flight:>0})StepFlightBalance(p);
                 if(p.Pilot!=null&&p.Encounter==null)StepPilot(p);
-                if(Wild&&p.Leg is {Flight:>0})HoldMineLanding(p);
                 if(p.Leg!=null||p.Fatigue>0)StepStamina(p);
                 if(p.Furnace is {} job&&p.End>Tick)CheckFurnace(p,job);
                 if(p.ProduceWork is {} production&&p.End>Tick)CheckProduce(p,production);
                 if(p.End<=Tick){Die(p,"寿元已尽");continue;}
                 if(p.NaturalEnd==Tick&&p.Benefits.Months>0)RecordBorrowedYears(p);
-                if(p.Studies!=null)StudyTick(p);
+                if(p.Studies!=null&&p.Step?.Passage==null)StudyTick(p);
                 if(p.Manuals is {} lib)StudyBooks(p,lib);
+                activity.Due[i]=p.NextService(Tick,out activity.CheckStamina[i]);
                 if(p.Until<=Tick&&!p.BusyField&&!p.Passenger&&p.Encounter==null){
                     dueActors.Add(p);
                     if(!needLocals&&(!p.Moving||p.Act==Seek||p.Cargo.Count>0))needLocals=true;
@@ -283,9 +294,10 @@ public sealed partial class World
             // Snapshot after duels and diplomacy. During Finish the live
             // checks still see every change made by previous actors.
             batchPeers=Wild&&People.Count>=1000&&(dueActors.Count>=96||needLocals&&dueActors.Count>=12);
+            if(batchPeers||needLocals)SyncActivity();
             if(batchPeers)peerColumns.Begin(this);
             try{
-                if(needLocals)Groups(batchPeers);
+                if(needLocals)Groups(true);
                 // A birth appends an identity. Newborns never act in their birth tick.
                 for(int i=dueActors.Count-1;i>=0;i--){
                     var a=dueActors[i];
@@ -318,7 +330,6 @@ public sealed partial class World
     }
     void Annual(Actor a){
         AnnualPurse(a);
-        a.Stones=(int)Math.Min(int.MaxValue,(long)a.Stones+I("stipend"));
         if(IsPossessed(a))return;
         ReconsiderGoal(a);
         ConsiderTreasure(a);
@@ -327,15 +338,16 @@ public sealed partial class World
         if(a.Ties!=null&&a.Pupils.Count>0&&Dying(a))LeaveWord(a);
         int ease=(int)Math.Ceiling(Math.Abs(a.Mood)*C("ease")/100);
         Change(a,-Math.Sign(a.Mood)*ease);
-        if(a.Left(Tick)<=I("legacy")&&a.Arts.Count>0&&a.Arts.Any(i=>Laws[i].Holders==1)){
+        if(a.Left(Tick)<=I("legacy")&&a.Arts.Count>0&&a.Arts.Any(i=>AwaitingPupil(a,i))){
             a.Concern="余寿渐短，尚有功法未传";
             EncourageGoal(a,Aspiration.Teach,"所学恐将失传",17);
-            Think(a,VoiceTopic.Legacy,Laws[a.Arts.First(i=>Laws[i].Holders==1)].Name);
+            Think(a,VoiceTopic.Legacy,Laws[a.Arts.First(i=>AwaitingPupil(a,i))].Name);
         }
     }
     void Monthly(Actor a){
         RelationsMonth(a);
         if(a.Encounter!=null||a.BusyField)return;
+        if(a.Step?.Passage!=null&&!a.Moving)return;
         if(a.Act==Meditate&&!CanMeditateHere(a)){
             if(IsPossessed(a))ControlIdle(a);else SeekMeditationGround(a);
             return;
@@ -385,7 +397,11 @@ public sealed partial class World
             if(a.AirStep>=0){a.AirStep=-1;a.AirRatio=0;a.Mode=Way.Road;}
             a.Route=null;a.Footpath=null;a.FourWayLeg=false;a.Entry=a.Exit=0;
             var border=crossed?Passage(a)?.BorderPilot:null;
-            if(crossed)Resolve(a,"抵达");
+            if(crossed){
+                if(!IsPossessed(a)&&Passage(a) is {Mode:Way.Gate,GateId:0}&&HumanMountainGates.Contains(a.Target))
+                    (a.ToX,a.ToY)=MountainReturnFoot(a,a.Target);
+                Resolve(a,"抵达");
+            }
             bool onFoot=!crossed&&a.Step?.Matches(a,Tick-1)==true;
             a.Site=a.Target;a.X=onFoot?landing.X:a.ToX;a.Y=onFoot?landing.Y:a.ToY;a.Target=-1;
             if(Mountains!=null&&IsGreatWild(Area[a.Site])){
@@ -434,7 +450,7 @@ public sealed partial class World
                 var patient=Get(a.VisitWho);
                 if(patient==null||patient.Act!=Heal||patient.RestAfterEscape>0||patient.Mind.Tended||patient.Site!=a.Focus||patient.Until<=Tick+1||
                     Claimed(patient,a)){
-                    if(patient==null)Blocked(a,"伤者已故，停下脚步",Inhibit.Gone,"终究慢了一步，没能见上最后一面。");
+                    if(patient==null||!InConversation(a,patient))Blocked(a,"未能找到伤者",Inhibit.Gone,"不知如今伤势如何了。");
                     else if(patient.Mind.Tended||Claimed(patient,a))
                         Blocked(a,"已有同道相助，不必再赶路",Inhibit.Claimed,"有人照应"+patient.Name+"，我也放心了。");
                     else Blocked(a,"伤者已无须照料，不必再赶路",Inhibit.Gone,patient.Name+"已无大碍，真是万幸。");
@@ -462,8 +478,9 @@ public sealed partial class World
                 if(friend!=null&&friend.Site==a.Site&&!friend.Moving&&Shuns(friend,a.Id)){
                     Decline(friend,a,"拜访");Blocked(a,"对方因旧怨不愿相见",Inhibit.Distrust);return;
                 }
-                if(friend==null||friend.Site!=a.Focus||Solitary(friend)||!Free(friend)){
-                    if(friend==null)Blocked(a,"故友已逝，停下访友的脚步",Inhibit.Gone,"从前一别，竟是永诀。");
+                if(a.Site!=a.Focus){Travel(a,a.Focus,kind,a.Why);return;}
+                if(friend==null||friend.Site!=a.Focus||!InConversation(a,friend)||Solitary(friend)||!Free(friend)){
+                    if(friend==null)Blocked(a,"未能见到故友，停下访友的脚步",Inhibit.Gone,"也不知他如今身在何处。");
                     else if(friend.Site!=a.Focus||friend.Moving)
                         Blocked(a,"故友已离开，暂且停步",Inhibit.Gone,"与"+friend.Name+"错过了，改日再来吧。");
                     else Blocked(a,"故友无暇相见，改日再访",Inhibit.Busy,friend.Name+"正忙，我就不打扰了。");
@@ -518,8 +535,13 @@ public sealed partial class World
             if(kind==Wander&&a.TaskMine>=0&&Mines.TryGetValue(a.TaskMine,out var mine)&&a.Site==mine.Mouth){
                 Set(a,Rest,1,"抵达矿口，准备交班");return;
             }
+            if(kind==Wander&&a.Errand!=FieldErrand.None){FinishErrand(a);return;}
             int calling=a.CallingOn;bool atMarket=a.MarketVisit;
-            Set(a,Rest,a.MountainQuarry!=0?1:IsGreatWild(Area[a.Site])?12:I("stay")*Month*(a.Journey==2?2:1),kind is Visit or Keep?"与故友叙旧后，暂歇于"+Place(a.Site):restText[a.Site]);
+            bool returnedByGate=crossed&&a.NextWild>Tick&&HumanMountainGates.Contains(a.Site);
+            // Let passage steering carry returnees out in different directions
+            // before choosing another shared destination from the gate.
+            Set(a,Rest,returnedByGate?Month:a.MountainQuarry!=0?1:IsGreatWild(Area[a.Site])?12:I("stay")*Month*(a.Journey==2?2:1),
+                returnedByGate?"已还界，走出界门通路":kind is Visit or Keep?"与故友叙旧后，暂歇于"+Place(a.Site):restText[a.Site]);
             if(kind==Wander&&calling!=0&&Get(calling) is {} local&&TimeForCompany(a)&&Receptive(a,Talk)&&
                 local.BuildingUntil<=Tick&&CanMeet(a,local)&&Chance(PersonalChance(78,local,Talk))&&BeginTalk(a,local,3*Month)&&atMarket){
                 a.Why="赶集遇见"+local.Name+"，交流山中见闻";
@@ -561,6 +583,7 @@ public sealed partial class World
         Decide(a);
     }
     void RoadWound(Actor a){
+        if(a.TaskMine>=0&&!a.Seize&&!a.Guard)RestMineRoute(a);
         a.InjuryUntil=Tick+MemorySpan;
         FactOf(a,Deed.Injured,"行路受伤，暂歇于"+Place(a.Site));
         Think(a,VoiceTopic.OldWound);Change(a,-9);

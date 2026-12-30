@@ -11,7 +11,8 @@ public sealed partial class World {
         if(Sects.TryGetValue(site,out var court))return MemberOf(a)==court&&MemberOf(b)==court;
         if(!Wild)return true;
         var map=Maps[Area[site]];int c=Cell(site);
-        if(!map.OpenGround(c)||map.Steps.Contains(c)||map.OccupiedPlots.Contains(c))return false;
+        if(!map.OpenGround(c)||map.Steps.Contains(c)||map.OccupiedPlots.Contains(c)||
+           PassageCell(Area[site],c))return false;
         foreach(var s in Sects.Values)if(Area[s.Site]==Area[site]&&s.Land.Contains(c)&&
             (MemberOf(a)!=s&&!s.Permits.Contains(a.Id)||MemberOf(b)!=s&&!s.Permits.Contains(b.Id)))return false;
         return true;
@@ -72,7 +73,7 @@ public sealed partial class World {
         bool alone=Solitary(a)||Solitary(b)||Shuns(a,b.Id)||Shuns(b,a.Id);
         long apart=Tick-k.LastTogether;
         bool review=Tick/Month%12==a.Id%12;
-        if(!alone&&(review&&(together||k.SharedSite<0)||together&&apart>=6*Month||
+        if(together&&!alone&&(review||apart>=6*Month||
             k.SharedSite>=0&&!CanLodge(k.SharedSite,a,b))){
             int site=ChooseHome(a,b);
             if(site!=k.SharedSite){
@@ -99,8 +100,8 @@ public sealed partial class World {
         Get(k.Mate) is {} b&&Together(a,b)&&!Solitary(a)&&!Solitary(b)&&!Shuns(a,b.Id)&&!Shuns(b,a.Id);
     bool FamilyJourney(Actor a){
         if(a.Family is not {Mate:>0,SharedSite:>=0} k||C("familyReturn")==0||
-            Tick-k.LastTogether<6*Month||a.Mind.Bias[(int)Work.Return]==2||Get(k.Mate) is not {} b||
-            Together(a,b)||Solitary(b)||Shuns(a,b.Id)||Shuns(b,a.Id)||!CanLodge(k.SharedSite,a,b))return false;
+            Tick-k.LastTogether<6*Month||a.Mind.Bias[(int)Work.Return]==2||a.KnowsDeath(k.Mate)||
+            Get(k.Mate) is {} b&&Together(a,b)||Shuns(a,k.Mate)||!ValidSite(k.SharedSite))return false;
         double years=(Tick-k.LastTogether)/(double)Year;
         bool expected=k.ReturnBy>0&&Tick+Month>=k.ReturnBy;
         double desire=C("familyReturn")*(expected?1.45:years<1?.4:1+Math.Min(2,years-1)*.22);
@@ -109,11 +110,11 @@ public sealed partial class World {
         if(a.Site==k.SharedSite){
             // Leave room for ordinary life even if a partner is marooned indefinitely.
             if(!CanMeditateHere(a)||!Chance(PersonalChance(Math.Min(65,desire),a,expected?Keep:Work.Return)))return false;
-            Set(a,Meditate,3*Month,"在共同住处修炼，等候道侣"+b.Name+"归来");
+            Set(a,Meditate,3*Month,"在共同住处修炼，等候道侣"+Who(k.Mate)+"归来");
             return true;
         }
         if(!Chance(PersonalChance(Math.Min(98,desire),a,expected?Keep:Work.Return)))return false;
-        return Go(a,k.SharedSite,(expected?"依约归家":"久别思念"+b.Name)+"，返回"+Place(k.SharedSite));
+        return Go(a,k.SharedSite,(expected?"依约归家":"久别思念"+Who(k.Mate))+"，返回"+Place(k.SharedSite));
     }
     bool TimeForCompany(Actor a)=>!Solitary(a)&&a.BuildingUntil<=Tick&&a.WarReturn==0&&
         a.MountainQuarry==0&&ReadyForOuting(a)&&!IsPossessed(a)&&!IsGreatWild(Area[a.Site]);
@@ -127,8 +128,7 @@ public sealed partial class World {
     }
     Actor? PersonalVisit(Actor a){
         int id=a.Family is {Mate:>0} f?Tick-f.LastTogether>=6*Month?f.Mate:0:a.Beloved;
-        if(id==0||a.Appointment!=null||Get(id) is not {} b||b.Site==a.Site||b.Moving||
-            b.Plan!=null||!Free(b)||!CanMessage(a,b.Site)||Solitary(b)||Shuns(a,id)||Shuns(b,a.Id))return null;
-        return a.Family?.Mate==id||EligiblePair(a,b)?b:null;
+        if(id==0||a.Appointment!=null||!a.KnowsPerson(id)||Get(id) is not {} b||InConversation(a,b)||Shuns(a,id))return null;
+        return b;
     }
 }

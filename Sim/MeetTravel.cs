@@ -14,7 +14,7 @@ public sealed class MeetTrip {
     [JsonIgnore] internal MeetEntry? Entry;
 }
 public sealed partial class Actor {
-    [JsonIgnore] public bool MeetWaiting {get;internal set;}
+    [JsonIgnore] public bool MeetWaiting {get;internal set{field=value;ChangedActivity();}}
 }
 public sealed partial class World {
     public SortedDictionary<int,MeetTrip> MeetTrips=[];
@@ -192,7 +192,7 @@ public sealed partial class World {
         double distance=CellsApart(start.X-x,start.Y-y);
         p.MeetWaiting=false;p.Step=null;p.X=start.X;p.Y=start.Y;
         p.Journey=1;p.Depth=0;p.Pending=-1;p.Focus=site;trip.Leg=leg;
-        Local[p.Site].Remove(p);
+        RemoveLocal(p);
         if(distance<1e-6){
             p.Route=null;p.Footpath=null;p.Leg=null;p.Mode=Way.Road;p.AirStep=-1;p.AirRatio=0;
             p.Site=site;p.Target=-1;p.FromX=p.ToX=x;p.FromY=p.ToY=y;

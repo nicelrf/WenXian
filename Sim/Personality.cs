@@ -30,13 +30,13 @@ public sealed partial class World
             yield return (d.Master!=0?"师嘱 · ":"旧怨 · ")+Who(d.Target)+" · "+d.Title+" · "+d.Status;
         if(a.Child)yield return a.Guardian==0?"等待同地亲友照料":"随"+Who(a.Guardian)+"生活";
         if(a.Wards is {Count:>0} wards)yield return "照看"+wards[0].Name+(wards.Count>1?"等"+wards.Count+"人":"");
-        if(a.Family?.Mate>0&&Get(a.Family.Mate) is {} mate)yield return "道侣 "+mate.Name;
+        if(a.Family?.Mate>0&&!a.KnowsDeath(a.Family.Mate))yield return "道侣 "+Who(a.Family.Mate);
         if(a.Concern!="")yield return a.Concern;
         if(a.GriefUntil>Tick&&a.Teacher!=0)yield return "追念先师"+Who(a.Teacher);
         if(a.InjuryUntil>Tick)yield return a.Act==Work.Heal?"伤势未愈，先歇脚":"旧伤初愈，远行需慎重";
         if(a.Site!=a.Home&&a.Goal==4)yield return "挂念故乡"+Place(a.Home);
-        if(a.Friend>0&&Get(a.Friend)!=null&&a.VisitWho!=a.Friend&&a.Teacher!=a.Friend)yield return "故友 "+Who(a.Friend);
-        if(a.Teacher>0&&Get(a.Teacher)!=null&&a.VisitWho!=a.Teacher)yield return (a.Teacher==a.Friend?"亦师亦友 ":"师门 ")+Who(a.Teacher);
+        if(a.KnowsPerson(a.Friend)&&!a.KnowsDeath(a.Friend)&&a.VisitWho!=a.Friend&&a.Teacher!=a.Friend)yield return "故友 "+Who(a.Friend);
+        if(a.Teacher>0&&!a.KnowsDeath(a.Teacher)&&a.VisitWho!=a.Teacher)yield return (a.Teacher==a.Friend?"亦师亦友 ":"师门 ")+Who(a.Teacher);
     }
     public Choices Inclinations(Actor a){
         double outward=BlendNature(Types[a.Type][0]=='E'?100:0,a.Temper.Social)/100;
@@ -49,12 +49,13 @@ public sealed partial class World
         if(a.Journey!=0||a.Site!=a.Home||a.Left(Tick)<3)far=near=0;
         return new(sit,talk,near,far,walk);
     }
-    bool CloseToTeacher(Actor p,Actor teacher)=>p.Affinity(teacher.Id)>=45||p.History.Any(h=>h.Type==Deed.Learn&&h.Other==teacher.Id);
-    int TeacherLoss(Actor p,Actor teacher)=>(int)Math.Round(I("sad")*(CloseToTeacher(p,teacher)?1:.5));
-    void Mourn(Actor p,Actor teacher){
+    bool CloseToTeacher(Actor p,int id)=>p.Affinity(id)>=45||p.History.Any(h=>h.Type==Deed.Learn&&h.Other==id);
+    int TeacherLoss(Actor p,Actor teacher)=>TeacherLoss(p,teacher.Id);
+    int TeacherLoss(Actor p,int id)=>(int)Math.Round(I("sad")*(CloseToTeacher(p,id)?1:.5));
+    void Mourn(Actor p,Dead teacher,string source){
         p.GriefUntil=Tick+MemorySpan;
-        FactOf(p,Deed.Grief,"闻师"+teacher.Name+"卒",teacher.Id);
-        bool close=CloseToTeacher(p,teacher);
+        FactOf(p,Deed.Grief,source+"师父"+teacher.Name+"辞世",teacher.Id);
+        bool close=CloseToTeacher(p,teacher.Id);
         if(close&&!ImmediateKin(p,teacher.Id))Haunt(p,1,"恩师离世");
         if(!ImmediateKin(p,teacher.Id))Change(p,(int)Math.Round(I("sad")*(close?1:.5)));
         TurningPoint(p,VoiceTopic.Loss);

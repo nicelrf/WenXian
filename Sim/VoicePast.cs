@@ -33,7 +33,7 @@ internal sealed class VoicePast {
     public int Injuries,RoadInjuries,Rescued,Helped,Kills,Demons,Clean,Crossings,Caves,TrialWins,TrialMisses,TrialRecovered;
     public bool Flooded,MasterLost,Gift,StrongHunt;
     public FactTag Promotion,LastKill,LastTrial;
-    public HashSet<int>? FromMaster;
+    public HashSet<int>? FromMaster,Taught;
 
     internal void ReadNew(List<Fact> history){
         for(;Read<history.Count;Read++){
@@ -67,7 +67,7 @@ internal sealed class VoicePast {
                     LastLesson=f.Art;
                     (FromMaster??=new()).Add(f.Art);
                     break;
-                case Deed.Pass when f.Tag==FactTag.Lesson:Passed++;LastTaught=f.Art;break;
+                case Deed.Pass when f.Tag==FactTag.Lesson:Passed++;LastTaught=f.Art;(Taught??=[]).Add(f.Art);break;
                 case Deed.Injured:
                     Injuries++;
                     if(f.Other==0&&f.Tag==FactTag.None)RoadInjuries++;

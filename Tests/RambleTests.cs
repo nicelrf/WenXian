@@ -10,7 +10,8 @@ public sealed partial class World {
             if(!plain){land[c+1]=0;land[c-1]=(byte)Ground.Wood;land[c+64]=(byte)Ground.Peak;}
             var w=new World(418,0,rules,new(rules.Default){
                 ["visitors"]=0,["plunder"]=0,["risk"]=0,["sectChance"]=0,["shopChance"]=0,
-                ["artisanRate"]=0,["disciples"]=0,["expandCost"]=10000,["courtFloor"]=0
+                // The scenery peak must not become a mine mouth with a no-stopping zone.
+                ["mineDensity"]=1000000,["artisanRate"]=0,["disciples"]=0,["expandCost"]=10000,["courtFloor"]=0
             },[Region.Generate(418,0,64,64,pixels:land)]);
             return w;
         }
@@ -36,7 +37,7 @@ public sealed partial class World {
                 Destination=a.Site,Members=[a.Id,b.Id],Route=[a.Site],Stops=[kind],Stop=1,
                 Host=host?.Id??0};
             w.Outings.Add(o);a.Party=b.Party=o;a.Focus=b.Focus=a.Site;
-            w.Link(a,b).Like=w.Link(b,a).Like=62;
+            a.PreviouslyMet(b);w.Link(a,b).Like=w.Link(b,a).Like=62;
             w.Groups();
             w.BeginRamble(o);
             return (w,o,a,b);

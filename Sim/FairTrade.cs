@@ -85,14 +85,11 @@ public sealed partial class World {
         if(!FairsEnabled||Solitary(p)||MemberOf(p)!=null||!ReadyForFair(p)||!CanSetStall(p)||!FairSite(p.Site)||
            NearbyFair(p.Site)||Fairs.Any(f=>f.Host==p.Id))return false;
         var f=new Fair{Site=p.Site,Host=p.Id,Opens=Tick+3*Month};
-        // Start with a friend who actually wants the goods. One friend and
-        // the host cannot open a fair by themselves. Include other known,
-        // willing buyers without reaching strangers or opponents across the map.
+        // Invite from personal contacts. Guests consider the goods after delivery.
         var guests=new List<Actor>();
         foreach(int id in p.Links.Keys){
-            if(Get(id) is not {} q||Solitary(q)||!Friendly(p,q)&&p.Affinity(id)<=0||Shuns(p,id)||Shuns(q,p.Id)||
-               !CanMessage(p,q.Site)||FairInterest(q,p,3*Month)==0||
-               q.Site!=p.Site&&(C("fairVisit")==0||Next(q,p.Site)<0))continue;
+            if(!p.KnowsPerson(id)||Get(id) is not {} q||!Friendly(p,q)&&p.Affinity(id)<=0||Shuns(p,id)||
+               !CanMessage(p,q.Site))continue;
             guests.Add(q);
         }
         if(autonomous&&!guests.Any(q=>Friendly(p,q)))return false;
@@ -215,7 +212,7 @@ public sealed partial class World {
     // Called only at a normal decision point. Learning of a fair never
     // interrupts meditation, conversation, travel or a prior obligation.
     internal bool ConsiderFair(Actor p){
-        if(!FairsEnabled||Fairs.Count==0&&p.Links.Count<2||!ReadyForFair(p))return false;
+        if(!FairsEnabled||Fairs.Count==0&&!p.HasContacts(2)||!ReadyForFair(p))return false;
         bool stocked=CanSetStall(p);
         Fair? best=null;double bestChance=0;
         foreach(var f in Fairs){
@@ -249,7 +246,7 @@ public sealed partial class World {
             double visit=PersonalChance(bestChance,50+.2*(p.Values[3]-50),.40*n.Social+.35*n.Curiosity+.25*n.Courage);
             return Chance(visit)&&Go(p,best.Site,"闻讯赶集，寻访合适的买卖");
         }
-        return stocked&&p.Links.Count>=2&&Chance(PersonalChance(p.Goal==2?9:2,50+.2*(p.Values[7]-50),
+        return stocked&&p.HasContacts(2)&&Chance(PersonalChance(p.Goal==2?9:2,50+.2*(p.Values[7]-50),
             .50*n.Social+.25*n.Candor+.25*n.Drive))&&PlanFair(p,true);
     }
     void EndFair(Fair f){

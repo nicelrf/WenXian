@@ -414,7 +414,7 @@ public partial class Main
             var here=world.MotionAt(a,Math.Min(carry,1));var there=world.MotionAt(mate,Math.Min(carry,1));
             return Bearing(there.X-here.X,there.Y-here.Y,fallback);
         }
-        if(a.Moving||a.Step is {ClearRoad:true}||a.Guardian!=0&&world.Get(a.Guardian) is {Moving:true}||a.Playmate!=0||a.Encounter?.Chase!=null){
+        if(a.Moving||a.Step is {ClearRoad:true} or {Passage:not null}||a.Guardian!=0&&world.Get(a.Guardian) is {Moving:true}||a.Playmate!=0||a.Encounter?.Chase!=null){
             // Outside the committed tick MotionAt returns the original road.
             // Measuring across that boundary made a landing pilot turn first
             // toward the road and then back toward the next actual footfall.

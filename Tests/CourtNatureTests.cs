@@ -19,7 +19,7 @@ public sealed partial class World {
             var map=Region.Generate(315,0,width,width,pixels:land);
             if(mountain)map.Manual.Add(new(mid-1,mid,1,1));
             return new(seed,0,rules,new(rules.Default){["visitors"]=0,["shopChance"]=0,["artisanRate"]=0,
-                ["stipend"]=0,["insight"]=0,["warParty"]=24,["warRelief"]=0},[map]);
+                ["insight"]=0,["warParty"]=24,["warRelief"]=0},[map]);
         }
         Actor Born(World w,int cell,string names,int type=0,bool promote=true){
             var p=w.SpawnAt(0,cell,new BirthPlan{Roots=1,Goal=0,Type=type,NatureIds=Keys(names),

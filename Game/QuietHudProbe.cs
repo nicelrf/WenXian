@@ -51,7 +51,7 @@ public partial class Main {
                         ["visitors"]=0,["insight"]=0,["shopChance"]=0,["sectChance"]=0,["artisanRate"]=0,
                         ["risk"]=0,["concede"]=0,["raidKill"]=100,["feudKill"]=100,["disabilityRate"]=100,
                         ["mindPMalice"]=4,["harmChance"]=10,["raidRate"]=100,["fleePace"]=10,
-                        ["mindPRevenge"]=4,["take"]=1,["stipend"]=0,["evadeWill"]=0
+                        ["mindPRevenge"]=4,["take"]=1,["evadeWill"]=0
                     },[Region.Generate(418,0,96,96),Region.Generate(418,1,96,96)]);
                     EnterWorld();Speed(0);toastLife=0;
                     int site=world.LandSpot(1);

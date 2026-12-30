@@ -18,7 +18,9 @@ public sealed partial class World {
             if(count==ids.Length||inspected++>=16)break;
             if((b.Trust>=30||b.Like>=45||b.Memories!=null)&&!ids[..count].Contains(id))ids[count++]=id;
         }
-        return count;
+        int known=0;
+        for(int i=0;i<count;i++)if(a.KnowsPerson(ids[i]))ids[known++]=ids[i];
+        return known;
     }
     bool Dying(Actor a)=>a.Left(Tick)<=Math.Min(3,I("legacy"));
     bool PossibleStudent(Actor master,Actor pupil){
@@ -26,11 +28,8 @@ public sealed partial class World {
             if(CanStudy(pupil,Laws[id]))return true;
         return false;
     }
-    bool CanCall(Actor a,Actor p)=>!Shuns(a,p.Id)&&p.Site!=a.Site&&p.Plan==null&&!p.Mind.Interrupted&&p.Alert==null&&
-        (Receptive(p,Keep)||RestingForLetter(p,Keep))&&CanMessage(a,p.Site)&&Next(p,a.Site)>=0;
-    bool ExpeditionCandidate(Actor a,Actor p,int site)=>p!=a&&!Shuns(a,p.Id)&&p.Plan==null&&p.Alert==null&&
-        !p.Mind.Interrupted&&(Receptive(p,Keep)&&Receptive(p,Explore)||RestingForLetter(p,Keep)&&RestingForLetter(p,Explore))&&CanMessage(a,p.Site)&&
-        (p.Site==site||Next(p,site)>=0);
+    bool CanCall(Actor a,Actor p)=>KnownGuest(a,p)&&!Shuns(a,p.Id)&&!InConversation(a,p)&&CanMessage(a,p.Site);
+    bool ExpeditionCandidate(Actor a,Actor p,int site)=>KnownGuest(a,p)&&p!=a&&!Shuns(a,p.Id)&&CanMessage(a,p.Site);
     void SocialChoices(Actor a,MindFrame f,Actor? patient,Inhibit trip){
         var m=a.Mind;
         if(patient!=null){
@@ -55,8 +54,8 @@ public sealed partial class World {
             bool teaching=false;
             foreach(int id in a.Pupils){
                 if(Get(id) is not {} p||!CanCall(a,p))continue;
-                bool lesson=PossibleStudent(a,p)&&Receptive(p,Learn)&&a.Mind.Bias[(int)Teach]!=2;
-                double score=(lesson?250:0)+a.Affinity(id)+Gratitude(p,a.Id)-Doubt(a,id);
+                bool lesson=a.Arts.Count>0&&a.Mind.Bias[(int)Teach]!=2;
+                double score=(lesson?250:0)+a.Affinity(id)+Gratitude(a,id)-Doubt(a,id);
                 if(score<0||teaching&&!lesson)continue;
                 if(f.Disciple==0||lesson&&!teaching||score>best+(teaching?gap:0)){
                     teaching=lesson;best=score;f.Disciple=id;
@@ -74,7 +73,7 @@ public sealed partial class World {
             Span<int> ids=stackalloc int[12];int count=Contacts(a,ids);
             for(int i=0;i<count;i++){
                 var p=Get(ids[i]);if(p==null||!ExpeditionCandidate(a,p,f.Ruin))continue;
-                double score=10+a.Affinity(p.Id)+p.Rank*8+Gratitude(a,p.Id)-Doubt(a,p.Id);
+                double score=10+a.Affinity(p.Id)+(CanJudgeRank(a,p)?p.Rank*8:0)+Gratitude(a,p.Id)-Doubt(a,p.Id);
                 if(score>best){best=score;f.Companion=p.Id;}
             }
         }
@@ -102,6 +101,12 @@ public sealed partial class World {
                 throw new InvalidDataException("归门记录异常");
             return;
         }
+        if(!a.KnowsPerson(m.Host)||!KnownId(m.Host))throw new InvalidDataException("邀约双方未相识");
+        if(m.Depart==0&&!m.Received){
+            if(a.Act!=m.Purpose||m.Reply<=Tick||a.Moving||m.Purpose==Summon&&(a.Site!=m.Site||b!=null&&b.Teacher!=a.Id))
+                throw new InvalidDataException("在途邀约不符");
+            return;
+        }
         if(b==null||b.Plan!=null||a.Act!=m.Purpose||m.Purpose==Summon&&(a.Site!=m.Site||b.Teacher!=a.Id)||
             (m.Depart==0?m.Reply<=Tick||a.Moving||b.Moving:
                 m.Depart>Tick||m.Meet<m.Depart||m.Expires<m.Meet||b.Act!=Keep||b.Focus!=m.Site))
@@ -111,16 +116,15 @@ public sealed partial class World {
     void StartJoint(Actor a,MindFrame f,Work purpose,Terms? terms=null){
         bool summon=purpose==Summon;
         var b=Get(summon?f.Disciple:f.Companion)!;
-        if(Solitary(a)||Solitary(b)){Halt(a,"心魔未平，改日再约");return;}
+        if(Solitary(a)||!KnownGuest(a,b)){Halt(a,"此番未能相邀");return;}
         int site=summon?a.Site:f.Ruin;
         int delay=a.Site==b.Site?1:(I("messageWait")+(Area[a.Site]!=Area[b.Site]?1:0))*Month+LetterLag(a,b,Tick);
         bool last=summon&&Dying(a);
         string task=a.Arts.Count>0?"温习功法":"凝神吐纳";
         var note=new Invitation(a.Id,b.Id,site,Tick+delay,task,Purpose:purpose,Art:summon?-1:f.Relic,Last:last,Terms:summon?Terms.Unspecified:terms??Offer(a,b));
-        a.Invitation=b.Incoming=f.Plan=note;
-        PackStall(b);
+        a.Invitation=f.Plan=note;
         a.Target=-1;a.Focus=site;
-        string reason=summon?(last?"余寿将尽，传讯召弟子归来":PossibleStudent(a,b)?"召"+b.Name+"归来受业":
+        string reason=summon?(last?"余寿将尽，传讯召弟子归来":a.Arts.Count>0?"召"+b.Name+"归来受业":
             "挂念弟子，召"+b.Name+"归来一叙"):"邀"+b.Name+"同探"+Place(site)+"，"+Agreement(note.Terms);
         Set(a,purpose,delay,reason+"，先"+task);
         FactOf(a,Deed.Petition,reason,b.Id,note.Art);
@@ -137,10 +141,9 @@ public sealed partial class World {
         Defer(a,m.Purpose,Inhibit.Broken);
         if(m.Depart>0)Defer(b,Keep,Inhibit.Broken);
         foreach(var p in new[]{a,b}){
-            if(p==cause)continue;
-            if(p.OnDuty)Halt(p,reason+"，另作打算");
-            if(m.Purpose==Summon&&cause==a&&a.End<=Tick)React(p,"竟没能赶上见师父最后一面。");
-            else React(p,reason+"，这次相约只好作罢。");
+            if(p==cause||p==b&&m.Depart==0&&!m.Received)continue;
+            if(p.OnDuty)Halt(p,"未能如约会合，另作打算");
+            React(p,"未能如约会合，这次相约只好作罢。");
         }
     }
     void StopJoint(Actor a,Invitation m,string reason){
@@ -162,6 +165,10 @@ public sealed partial class World {
     void AnswerJoint(Actor a,Invitation m,bool answered=false){
         var b=Get(m.Host);
         if(a.Mind.Interrupted||Solitary(a)){CancelJoint(m,a,"另有急事");a.Act=Rest;Decide(a);return;}
+        if(b!=null&&b.Plan==null&&b.Party==null&&b.Alert==null&&!b.Moving&&Free(b)&&CanMessage(a,b.Site)&&CanMessage(b,a.Site)){
+            a.Invitation=b.Incoming=m=m with{Received=true};
+            PackStall(b);
+        }
         if(b==null||b.Incoming!=m||!IsPossessed(a)&&a.Mind.Bias[(int)m.Purpose]==2||
             m.Purpose==Invite&&(!RelicOpen(m)||!IsPossessed(a)&&a.Mind.Bias[(int)Explore]==2||!CanStudy(a,Laws[m.Art]))){
             StopJoint(a,m,m.Purpose==Invite?"遗迹或行程已有变化":"此次召集未成");return;
@@ -209,7 +216,7 @@ public sealed partial class World {
     // return order. They do not reserve the teacher or receive a second lesson.
     void CallOthers(Actor a,Actor main,Invitation first){
         foreach(int id in a.Pupils){
-            if(id==main.Id||Get(id) is not {} p||!CanCall(a,p)||!WillJoin(a,p,first))continue;
+            if(id==main.Id||Get(id) is not {} p||p.Plan!=null||p.Party!=null||!CanCall(a,p)||!WillJoin(a,p,first))continue;
             long eta=EstimateArrival(p,a.Site,a.End);
             if(eta<0||eta>=a.End)continue;
             var order=first with{Guest=p.Id,Host=a.Id,Meet=eta,Expires=a.End-1,Extra=true};

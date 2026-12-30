@@ -10,6 +10,7 @@ public sealed partial class World {
     }
     public string EditBond(Actor p,Actor q,DivineBond d){
         if(DivinePair(p,q) is {Length:>0} denied)return denied;
+        if(!KnownGuest(p,q))return "须两人当面交谈相识后，才能调整交情";
         if(d.Like is <-100 or >100||d.Trust is <-100 or >100||d.PeerLike is <-100 or >100||d.PeerTrust is <-100 or >100)
             return "好感和信任须在 −100 到 100 之间";
         if(p.Links.TryGetValue(q.Id,out var a)&&q.Links.TryGetValue(p.Id,out var b)&&
@@ -28,6 +29,8 @@ public sealed partial class World {
     public string EditTie(Actor p,Actor q,DivineTie action){
         if(DivinePair(p,q) is {Length:>0} denied)return denied;
         if(p.Child||q.Child)return "双方成年后方可更改师承和姻缘";
+        if(action is DivineTie.Study or DivineTie.Teach or DivineTie.Pair or DivineTie.Admire&&!KnownGuest(p,q))
+            return "须两人当面交谈相识后，才能指定关系";
         if(action is DivineTie.Study or DivineTie.Teach){
             var (master,pupil)=action==DivineTie.Study?(q,p):(p,q);
             if(master.Family?.Mate==pupil.Id)return "道侣不可结为师徒";

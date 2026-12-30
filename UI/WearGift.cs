@@ -15,7 +15,7 @@ public partial class Main {
         if(q.Family?.Father==p.Id||q.Family?.Mother==p.Id)return "子女";
         if(q.Teacher==p.Id)return "弟子";
         if(p.Teacher==q.Id)return "师父";
-        if(p.Links.ContainsKey(q.Id))return "相识";
+        if(p.KnowsPerson(q.Id))return "相识";
         return "同地";
     }
     void OpenGift(Actor p,Wearable item){

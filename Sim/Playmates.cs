@@ -115,6 +115,11 @@ public sealed partial class World {
         }
     }
     void MeetChild(Actor p,Actor q){
+        if(!p.KnowsPerson(q.Id)){
+            if(!Converse(p,q))return;
+            FactOf(p,Deed.Meet,"与"+q.Name+"互通姓名",q.Id,personal:true);
+            FactOf(q,Deed.Meet,"与"+p.Name+"互通姓名",p.Id,personal:true);
+        }
         var bond=Link(p,q);
         if(bond.ChildhoodMeetings>=FriendsAfter)return;
         bond.ChildhoodMeetings++;
@@ -131,7 +136,7 @@ public sealed partial class World {
     // Only adults enter the visit and invitation system.
     void RememberPlaymates(Actor p){
         foreach(var (id,bond) in p.Links){
-            if(bond.ChildhoodMeetings<FriendsAfter||Get(id) is not {Child:false} q)continue;
+            if(bond.Talked==null||bond.ChildhoodMeetings<FriendsAfter||Get(id) is not {Child:false} q)continue;
             if(p.Friend==0||p.Affinity(p.Friend)<bond.Like)p.Friend=q.Id;
             if(q.Friend==0||q.Affinity(q.Friend)<q.Affinity(p.Id))q.Friend=p.Id;
             if(EligiblePair(p,q)){ReconsiderInterest(p,q);ReconsiderInterest(q,p);}

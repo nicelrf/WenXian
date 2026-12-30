@@ -141,9 +141,9 @@ public sealed partial class World {
         if(a.Ties?.Cases is not {} matters)return;
         foreach(var d in matters){
             if(!d.Active)continue;
-            if(Get(d.Target) is not {} other){Close(a,d,Response.Ended,"故人已逝，旧事至此为止");continue;}
-            if(d.PersonalFeud&&d.Known<=Tick)ConsiderFriends(a,other,d);
-            if(d.Master!=0&&Get(d.Master)!=null)continue;
+            if(a.KnowsDeath(d.Target)){if(!d.Travelling)Close(a,d,Response.Ended,"故人已逝，旧事至此为止");continue;}
+            if(Get(d.Target)==null)continue;
+            if(d.Master!=0&&!a.KnowsDeath(d.Master))continue;
             if(d.State==Response.Deferred&&Tick>=d.Next&&d.Master!=0&&d.Attempts==0)
                 DecideWish(a,d,true);
         }
@@ -158,19 +158,20 @@ public sealed partial class World {
         Dispute? best=null;
         foreach(var d in ties.Cases){
             if(!d.Active)continue;
-            if(d.Next>Tick||d.Master!=0&&Get(d.Master)!=null){
-                f.Stakes??=(d.Master!=0?"师嘱":"旧事")+" · "+Who(d.Target)+d.Title+"，"+(d.Master!=0&&Get(d.Master)!=null?"师父尚在，待日后再议。":"且待时机。");
+            if(d.Next>Tick||d.Master!=0&&!a.KnowsDeath(d.Master)){
+                f.Stakes??=(d.Master!=0?"师嘱":"旧事")+" · "+Who(d.Target)+d.Title+"，"+(d.Master!=0&&!a.KnowsDeath(d.Master)?"尚未收到师父的确讯，待日后再议。":"且待时机。");
                 f.Stops[(int)Revenge]=f.Stops[(int)Reconcile]=(byte)Inhibit.WaitingTurn;
                 continue;
             }
             if(best==null||best.Severity<d.Severity)best=d;
         }
-        if(best==null||Get(best.Target) is not {} other)return;
+        if(best==null||a.KnowsDeath(best.Target))return;
+        var other=Get(best.Target);
         f.Case=best;
-        double thanks=Gratitude(a,other.Id,out var due);
-        bool debt=due!=null,weak=a.Rank<other.Rank;
+        double thanks=Gratitude(a,best.Target,out var due);
+        bool debt=due!=null,weak=other!=null&&CanJudgeRank(a,other)&&a.Rank<other.Rank;
         double anger=25+best.Severity*23+(best.Master!=0?30:0);
-        double forgive=28+a.Affinity(other.Id)*.4+thanks*2+
+        double forgive=28+a.Affinity(best.Target)*.4+thanks*2+
             (a.Left(Tick)<4?65:0)+(best.Severity<=2?60:0);
         if(best.Proof is {} proof){
             // Disposition already blends the actor's axes and acquired temperament in the decision frame.
@@ -194,8 +195,8 @@ public sealed partial class World {
                 f.Priority[(int)Revenge]==3&&f.Priority[(int)Reconcile]==2)f.Priority[(int)Reconcile]=3;
         Put(f,Revenge,anger,best.State==Response.Mediate?Inhibit.WaitingTurn:Inhibit.Open);
         Put(f,Reconcile,forgive);
-        f.Stakes=(best.Cause==Offense.Blood?FeudDetail(a,best):best.Master==0?"亲历":Who(best.Master)+"遗愿")+" · "+other.Name+best.Title+
-            (best.Art<0?"":"《"+Laws[best.Art].Name+"》")+"。"+(debt?"此人亦有"+Owed(a,other.Id)!.Title+"。":"")+
+        f.Stakes=(best.Cause==Offense.Blood?FeudDetail(a,best):best.Master==0?"亲历":Who(best.Master)+"遗愿")+" · "+Who(best.Target)+best.Title+
+            (best.Art<0?"":"《"+Laws[best.Art].Name+"》")+"。"+(debt?"此人亦有"+Owed(a,best.Target)!.Title+"。":"")+
             (reaction==null?"":$"得知{Who(reaction.Friend)}与对方交好，{reaction.Stance.Title}。")+
             (weak?"对方境界更高。":best.Support>0?Who(best.Support)+"愿联名追问。":best.Attempts>0?"已暂忍一回。":"");
     }
@@ -208,16 +209,22 @@ public sealed partial class World {
         d.Travelling=false;
         CountTrip(a);
         if(Get(d.Target)==null){
-            Close(a,d,Response.Ended,"到访才知对方已逝");
-            Halt(a,"旧事已了");return;
+            if(a.KnowsDeath(d.Target))Close(a,d,Response.Ended,"已知对方辞世");
+            else d.Next=Tick+Year;
+            Halt(a,"此行未见其人");return;
         }
         ResolveDispute(a,d,Revenge);
     }
     void ResolveDispute(Actor a,Dispute d,Work k){
         var b=Get(d.Target);
-        if(b==null||!d.Active){WaitAfter(a,k,Inhibit.Gone,"旧事已了");return;}
+        if(!d.Active||a.KnowsDeath(d.Target)){WaitAfter(a,k,Inhibit.Gone,"旧事已了");return;}
+        if(b==null){
+            if(k==Reconcile)Close(a,d,Response.Forgiven,"自行放下旧怨");
+            else {d.Next=Tick+Year;d.State=Response.Deferred;}
+            Set(a,k,Month,k==Reconcile?"不再追究旧事":"未能联系上"+Who(d.Target)+"，改日再寻");return;
+        }
         bool face=Free(b)&&b.End>Tick&&(d.Proof!=null&&Wild?
-            OnMap(a)>=0&&OnMap(a)==OnMap(b)&&IndoorAt(b)==null&&SeesRobbery(a,b):a.Site==b.Site);
+            OnMap(a)>=0&&OnMap(a)==OnMap(b)&&IndoorAt(b)==null&&SeesRobbery(a,b):InConversation(a,b));
         bool wish=d.Master!=0;
         string subject=d.Cause==Offense.Blood?"欲为"+Who(d.Proof!.Victim)+"报仇，":(wish?"遵师嘱，追问":"因")+d.Title+"之事，";
         // Travel to a known place, never to an unseen actor's current coordinates.
@@ -243,7 +250,7 @@ public sealed partial class World {
             Close(a,d,Response.Forgiven,face?"当面言和":"不再追究");
             SettledGrudge(a,b,d,face);
         }else{
-            bool weak=b.Rank>a.Rank+(d.Support>0?1:0);
+            bool weak=CanJudgeRank(a,b)&&b.Rank>a.Rank+(d.Support>0?1:0);
             double caution=weak?70:0;
             bool hold=!face||!IsPossessed(a)&&weak&&Chance(PersonalChance(Math.Min(caution,95),50,(a.Temper.Prudence+100-a.Temper.Courage)/2));
             if(hold&&d.Attempts==0){
@@ -274,6 +281,7 @@ public sealed partial class World {
                 Set(a,k,Month,"尚无交手机会，等候时机");return;
             }
             if(!hold){
+                if(d.Cause!=Offense.Blood)Converse(a,b);
                 if(wish&&d.Art>=0&&b.History.Any(e=>e.Type==Deed.Restitution&&e.Other==d.Master&&e.Art==d.Art&&e.Tick>=d.Origin)){
                     Close(a,d,Response.Ended,"得知旧法已补还师门");
                     Set(a,k,Month,"已当面核实，师门旧事了结");Reward(a,k);return;
@@ -323,6 +331,11 @@ public sealed partial class World {
             }
             else{
                 if(a.Friend==b.Id)a.Friend=0;
+                if(!a.KnowsPerson(b.Id)){
+                    if(a.Links.TryGetValue(b.Id,out var old))BreakTrust(old);
+                    Close(a,d,Response.Severed,"追索未成，今后避开此人");
+                    Reward(a,k);Set(a,k,Month,why+"，不愿再见此人");return;
+                }
                 BreakTrust(Link(a,b));
                 Close(a,d,Response.Severed,(hold?face?"势弱未能追索":"久未能追索":"当面质问无果")+"，就此断交");
                 why+="，断交";

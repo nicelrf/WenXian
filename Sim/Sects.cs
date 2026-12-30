@@ -41,7 +41,7 @@ public sealed partial class World {
             if(s.Roster.Add(p.Id)){s.Joined.Add(p.Id,Tick);p.Belonging=I(founding?"foundLoyalty":"joinLoyalty");}
             if(room?.Kind==Hall.Elder)s.Elders.Add(p.Id);
             p.CaveHome=room==null&&(p.Id!=s.Leader||s.Declining)&&p.Cave>=0;
-            foreach(var n in s.Intel.Values)LearnMine(p,n);
+            if(!p.Moving&&p.Site==s.Site)foreach(var n in s.Intel.Values)LearnMine(p,n);
             SyncHome(p);return;
         }
         p.Home=s.Site;if(!p.Moving&&p.Site==s.Site)p.Journey=0;

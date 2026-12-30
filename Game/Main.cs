@@ -111,6 +111,7 @@ public partial class Main : Node2D
             Directory.CreateDirectory(capture);
             saveRoot=System.IO.Path.Combine(capture,"fixture");
             Directory.CreateDirectory(saveRoot);
+            measureSavedCalendar=command=="play"&&OS.GetCmdlineUserArgs().Contains("--measure-saved-calendar");
             if(command is not ("narrow" or "two-way" or "ramble-10000" or "ramble-switch" or "fps-settings"))Engine.MaxFps=command is "battle-pace" or "bench" or "scale" or "crowd" or "arrival" or "play" or "map-resources" or "command-hud" or "possess-live"?60:30;
         }
         GetWindow().SizeChanged+=ResizeDisplay;
@@ -311,23 +312,28 @@ public partial class Main : Node2D
         return edit;
     }
     readonly Dictionary<int,(Action<string> change,Action<string>? submit)> handlers=new();
+    ulong previousProcessAt;
     public override void _Process(double delta){
         if(!running)return;
+        ulong now=Time.GetTicksUsec();
+        // Slow render frames can cap Godot's delta. The high speed clock uses elapsed wall time.
+        double wallDelta=previousProcessAt==0?delta:(now-previousProcessAt)/1e6;
+        previousProcessAt=now;
         UpdateMusic(delta);
         // An invisible window can skip its canvas callback.
         if(scheduledSteps>=0)ReleaseTimeline();
-        if(!ReadTimeline(ref delta))return;
+        if(!ReadTimeline(ref delta,ref wallDelta))return;
         if(mapJob!=null){PollMapJob();return;}
         if(arrivingMap!=null){
             PollMapTransition();
-            if(mapJob==null&&running)AdvanceWorldFrame(delta);
+            if(mapJob==null&&running)AdvanceWorldFrame(delta,wallDelta);
             // The traveller kept moving while the terrain was loading. Use
             // the current foot for the very first uncovered frame as well.
             if(!MapBusy&&world.Get(following) is {} traveler&&world.OnMap(traveler)==current)
                 Track(traveler);
             return;
         }
-        if(BeginMapTransition()){AdvanceWorldFrame(delta);return;}
+        if(BeginMapTransition()){AdvanceWorldFrame(delta,wallDelta);return;}
         toastLife-=delta;uiAge+=delta;
         if(lifeEnabled&&(view==Page.Home||view==Page.Game&&speed>0))lifeClock+=Math.Min(delta,.1);
         if(view==Page.Armory&&demonstration!=null&&!posePaused){
@@ -342,6 +348,7 @@ public partial class Main : Node2D
                 case "display":DisplayProbe();break;
                 case "fps-settings":FrameRateProbe();break;
                 case "speed-settings":SpeedSettingsProbe();break;
+                case "speed-throughput":SpeedThroughputProbe();break;
                 case "population-limit":PopulationLimitProbe();break;
                 case "setup-ui":SetupUiProbe();break;
                 case "folio":FolioTest();break;
@@ -351,7 +358,7 @@ public partial class Main : Node2D
                 case "bonds":BondsTest();break;
                 case "life":LifeLedgerTest();break;
                 case "friend-conflict":FriendConflictTest();break;
-                case "play":break; // Normal controls with an isolated save directory.
+                case "play":if(measureSavedCalendar)SavedCalendarProbe();break;
                 case "history":HistoryTest();break;
                 case "origins":OriginTest();break;
                 case "innate":InnateTest();break;
@@ -417,6 +424,7 @@ public partial class Main : Node2D
                 case "mountain-gates":MountainGateProbe();break;
                 case "gate-sweep":GateSweep();break;
                 case "mountain-life":MountainLifeProbe();break;
+                case "valley":ValleyProbe();break;
                 case "patrols":PatrolProbe();break;
                 case "trio-unarmed":
                 case "trio-care":
@@ -435,6 +443,8 @@ public partial class Main : Node2D
                 case "wild-life":case "life-film":case "life-bench":WildLifeTest();return;
                 case "art":ArtTest();break;
                 case "settlement":SettlementTest();break;
+                case "livelihood":LivelihoodProbe();break;
+                case "passages":PassageProbe();break;
                 case "spear-trial":SpearPracticeProbe();break;
                 case "sect-arrays":ArrayProbe();break;
                 case "entry-cave":case "entry-gift":case "entry-intro":case "entry-trade":case "entry-array":EntryProbe();break;
@@ -516,10 +526,10 @@ public partial class Main : Node2D
             // A viewport event injected above can start a save after this
             // frame's first job check. Keep the encoder's world frozen.
             if(MapBusy)return;
-            if(BeginMapTransition()){AdvanceWorldFrame(delta);return;}
+            if(BeginMapTransition()){AdvanceWorldFrame(delta,wallDelta);return;}
         }
         OpenGreeting();
-        AdvanceWorldFrame(delta);
+        AdvanceWorldFrame(delta,wallDelta);
         SyncArena();
         if(view is Page.Game or Page.Brush){
             V movement=new((Input.IsKeyPressed(Key.D)?1:0)-(Input.IsKeyPressed(Key.A)?1:0),(Input.IsKeyPressed(Key.S)?1:0)-(Input.IsKeyPressed(Key.W)?1:0));
@@ -541,16 +551,18 @@ public partial class Main : Node2D
              zoom>=.6f&&visibleFighters.Count>0&&(world.ActiveDuels.Count>0||world.Openings!=null));
         if(UseTimeline||animateMap||uiAge>=.032||view==Page.Armory&&demonstration!=null&&!posePaused){uiAge=0;QueueRedraw();}
     }
-    void AdvanceWorldFrame(double delta){
+    void AdvanceWorldFrame(double delta,double wallDelta){
         if(view==Page.Game&&speed>0||view==Page.Sea&&seaRunning){
             UpdatePossessionInput();
-            carry+=delta*World.TickRate*(view==Page.Sea?resume:speed);
-            int n=Math.Min(120,(int)carry);
+            int rate=view==Page.Sea?resume:speed;
+            bool accelerated=AcceleratedRate(rate);
+            carry+=(accelerated?wallDelta:delta)*World.TickRate*rate;
+            int n=(int)Math.Min(120,carry);
             if(tappedDirection!=Vector2I.Zero)n=Math.Min(n,1);
             if(UseTimeline){
                 // The drawing thread owns the model until the scene is submitted.
                 // Include every elapsed tick, even if the previous month ran long.
-                scheduledSteps=Math.Min(n,speed>=DefaultSpeedLimit?Math.Max(8,speed):4);
+                scheduledSteps=accelerated?n:Math.Min(n,speed>=DefaultSpeedLimit?Math.Max(8,speed):4);
                 pendingCarry=carry;
                 phase=carry=Math.Clamp(carry-World.TickRate*speed/60d,0,1);
                 n=0;

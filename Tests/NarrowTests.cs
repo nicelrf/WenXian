@@ -18,15 +18,11 @@ static class NarrowTests {
         var w=Create(rules,16);
         var post=w.SpawnAt(0,Row*Size+128);
         post.Until=5000;
-        var at=w.Where(post);
-        var goals=w.People.Take(16).Select(p=>p.Target).ToArray();
-        bool ended=false;
-        for(int t=0;t<450;t++){
-            w.Advance(1);
-            if(w.Where(post)!=at)throw new Exception("stationary guard displaced");
-            if(w.People.Take(16).Where((a,i)=>a.Target!=goals[i]).Any()){ended=true;break;}
-        }
-        check(ended,"a sealed bridge still expires without pushing the guard");
+        var at=w.MotionAt(post);
+        check(w.InPassage(0,at.X,at.Y),"natural one-cell bridge is a through route");
+        w.Advance(450);
+        var clear=w.MotionAt(post);
+        check(!w.InPassage(0,clear.X,clear.Y),"idle guard clears the natural bridge and both approaches");
     }
     public static void Run(Rules rules,int count,int ticks,int pace10,int report,int require,int save,bool packed){
         var clock=Stopwatch.StartNew();

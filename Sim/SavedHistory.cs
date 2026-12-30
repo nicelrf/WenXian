@@ -69,6 +69,9 @@ internal static class SavedHistory
             var p=world.People[i];
             if(histories[i].Id!=p.Id)throw new InvalidDataException("生平归属不符");
             p.History=histories[i].Facts;
+            // The decoder interleaves feet with the entire inventory of
+            // each person. Place the live segments together for dense scans.
+            if(histories.Count>=1000&&p.Step is {} step)p.Step=step.Copy();
         }
         return world;
     }

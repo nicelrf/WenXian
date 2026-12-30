@@ -81,7 +81,7 @@ public sealed partial class World {
         int cells=map.LandSize(Cell(site)),residents=People.Count(p=>!p.Moving&&SameLand(site,p.Site));
         return Math.Min(I("densityMax"),(int)(residents*100L/Math.Max(1,cells)/I("densityStep"))*I("densityYears"));
     }
-    bool Fond(Actor p,Actor q)=>p.Links.TryGetValue(q.Id,out var link)&&link.Like>=I("fond")&&link.Trust>=I("trustPair");
+    bool Fond(Actor p,Actor q)=>p.Links.TryGetValue(q.Id,out var link)&&link.Talked!=null&&link.Like>=I("fond")&&link.Trust>=I("trustPair");
     bool AvailableForFamily(Actor p)=>Free(p)&&p.Plan==null&&p.Alert==null&&p.End>Tick&&
         p.Act is not (Court or Raise or Calm or Revenge or Reconcile);
     Inhibit FamilyBlock(Actor a,Actor? b,Work k){
@@ -89,13 +89,14 @@ public sealed partial class World {
         if(a.Child||b?.Child==true)return Inhibit.Young;
         if(k==Court&&a.Family?.Mate>0)return Inhibit.AlreadyPaired;
         if(k==Raise&&a.Family?.Mate is not >0)return Inhibit.NoPair;
-        if(b==null||b==a)return k==Raise?Inhibit.Bereaved:Inhibit.NoPair;
-        if(k==Court&&(b.Family?.Mate>0||b.Teacher==a.Id||a.Teacher==b.Id||!Fond(a,b)))return Inhibit.NoPair;
+        if(b==null||b==a)return k==Raise?a.KnowsDeath(a.Family!.Mate)?Inhibit.Bereaved:Inhibit.Apart:Inhibit.NoPair;
+        if(k==Court&&!Fond(a,b))return Inhibit.NoPair;
         if(k==Raise&&(a.Family?.Mate!=b.Id||b.Family?.Mate!=a.Id))return Inhibit.NoPair;
         if(PopulationFull)return Inhibit.Full;
         if(k==Raise&&Tick<NextChild(a.Family!))return Inhibit.FamilyWait;
-        if(a.Site!=b.Site||b.Moving)return k==Raise?Inhibit.NotTogether:a.Appointment?.Peer==b.Id?
+        if(!InConversation(a,b))return k==Raise?Inhibit.NotTogether:a.Appointment?.Peer==b.Id?
             Inhibit.Appointed:CanMessage(a,b.Site)?Inhibit.Apart:Inhibit.Unreachable;
+        if(k==Court&&(b.Family?.Mate>0||b.Teacher==a.Id||a.Teacher==b.Id))return Inhibit.NoPair;
         if(a.Moving||Solitary(a)||Solitary(b)||a.Act is Heal or Retreat or Aid or Learn or Teach||a.Plan!=null||a.Alert!=null||!AvailableForFamily(b)||b.TalkWith!=0)return Inhibit.Busy;
         if(Shuns(a,b.Id)||Shuns(b,a.Id))return Inhibit.Distrust;
         if(Woman(a.Id)==Woman(b.Id)||k==Court&&Related(a.Id,b.Id))return Inhibit.Kinship;

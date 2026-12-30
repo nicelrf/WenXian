@@ -3,7 +3,8 @@ using System.Text.Json.Serialization;
 namespace WenXian.Sim;
 
 public sealed partial class Actor {
-    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool InRealm;
+    [field:JsonInclude,JsonPropertyName("inRealm"),JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonIgnore,JsonPropertyName(nameof(InRealm))] public bool InRealm {get;set{field=value;ChangedActivity();}}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int MendedRoots;
 }
 
@@ -157,14 +158,14 @@ public sealed partial class World {
         if(p.Site!=r.Site&&!Go(p,r.Site,"前往"+r.Name+"，须在封门前抵达"))return false;
         r.Seen.Add(p.Id);r.Considered.Add(p.Id);r.Letters.Remove(p.Id);
         if(p.Moving){
-            Local[p.Site].Remove(p);r.Travellers.Add(p.Id);
+            RemoveLocal(p);r.Travellers.Add(p.Id);
             FactOf(p,Deed.Expedition,"启程探访"+Place(r.Site)+"的"+r.Name);
         }else AdmitTrial(p,r);
         return true;
     }
     void AdmitTrial(Actor p,SecretRealm r){
         var t=new Trial{Person=p.Id,Entered=Tick,Ward=true};
-        r.Trials.Add(p.Id,t);p.InRealm=true;Local[p.Site].Remove(p);
+        r.Trials.Add(p.Id,t);p.InRealm=true;RemoveLocal(p);
         // Entering the gate ends every sighting even though the map cell stays
         // fixed. Waiting for the next movement would reroll sightings on load.
         foreach(int id in p.Observers.Keys)Get(id)?.Pierced.Remove(p.Id);

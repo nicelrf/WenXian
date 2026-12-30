@@ -41,7 +41,7 @@ public partial class Main {
             kinds.Split(' ').SelectMany(k=>new[]{"mindP"+k,"mindC"+k}).Where(ruleIndex.ContainsKey).Select(id=>ruleIndex[id]));
 
         Section("修炼与境界","灵根");
-        Whole("修炼","灵气吸收、打坐、冲关失败");
+        Whole("修炼","灵气吸收、打坐、随身灵石目标与冲关失败");
         Topic("灵根与闭关","灵根分布、多灵根冲关耗时","root1 root2 root3 root4 root5 factor1 factor2");
         Topic("筑基丹与炼化","各灵根所需丹数、炼化时间","pills1 pills2 pills3 pills4 pills5 refineYears");
         Topic("基础属性","初始气血、攻防、体力与灵力","health0 damage0 defense0 stamina0 spirit1");
@@ -119,17 +119,17 @@ public partial class Main {
         Topic("采买与流通","逛店机会、炼丹成本与卷册基价","shopChance pillCost scrollPrice");
 
         Section("行路与飞行","飞行");
-        Topic("行路与奔跑","行路、闲逛与奔跑速度","pace strollSpeed runSpeed");
+        Topic("行路与奔跑","行路、闲逛、奔跑速度与通路禁停","pace strollSpeed runSpeed passageRadius");
         Topic("体力消耗","赶路、奔跑、落水与恢复","hikeCost sprintCost swimCost restStamina");
-        Topic("出游与漫步","云游意愿、停留、遇险与范围","short long settle risk stay stroll radius");
+        Topic("出游与漫步","云游意愿、停留与遇险","short long settle risk stay stroll radius");
         Topic("山川与跨界","跨界意愿、界距与飞越速度","crossChance gap flightSpeed waterMana gateTime");
         Topic("御剑与遁术","飞行限速、法器航程与遁术距离","airPace swordRange boatRange escape2 escape3");
         Topic("飞行恢复","五大境界的飞行余程恢复","flightRecovery0 flightRecovery1 flightRecovery2 flightRecovery3 flightRecovery4");
 
         Section("天地与山野","山河");
         Topic("世间","成年年龄、人口上限与迁入","adult population visitorLine visitors heavenLife");
-        Topic("灵石与收入","成年初始灵石、每年收入","purse stipend");
-        Topic("山野与矿脉","矿脉密度、各品级采矿收益","mineDensity yield0 yield1 yield2 yield3");
+        Topic("入世灵石","投放、迁入或成年时的一次性盘缠","purse");
+        Topic("山野与矿脉","矿脉密度、自主采矿意愿与收益","mineDensity mineWill yield0 yield1 yield2 yield3");
         Topic("山林与奇遇","资源增长、寻得飞剑与飞舟","growth findSword findBoat");
         Whole("山野妖兽","刷新、数量、掉落与百年首领");
         Whole("十万大山","兽巢繁育、入山意愿与伤害");

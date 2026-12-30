@@ -14,6 +14,7 @@ public sealed partial class World {
             if(work==Meditate&&p.Age(Tick)<I("tutorAge"))return "尚未到启蒙年龄";
             if(work==Talk&&p.Age(Tick)<I("playAge"))return "年幼，尚不能出门玩耍";
             if(work is not (Rest or Meditate or Talk))return "成年后方可自行安排";
+            if(work!=Rest&&OnPassage(p))return PassageNotice;
             if(work==Meditate&&!CanMeditateHere(p)||work==Talk&&!CanPlayHere(p,guardian!))return PrivateLeisure;
             EndPastime(p);
             p.Pastime=work switch{Meditate=>Pastime.Breathe,Talk=>Pastime.Play,_=>Pastime.None};
@@ -31,10 +32,14 @@ public sealed partial class World {
             return "";
         }
         if(ControlBlock() is {Length:>0} busy)return busy;
+        bool shortRest=work is Rest or Meditate or Calm or Retreat&&OnPassage(p)&&
+            (LodgingAt(p)==null||OutdoorPost(p)||p.Cargo.Count!=0);
+        if(shortRest&&(work!=Rest||!CanPauseAtCourt(p,checkNeighbours:true)))return PassageNotice;
         switch(work){
             case Heal:return "身上无须调养的伤势";
             case Rest:
-                Set(p,Rest,Year,"天道附身，原地歇息");Control!.Order="休息";break;
+                Set(p,Rest,shortRest?Month:Year,shortRest?"在本宗路旁短歇，遇人即让":"天道附身，原地歇息");
+                Control!.Order="休息";break;
             case Meditate:
                 if(!CanMeditateHere(p))return PrivateLeisure;
                 Set(p,Meditate,I("rest")*Month,"天道附身，静坐吐纳");
@@ -70,6 +75,7 @@ public sealed partial class World {
         if(ControlBlock() is {Length:>0} busy)return busy;
         if(p.Site!=other.Site||other.Moving)return "须先抵达同一地点并停步";
         if(other.Encounter!=null||other.BusyField||p.Devil||other.Devil)return "对方正忙或尚未清醒";
+        if(OnPassage(p)||OnPassage(other))return PassageNotice;
         if(p.TalkWith!=0)return "请先结束当前论道";
         switch(action){
             case Talk:
@@ -109,12 +115,14 @@ public sealed partial class World {
         if(p.Child||!Free(p)||p.Plan!=null||p.TalkWith!=0)return "须成年且手头空闲";
         switch(key){
             case "百工":
+                if(OnPassage(p))return PassageNotice;
                 if(p.Shop.Job==Vocation.None)return "请先在百工选择手艺";
                 Set(p,Rest,Math.Max(Year,p.Shop.Next-Tick+Year),"天道附身，依百工安排制作");
                 break;
             case "采矿":
                 var mine=Mines.Values.FirstOrDefault(v=>v.Mouth==p.Site&&v.Remaining>0);
                 if(mine==null)return "请先到尚有余矿的矿洞入口";
+                if(mine.Workers.Count>=mine.Capacity)return "本班矿位已满，请另寻矿点或稍后再来";
                 if(!QueueShift(p,mine,true))return "此处暂无采矿资格";
                 break;
             case "交货":
@@ -122,6 +130,7 @@ public sealed partial class World {
                 if(!DeliverCargo(p,p.Cargo[0]))return "库房或交货路线暂不可用";
                 break;
             case "筑洞府":
+                if(OnPassage(p))return PassageNotice;
                 if(!BuildCave(p))return "须已筑基、无洞府、至少百枚灵石且当地可建";
                 break;
             case "入宗":

@@ -202,7 +202,7 @@ public sealed partial class World {
         bool Near(int site)=>Area[site]==map&&m.DistanceSquared(start,Cell(site))<=reach*reach&&
             AvailableClearing(o,map,start,Cell(site));
         bool Host(int id){
-            if(Get(id) is not {} friend||MemberOf(friend) is not {} home||
+            if(Get(id) is not {} friend||!CanRecognize(Get(o.Leader)!,friend)||MemberOf(friend) is not {} home||
                 !AtSect(friend,home)||!Near(friend.Site)||!CanHost(o,friend))return false;
             o.Host=id;return true;
         }

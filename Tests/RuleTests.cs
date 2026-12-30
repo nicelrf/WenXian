@@ -4,8 +4,17 @@ using static WenXian.Sim.World;
 
 internal static class RuleTests {
     static bool Close(double x,double y)=>Math.Abs(x-y)<1e-8*Math.Max(1,Math.Abs(y));
-    static Actor Initiate(World w,Discipline path){
-        var p=w.SpawnOnLand();w.PlanPath(p,path);w.Promote(p,true);return p;
+    // Seclusion and teaching need a legal place to stay for their entire duration.
+    static int Clearing(World w){
+        var map=w.Maps[0];
+        return Enumerable.Range(0,map.Cells.Length).First(k=>{
+            var pt=map.Point(k);
+            return map.OpenGround(k)&&!w.InPassage(0,pt.X,pt.Y)&&w.GroundClear(0,pt.X,pt.Y,pt.X,pt.Y);
+        });
+    }
+    static Actor Initiate(World w,Discipline path,int cell=-1){
+        var p=cell<0?w.SpawnOnLand():w.SpawnAt(0,cell);
+        w.PlanPath(p,path);w.Promote(p,true);return p;
     }
     public static void Run(Rules rules,Action<bool,string> check,string output){
         World New()=>new(761,0,rules,new(rules.Default){["visitors"]=0,["shopChance"]=0,["insight"]=0,["sectChance"]=0,
@@ -36,7 +45,8 @@ internal static class RuleTests {
         foreach(string key in FlightRecoveryKeys)
             Reject(()=>rules.Validate(new(rules.Default){[key]=0}),key+" 每年恢复量须为正数");
         CheckSettingsImpact(rules,check);
-        var w=New();var p=Initiate(w,Discipline.Spell);var other=Initiate(w,Discipline.Spell);
+        var w=New();int clearing=Clearing(w);
+        var p=Initiate(w,Discipline.Spell,clearing);var other=Initiate(w,Discipline.Spell,clearing);
         var a=w.Laws[0];var b=w.Laws[1];
         a.Name=b.Name="九霄赤焰诀";a.Skills=[Fireball];b.Skills=[Fireball];
         var untouched=Round(w);
@@ -145,7 +155,7 @@ internal static class RuleTests {
         check(Storage.Hash(cap)==Storage.Hash(restored),"改动人口上限后存读续推一致");
         for(int rank=0;rank<4;rank++){
             var w=new World(761,0,rules);
-            var p=w.SpawnOnLand(0,new BirthPlan{Roots=1});
+            var p=w.SpawnAt(0,Clearing(w),new BirthPlan{Roots=1});
             for(int i=0;i<rank;i++)w.Promote(p,true);
             long remaining=p.End-w.Tick;
             w.Apply(rules,new(w.Config){["retreat"+rank]=1500});

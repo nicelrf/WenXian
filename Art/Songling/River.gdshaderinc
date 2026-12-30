@@ -113,18 +113,26 @@ void fragment(){
         float grove=smoothstep(.19,.84,land.g+.13*m);
         ivec2 tile=ivec2(clamp(floor(grid),vec2(0.),dim-vec2(1.)));
         float valley_tile=texelFetch(field,tile,0).a;
-        float bed_edge=texture(field,(grid+.36*bend)/dim).a;
-        float bed=mix(land.a,mix(smoothstep(.16,.84,bed_edge),valley_tile,.12),detail);
-        float peak=smoothstep(.84,.98,land.g);
-        float rock=max(peak,bed);
+        float bed_edge=texture(field,(grid+.72*bend)/dim).a;
+        float bed=mix(land.a,mix(smoothstep(.07,.93,bed_edge+.20*patch.b+.09*rockgrain.r),valley_tile,.10),detail);
+        // Peak and valley share a continuous stone base. Interpolating only G
+        // at the foot of a cliff would turn the boundary into a strip of forest.
+        float rock=max(smoothstep(.84,.98,land.g+land.a),bed);
         vec3 cliff=texture(cliffs,tex).rgb;
         // Raised rock shoulders catch the light. The damp foot and the
         // lower part of the slope deepen towards the centre of the pass.
         if(bed>0.){
-            float shoulder=texture(field,(grid-vec2(.62,.34))/dim).g;
-            float shade=smoothstep(.73,1.,shoulder);
-            vec3 floor_stone=texture(valley,tex).rgb;
-            floor_stone*=vec3(.99,1.02,1.05)*(1.-.19*shade);
+            float shoulder=texture(field,(at_bank-vec2(.79,.51))/dim).g;
+            float shade=smoothstep(.66,1.,shoulder+.09*patch.b);
+            // Vary sediment beds across broad valley floors. Blend only along
+            // irregular seams so individual rocks retain their relief at 4x.
+            vec4 drift=flecks(plane/139.);
+            float seam=smoothstep(-.075,.075,drift.r+.29*patch.g+.083*rockgrain.r);
+            vec3 floor_stone=mix(texture(valley,tex).rgb,
+                texture(valley,tex*1.293+vec2(.37,.54)).rgb,seam);
+            float moss=smoothstep(.12,.42,drift.b+.46*patch.a+.23*rockgrain.b);
+            floor_stone*=vec3(.975,1.015,1.04)*(1.-.24*shade+.11*drift.a);
+            floor_stone=mix(floor_stone,floor_stone*vec3(.68,.88,.53),moss*.58);
             cliff=mix(cliff,floor_stone,bed);
         }
         vec3 sungrass=mix(vec3(.332,.506,.291),vec3(.713,.77,.383),smoothstep(.46,.91,grass.g));
@@ -140,7 +148,7 @@ void fragment(){
             float sun=texture(field,(grid+lightstep)/dim).g;
             float shade=texture(field,(grid-lightstep)/dim).g;
             float canopy=smoothstep(.16,.77,land.g);
-            float stone=max(smoothstep(.84,.99,land.g),bed);
+            float stone=rock;
             float tint=flecks(plane/295.).a+.58*sky;
             vec3 hills=mix(vec3(.517,.641,.361),vec3(.169,.399,.306),canopy);
             hills+=vec3(.175,.13,.034)*tint;

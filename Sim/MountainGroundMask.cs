@@ -4,17 +4,22 @@ public sealed partial class Region {
     // A single mass of rock can cover hundreds of cells on a large map.
     // Cut shallow, meandering passes across it before filling the gaps
     // between nearby opposing ridges. Never paint across water or a map edge.
-    internal void CarveValleys(){
+    internal void CarveValleys(int rim=1){
         const byte peak=(byte)Ground.Peak,valley=(byte)Ground.Valley;
         var rng=new Random(Seed^0x712ca5);
         var passes=new Noise(rng,Width,Height,13);
         var bend=new Noise(rng,Width,Height,5);
         int w=Width;
+        // Trace level curves through cell corners. A curve that leaves one
+        // cell always enters its neighbour, including on the turn of a pass.
+        float HeightAt(int x,int y)=>passes.At(x,y)+.18f*bend.At(x,y);
         using var cuts=new Scratch<byte>(Cells.Length,true);
-        for(int y=1;y<Height-1;y++)for(int x=1;x<w-1;x++){
+        for(int y=rim;y<Height-rim;y++)for(int x=rim;x<w-rim;x++){
             int k=y*w+x;
-            if(Cells[k]!=peak||Math.Abs(passes.At(x,y)+.18f*bend.At(x,y))>.115f)continue;
-            if(Cells[k-1]==peak&&Cells[k+1]==peak||Cells[k-w]==peak&&Cells[k+w]==peak)
+            if(Cells[k]!=peak)continue;
+            if((Cells[k-1]!=peak||Cells[k+1]!=peak)&&(Cells[k-w]!=peak||Cells[k+w]!=peak))continue;
+            float a=HeightAt(x,y),b=HeightAt(x+1,y),c=HeightAt(x,y+1),d=HeightAt(x+1,y+1);
+            if(Math.Min(Math.Min(a,b),Math.Min(c,d))<.045f&&Math.Max(Math.Max(a,b),Math.Max(c,d))>-.045f)
                 cuts.Data[k]=valley;
         }
         for(int k=0;k<Cells.Length;k++)if(cuts.Data[k]==valley)Cells[k]=valley;

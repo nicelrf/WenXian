@@ -7,7 +7,7 @@ static class CraftWorkTests {
         World New(int seed=418)=>new(seed,0,rules,new(rules.Default){
             ["artisanRate"]=0,["learnTrade"]=100,["craftMonths"]=1,["craftBase"]=100,
             ["craftTurns"]=2,["forgeWear"]=0,["findWear"]=0,["visitors"]=0,["shopChance"]=0,
-            ["sectChance"]=0,["insight"]=0,["copyTurns"]=0,["stipend"]=0
+            ["sectChance"]=0,["insight"]=0,["copyTurns"]=0
         });
         static Actor Add(World w,int site=0){
             var a=w.SpawnOnLand(site);a.Until=w.Tick+50*Year;return a;

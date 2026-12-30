@@ -25,7 +25,7 @@ public sealed partial class World {
                     foreach(int sibling in parent.Children)yield return sibling;
             }
         }
-        foreach(int id in mark.Links.Keys)yield return id;
+        foreach(int id in mark.Links.Keys)if(mark.KnowsPerson(id))yield return id;
         if(MemberOf(mark) is {} sect)foreach(int id in sect.Roster)yield return id;
     }
     bool Protects(Actor p,Actor mark)=>Friendly(p,mark)||Friendly(mark,p)||
@@ -113,7 +113,7 @@ public sealed partial class World {
                     if(IsPossessed(p))continue;
                     aid.Answered.Add(id);
                     if(DefendFriend(p,mark,thieves))Join(p,false);
-                }else if(ask&&!p.Moving&&p.Site!=mark.Site&&!Shuns(mark,id)&&CanMessage(mark,p.Site)&&SameLand(mark.Site,p.Site)){
+                }else if(ask&&KnownGuest(mark,p)&&!p.Moving&&p.Site!=mark.Site&&!Shuns(mark,id)&&CanMessage(mark,p.Site)&&SameLand(mark.Site,p.Site)){
                     SendRaidCall(lead,mark,p,false);
                 }
             }

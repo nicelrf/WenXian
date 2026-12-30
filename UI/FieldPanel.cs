@@ -40,6 +40,11 @@ public partial class Main {
         }
         void Empty(string caption)=>T(720,450,caption,20,mute,820,1);
         if(sub==6){
+            if(!world.IsGreatWild(fieldMap)){
+                Empty("妖兽只在十万大山出没。");
+                if(world.Mountains!=null)Btn(629,481,182,44,"查看十万大山",OpenGreatWild,1,18);
+                return;
+            }
             var beasts=world.BeastsOn(fieldMap).Where(b=>b.Dead<0).OrderByDescending(b=>b.Mountain&&b.Boss)
                 .ThenByDescending(b=>b.Boss).ThenBy(b=>b.Id).ToArray();
             foreach(var b in beasts.Skip(index*6).Take(6)){
@@ -61,7 +66,7 @@ public partial class Main {
                     Notice(clue);
                 });
             }
-            if(beasts.Length==0)Empty(world.IsGreatWild(fieldMap)?"山中暂未见妖兽。":"妖兽只在十万大山出没。");
+            if(beasts.Length==0)Empty("山中暂未见妖兽。");
             T(260,796,"悬停看栖地、踪迹与取材线索",16,mute,300);
             Pager(beasts.Length,6,720,771);return;
         }
@@ -79,7 +84,8 @@ public partial class Main {
                 return;
             }
             string address=p.Settled?"常住 "+world.Place(p.Home):p.BuildingUntil>0?"开辟中，尚未定居":"尚未定居";
-            ArchiveNight(260,258,918,148);
+            bool pressure=world.Wild&&!p.Child;
+            ArchiveNight(260,258,918,pressure?181:148);
             if(Hit(276,264,304,131,()=>Select(p.Id)))Fill(276,264,304,131,new Color(jade,.09f));
             T(288,305,p.Name,27,jade,161,0,true);
             T(454,304,p.Action(),17,ink,122);
@@ -89,8 +95,23 @@ public partial class Main {
             ArchiveStat(700,300,172,"神识",world.Sense(p)+" 里",ink,true);
             ArchiveStat(878,300,160,"已知灵地",p.Sights.Count+" 处",mute,true);
             ArchiveStat(1060,300,158,"已知矿脉",p.Prospects.Count+" 座",jade,true);
-            T(621,379,(p.Hidden?"隐藏气息":"气息外显")+(p.Cargo.Count==0?"":$"    ·    在途 {p.Cargo.Sum(d=>d.Amount+d.Wage):N0} 灵石"),16,mute,540);
+            string funds=p.Cargo.Count>0?$"在途 {p.Cargo.Sum(d=>d.Amount+d.Wage):N0} 灵石":world.SavingFor(p);
+            T(621,379,(p.Hidden?"隐藏气息":"气息外显")+(funds==""?"":"    ·    "+funds),16,mute,540);
             y=418;
+            if(pressure){
+                var needs=world.CultivationNeeds(p);
+                Line(288,392,859,line);
+                void Score(int left,string label,int value,string tip){
+                    T(left,423,label,17,ink,92);
+                    T(left+139,423,value.ToString(),19,value>=75?red:jade,46,2,true);
+                    if(ProfileHover(left,395,170,42))Hint(label+"  "+value+" / 100",tip);
+                }
+                Score(288,"修仙压力",needs.Total,"取居所、灵石和寿限三项的平均值。压力大时更看重修炼，少约人出游、入山。");
+                Score(510,"居所压力",needs.Housing,"露宿缺少庇护，打坐也慢。借住可暂缓压力，洞府越好越安心，有宗门床位也能安居。");
+                Score(732,"灵石压力",needs.Stones,world.SavingFor(p)+"\n按尚缺的比例计算，缺钱时更愿探矿、下矿。");
+                Score(954,"寿限压力",needs.Time,"按此地修炼速度，比较修到下一次冲关所需的时间与余寿，预留闭关时间。");
+                y=450;
+            }
             Row($"当地灵气 {world.Aura(p.Site):0.##}    打坐效率 {world.Efficiency(p):P0}    预计年增修为 {world.Rate(p):N0}",
                 world.Place(p.Site)+(string.IsNullOrEmpty(p.Intent)?"":"   ·   "+p.Intent),p.Site);
             if(world.FlightFor(p) is {} flight){
@@ -137,7 +158,7 @@ public partial class Main {
                 Btn(1068,y-65,94,40,"跟随",()=>{Select(id,true);zoom=2.6f;Track(a);});
             }
             string location=v.Mouth<0?"同山暂无可用入口":world.Place(v.Mouth);
-            string state=v.Refill>world.Tick?$"距复矿 {(v.Refill-world.Tick)/(double)World.Year:0.##} 年":v.Mouth<0?"洞内呼救，不消耗体力":$"等候 {v.Queue.Count} 人    驻守 {v.Guards.Count} 人";
+            string state=v.Refill>world.Tick?$"距复矿 {(v.Refill-world.Tick)/(double)World.Year:0.##} 年":v.Mouth<0?"洞内呼救，不消耗体力":$"本班登记 {v.Queue.Count} 人    驻守 {v.Guards.Count} 人";
             T(282,723,location+"   ·   "+state,16,jade,885);
             if(v.Flags.Count>0)T(282,748,"立旗    "+string.Join("、",v.Flags.Select(id=>world.Sects[id].Name)),16,mute,885);
             Pager(v.Workers.Count,4,720,771);return;

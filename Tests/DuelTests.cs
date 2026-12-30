@@ -9,7 +9,7 @@ static class DuelTests {
         World New()=>new(418,0,rules,new(rules.Default){
             ["visitors"]=0,["insight"]=0,["shopChance"]=0,["sectChance"]=0,["artisanRate"]=0,
             ["risk"]=0,["concede"]=0,["raidKill"]=100,["feudKill"]=100,["disabilityRate"]=100,
-            ["fleePace"]=10,["mindPRevenge"]=4,["take"]=1,["stipend"]=0,["evadeWill"]=0
+            ["fleePace"]=10,["mindPRevenge"]=4,["take"]=1,["evadeWill"]=0
         });
         static Actor Add(World w,int rank=0,int site=0,Discipline path=Discipline.Body){
             var p=w.SpawnOnLand(site,new BirthPlan{Roots=1});p.Until=30*Year;
@@ -116,10 +116,11 @@ static class DuelTests {
         check(copy.Feuds==1&&!autonomous.Guided&&copy.Past[a.Id].Killer==avenger.Id&&Same(copy),$"autonomous feud motive={autonomous.Motive} feuds={copy.Feuds} guided={autonomous.Guided} result={autonomous.Result} replay={Same(copy)}");
 
         World AwayPupil(bool trusted){
-            var z=New();var killer=Add(z,1);var teacher=Add(z);var student=Add(z);var witness=Add(z);
+            var z=new World(418,0,rules,new(New().Config){["plunder"]=0,["raidRate"]=0,["socialWalk"]=0},maps:[training]);
+            var killer=Add(z,1);var teacher=Add(z);var student=Add(z);var witness=Add(z);
             z.Apprentice(teacher,student,true);
             if(trusted)student.Links[witness.Id]=new Bond{Trust=80};
-            z.Send(student,z.Locate(0,z.Maps[0].FindLand(z.Cell(student.Site)+1)),false);Finish(z,z.Challenge(killer,teacher,Wealth)!);return z;
+            z.Send(student,z.Locate(0,z.Maps[0].FindLand(z.Cell(student.Site)+20)),false);Finish(z,z.Challenge(killer,teacher,Wealth)!);return z;
         }
         w=AwayPupil(false);pupil=w.Get(3)!;
         check(pupil.Voice is {Topic:VoiceTopic.Loss} loss&&!loss.Text.Contains(w.Who(1))&&

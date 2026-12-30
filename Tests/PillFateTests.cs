@@ -4,6 +4,14 @@ using static WenXian.Sim.World;
 
 namespace WenXian.Sim {
     public sealed partial class World {
+        // Use a genuine outdoor retreat spot. The centre of a generated
+        // map may be an entrance where refinement is forbidden.
+        internal int PillCamp(){
+            var m=Maps[0];int center=m.FindLand(m.Cells.Length/2+m.Width/2);
+            return Enumerable.Range(0,m.Cells.Length).Where(k=>m.OpenGround(k)&&m.Connected(k,center)&&
+                !PassageCell(0,k)&&GroundClear(0,m.Point(k).X,m.Point(k).Y,m.Point(k).X,m.Point(k).Y))
+                .MinBy(k=>m.DistanceSquared(center,k));
+        }
         // Prepare pre-existing medicine for inventory, market and consumption tests only.
         internal bool StockTestPills(Actor p,int count=1){
             if(Get(p.Id)!=p||count<1||p.Bag.Pills>int.MaxValue-count)return false;
@@ -18,21 +26,22 @@ static class PillFateTests {
         World New(){
             var w=new World(418,0,rules,new(rules.Default){
                 ["visitors"]=0,["insight"]=0,["shopChance"]=0,["sectChance"]=0,["artisanRate"]=0,
-                ["chance0"]=0,["stipend"]=0,["copyTurns"]=0
+                ["chance0"]=0,["copyTurns"]=0
             },maps:[Region.Generate(315,0,96,96)]);
             w.SetOffer(PillKey,new(250,0,false));return w;
         }
         Actor Add(World w,int roots=3,string nature="进取",int site=0){
             var plan=new BirthPlan{Roots=roots,Type=14,Goal=1,NatureIds=[HeartId(nature)]};
-            var p=w.SpawnOnLand(site,plan);
+            var p=site==0?w.SpawnAt(0,w.PillCamp(),plan):w.SpawnOnLand(site,plan);
             p.Stones=0;p.Bag.Papers.Clear();p.Until=Year;
             return p;
         }
         World Copy(World w)=>Storage.Decode(Storage.Encode(w),rules);
         {
             var w=New();
+            int camp=w.PillCamp();
             for(int i=0;i<1000;i++){
-                var p=w.SpawnOnLand();p.Stones=0;
+                var p=w.SpawnAt(0,camp);p.Stones=0;
                 if(!w.StockTestPills(p,w.PillCount(p)))throw new Exception("pill fixture");
             }
             check(w.People.All(p=>w.SalePills(p)==0)&&w.MarketAt(w.People[0].Site).Stock[Exchange.Pill]==0,
@@ -103,6 +112,7 @@ static class PillFateTests {
         }
         void Link(Actor a,Actor b){
             a.Links[b.Id]=new(){Like=100,Trust=100};b.Links[a.Id]=new(){Like=100,Trust=100};
+            a.PreviouslyMet(b);
         }
         {
             var w=New();var p=Add(w,7);var friend=Add(w);var stranger=Add(w,1);Link(p,friend);

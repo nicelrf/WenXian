@@ -249,7 +249,7 @@ public sealed partial class World {
     bool Receptive(Actor a,Work k)=>!IsPossessed(a)&&!(Solitary(a)&&NeedsCompany(k))&&(Free(a)||k==Aid&&a.OnDuty&&!a.Devil)&&
         (k is not (Teach or Learn)||a.Plan==null)&&Willing(a,k);
     int CanPass(Actor teacher,Actor pupil){
-        if(Shuns(teacher,pupil.Id)||Shuns(pupil,teacher.Id)||teacher.Site!=pupil.Site||pupil.Teacher!=teacher.Id)return -1;
+        if(!InConversation(teacher,pupil)||Shuns(teacher,pupil.Id)||Shuns(pupil,teacher.Id)||pupil.Teacher!=teacher.Id)return -1;
         foreach(int id in teacher.Arts)if(CanStudy(pupil,Laws[id]))return id;
         return -1;
     }
@@ -278,6 +278,9 @@ public sealed partial class World {
         m.Practice.CopyTo(f.Practice,0);m.Bias.CopyTo(f.Bias,0);
         coolMonths.CopyTo(f.Cooldown,0);priorities.CopyTo(f.Priority,0);
         var (sit,talk,near,far,walk)=Inclinations(a);
+        var needs=CultivationNeeds(a);
+        double pressure=(needs.Time+needs.Total)/200d;
+        sit*=1+pressure+(Wild&&LodgingAt(a)!=null?.65:0);
         bool outside=a.Site!=a.Home,roaming=outside&&a.Journey!=0;
         var trip=outside||a.Journey!=0?Inhibit.Abroad:a.Left(Tick)<3?Inhibit.TooLate:Inhibit.Open;
         double experience=1+a.Rank*rankPower/100d;
@@ -290,7 +293,7 @@ public sealed partial class World {
             far=C("long")*(a.Journey==2?30:4)*(a.Goal==1?2.3:1)*(1-Memory(a.InjuryUntil));
         }
         Put(f,Wander,far*experience,far<=0?trip:route?Inhibit.Open:Inhibit.Road);
-        bool homeBound=a.Wards is {Count:>0}||a.Family?.Mate>0&&Get(a.Family.Mate)?.Site==a.Home||a.Left(Tick)<10||a.Goal==4||a.Teacher>0&&Get(a.Teacher)?.Site==a.Home;
+        bool homeBound=a.Wards is {Count:>0}||a.Family?.SharedSite==a.Home||a.Left(Tick)<10||a.Goal==4||a.Teacher>0&&a.Links.GetValueOrDefault(a.Teacher)?.Talked?.Site==a.Home;
         Put(f,Work.Return,(homeBound?360:150),!outside?Inhibit.AtHome:
             Next(a,a.Home)<0?Inhibit.Road:Inhibit.Open);
         if(homeBound&&outside)f.Priority[(int)Work.Return]=Math.Max((byte)2,f.Priority[(int)Work.Return]);
@@ -313,11 +316,10 @@ public sealed partial class World {
         Put(f,Aid,(patient?.Id==a.Teacher?170:105)*(1+a.Affinity(f.Patient)/100d),
             patient==null?aidBlock:Inhibit.Open);
         var wanted=visitor??PersonalVisit(a);
-        var friend=wanted??Get(a.Friend);f.Friend=friend?.Id??0;
-        bool beyond=friend!=null&&(friend.Id==a.Beloved||friend.Id==a.Family?.Mate)&&!CanMessage(a,friend.Site);
+        var friend=wanted??(a.KnowsPerson(a.Friend)?Get(a.Friend):null);f.Friend=friend?.Id??0;
         Put(f,Visit,(wanted==null?(near+far)*.75:near+far+45)*(1+a.Affinity(f.Friend)/100d),
-            friend==null?Inhibit.NoFriend:Shuns(a,friend.Id)?Inhibit.Distrust:a.Plan!=null||friend.Plan!=null?Inhibit.Promised:Solitary(friend)||!Free(friend)?Inhibit.Busy:
-            friend.Site==a.Site?Inhibit.Nearby:beyond?Inhibit.Unreachable:trip!=Inhibit.Open&&(wanted==null||trip!=Inhibit.Abroad)?trip:Next(a,friend.Site)<0?Inhibit.Road:Inhibit.Open);
+            friend==null||!KnownGuest(a,friend)?Inhibit.NoFriend:Shuns(a,friend.Id)?Inhibit.Distrust:a.Plan!=null?Inhibit.Promised:
+            InConversation(a,friend)?Inhibit.Nearby:trip!=Inhibit.Open&&(wanted==null||trip!=Inhibit.Abroad)?trip:Inhibit.Open);
         var letter=a.Invitation;
         Put(f,Keep,letter==null?0:200,letter==null?a.Incoming is {Depart:>0}?Inhibit.Promised:
             a.Incoming!=null?Inhibit.Awaiting:Inhibit.NoPromise:
@@ -327,13 +329,13 @@ public sealed partial class World {
             // Rotate the first clue per person and year without rolling the world RNG.
             int pos=(int)((a.Id+Tick/Year+n)%shrines.Count);
             var law=shrines[pos];
-            if(!law.RuinOpen||law.Shrine==a.Site||!CanStudy(a,law))continue;
+            if(!law.RuinOpen||!SensesRuin(a,law.Shrine)||law.Shrine==a.Site||!CanStudy(a,law))continue;
             if(Next(a,law.Shrine)<0){inaccessible=true;continue;}
             f.Ruin=law.Shrine;f.Relic=law.Id;break;
         }
         Put(f,Explore,(near+far)*.35*experience*(a.Aim==Aspiration.Study?1.8:1),f.Ruin<0?(inaccessible?Inhibit.Road:Inhibit.NoTrace):trip);
         bool unique=false;
-        foreach(int id in a.Arts)if(Laws[id].Holders==1)unique=true;
+        foreach(int id in a.Arts)if(AwaitingPupil(a,id)){unique=true;break;}
         if(a.Arts.Count>0)foreach(int id in a.Pupils){
             if(Get(id) is not {} pupil||!Receptive(pupil,Learn))continue;
             int law=CanPass(a,pupil);if(law<0)continue;
@@ -426,7 +428,7 @@ public sealed partial class World {
             double practice=1+Math.Min(5,(int)m.Practice[i])*tracePower/500d;
             double reluctance=m.Failure[i]!=0&&m.Again[i]<=Tick?Memory(m.Again[i]+MemorySpan):0;
             if(k==Meditate&&m.Sitting>=2&&m.Bias[i]!=1)
-                reluctance=1-Math.Pow(1-C("memory")/100,m.Sitting-1);
+                reluctance=(1-Math.Pow(1-C("memory")/100,m.Sitting-1))*(1-.5*pressure);
             f.Reluctance[i]=(byte)Math.Clamp(Math.Round(100*reluctance),0,95);
             f.Weight[i]*=(float)(heart*practice*(1+influence[i]/100d)*(m.Previous==k?1+resolvePower/100d:1)*(m.Bias[i]==1?1.5:1)*(1-f.Reluctance[i]/100d));
         }

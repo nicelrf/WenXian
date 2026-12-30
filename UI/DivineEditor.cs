@@ -20,7 +20,7 @@ public partial class Main {
     void OpenDivine(Actor p){
         Open(Page.Divine);
         divineId=p.Id;
-        divinePeer=p.Links.Keys.FirstOrDefault(id=>world.Get(id)!=null&&id!=p.Id);
+        divinePeer=p.Links.Keys.FirstOrDefault(id=>p.KnowsPerson(id)&&world.Get(id)!=null&&id!=p.Id);
         if(divinePeer==0)divinePeer=world.People.FirstOrDefault(a=>a!=p)?.Id??0;
         DivineSection(0);
     }
@@ -86,7 +86,7 @@ public partial class Main {
                 case 3:
                     if(world.Get(divinePeer) is not {} q)return;
                     var bond=new DivineBond(Num("好感"),Num("信任"),Num("对方好感"),Num("对方信任"));
-                    DivineCommit($"调整{p.Name}与{q.Name}的交情？两人会相识，并分别按所填好感与信任看待对方。",()=>world.EditBond(p,q,bond));break;
+                    DivineCommit($"调整{p.Name}与{q.Name}的交情？双方须已当面交谈。将分别调整两人的好感与信任。",()=>world.EditBond(p,q,bond));break;
             }
         }catch(FormatException ex){DivineError(ex.Message);}
     }

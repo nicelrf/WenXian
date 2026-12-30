@@ -136,7 +136,7 @@ internal sealed class GeoChart {
         int Class(int k){
             byte t=cells[k];
             if(channel==null)return t==0?0:1;
-            if(t==(byte)Ground.Valley)return (byte)Ground.Peak;
+            if(t==(byte)Ground.Valley)return -1; // Channel class 4 is reserved for rivers.
             if(t>1)return t;
             return t==0&&Marked(channel,k)?4:-1;
         }

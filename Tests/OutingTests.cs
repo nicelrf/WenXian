@@ -81,7 +81,7 @@ public sealed partial class World {
                 var p=w.SpawnAt(0,center+(local?0:i*2));
                 p.Until=Year*3;p.Shop.Next=Year*3;w.Attune(p,Keep,1);
                 if(i==0)continue;
-                var leader=w.People[0];w.Link(leader,p).Like=w.Link(p,leader).Like=72;
+                var leader=w.People[0];leader.PreviouslyMet(p);w.Link(leader,p).Like=w.Link(p,leader).Like=72;
             }
             w.Groups();return w;
         }
@@ -216,6 +216,9 @@ public sealed partial class World {
         clone=Copy(w);
         check(w.MemberOf(b)==s&&clone.MemberOf(clone.Get(b.Id)!)?.Id==s.Id&&clone.Residence(clone.Get(b.Id)!)?.Kind==Hall.Dorm,"相携抵达后办理入宗并可读回");
         w=Make(7,true);a=w.People[0];w.Attune(a,Invite,1);
+        // The invitation-cap check needs a free decision, without a paper
+        // gathering errand pre-empting it before the mind is consulted.
+        a.NextProduce=Month;
         var hash=Storage.Hash(w);var frame=new MindFrame();w.Observe(a,frame);
         check(frame.Available(Invite)&&Storage.Hash(w)==hash,"无遗法时也能邀伴，查看识海不改动模拟");
         a.Until=1;w.Advance(1);
@@ -267,6 +270,7 @@ public sealed partial class World {
             }else{
                 owner=w.SpawnAt(0,center+5);owner.Stones=100;w.Die(owner,"寿尽");
             }
+            a.NextProduce=Month;
             a.Until=1;
             var raw=Storage.Encode(w);
             int sent=0,success=0;

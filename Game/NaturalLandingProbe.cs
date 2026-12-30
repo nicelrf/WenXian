@@ -188,7 +188,7 @@ public partial class Main {
             for(int j=0;j<feet.Count;j++){
                 var (p,foot)=feet[j];
                 if(p.MineExitedAt==world.Tick)exitCount++;
-                if(p.Step is {MineAside:true} step&&world.SteppingAside(p)){
+                if(p.Step is {Passage:not null} step&&world.SteppingAside(p)){
                     stepCount++;
                     if(p.QueueMine==siteId)queueStepCount++;
                     stepError=Math.Max(stepError,Math.Abs(world.Footwork(p,1).Pixels-world.Footwork(p).Pixels-step.StridePixels));
@@ -218,7 +218,7 @@ public partial class Main {
             if(capturePeak)Snapshot("crowd-peak");
             if(showStep){
                 visibleAside=rendered.Count(r=>!r.tiny&&world.Get(r.id) is {} p&&
-                    p.Step is {MineAside:true}&&world.SteppingAside(p));
+                    p.Step is {Passage:not null}&&world.SteppingAside(p));
                 if(visibleAside>0)Snapshot("approach-step");
             }
             if(i==ticks)Snapshot("crowd-end");

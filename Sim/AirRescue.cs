@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace WenXian.Sim;
 
 public enum RescueStep { Approach, Reach, Lift, Return }
@@ -28,8 +30,10 @@ public sealed record RescueFlight(int Helper,int Passenger,int Bank,Way Mode,dou
 }
 
 public sealed partial class Actor {
-    public RescueFlight? Rescue;
-    public int Rescuing;
+    [field:JsonInclude,JsonPropertyName("rescue")]
+    [JsonIgnore,JsonPropertyName(nameof(Rescue))] public RescueFlight? Rescue {get;set{field=value;ChangedActivity();}}
+    [field:JsonInclude,JsonPropertyName("rescuing")]
+    [JsonIgnore,JsonPropertyName(nameof(Rescuing))] public int Rescuing {get;set{field=value;ChangedActivity();}}
 }
 public sealed partial class World {
     public RescueFlight? FlightFor(Actor a)=>a.Rescue??(a.Rescuing>0?Get(a.Rescuing)?.Rescue:null);
@@ -65,7 +69,7 @@ public sealed partial class World {
             if(Get(id) is not {} a||IsPossessed(a)||a==p||Solitary(a)||Area[a.Site]!=map||!LocalFlight(a)||!Free(a)||
                 a.Act is not (Work.Rest or Work.Meditate)||a.Plan!=null||a.Wards is {Count:>0}||a.Refining||
                 a.TaskMine>=0||a.Cargo.Count>0||a.Alert!=null||InCampaign(a)||OutdoorPost(a)||AtBench(a)||
-                a.Affinity(p.Id)<0||p.Affinity(a.Id)<0||!CanMessage(p,a.Site)&&!Within(a,p,Sense(a)))continue;
+                a.Affinity(p.Id)<0||p.Affinity(a.Id)<0||!(KnownGuest(p,a)&&CanMessage(p,a.Site))&&!CanJudgeRank(a,p))continue;
             var start=MotionAt(a);
             double outbound=DistanceTo(start.X-pickup.X,start.Y-pickup.Y);
             var mode=FlightForDistance(a,outbound+back);

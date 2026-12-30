@@ -8,7 +8,7 @@ static class InterventionTests {
         World New()=>new(418,0,rules,new(rules.Default){
             ["visitors"]=0,["insight"]=0,["shopChance"]=0,["sectChance"]=0,["artisanRate"]=0,
             ["risk"]=0,["concede"]=0,["raidKill"]=100,["feudKill"]=100,["disabilityRate"]=100,
-            ["fleePace"]=10,["mindPRevenge"]=4,["take"]=1,["stipend"]=0,["evadeWill"]=0
+            ["fleePace"]=10,["mindPRevenge"]=4,["take"]=1,["evadeWill"]=0
         });
         static Actor Add(World w,int rank=0,Discipline path=Discipline.Body){
             var p=w.SpawnOnLand(0,new BirthPlan{Roots=1});p.Until=30*Year;

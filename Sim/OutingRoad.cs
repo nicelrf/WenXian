@@ -96,7 +96,7 @@ public sealed partial class World {
             if(Get(o.Leader)?.Party!=o)return;
             if(p.Party==o)latest=Math.Max(latest,p.Until);
         }
-        o.Deadline=latest+I("messageGrace")*Month;
+        o.Deadline=latest+I("messageGrace")*Month+(gathering&&o.Kind==OutingKind.Mountain?1:0);
         o.GraceLimit=o.Deadline+2*Month; // same stall limit as HoldWalkers
         foreach(int id in o.Members){
             var p=Get(id)!;
@@ -106,11 +106,19 @@ public sealed partial class World {
     }
     bool PartyAtStop(Outing o)=>o.Members.All(id=>Get(id) is {Moving:false} p&&p.Site==o.Target);
     void WaitForParty(Outing o,Actor p){
+        if(o is {Kind:OutingKind.Mountain,Stage:OutingStage.Gather}){
+            // Even on a very large map the first arrivals are not committed
+            // to waiting for years at the far end of the gate.
+            o.GraceLimit=Math.Min(o.GraceLimit,Tick+6*Month);
+            o.Deadline=Math.Min(o.Deadline,o.GraceLimit);
+        }
         string why="在此等候同伴";
         foreach(int id in o.Members){
             if(Get(id) is not {} other||!other.Moving&&other.Site==o.Target)continue;
-            var at=MotionAt(other);
-            p.Facing=Motion.Direction(at.X-p.X,at.Y-p.Y,p.Facing);
+            if(OnMap(p)==OnMap(other)){
+                var at=MotionAt(other);
+                p.Facing=Motion.Direction(at.X-p.X,at.Y-p.Y,p.Facing);
+            }
             why=o.Stage==OutingStage.Gather?"等"+other.Name+"前来会合":
                 "先歇歇脚，等"+other.Name+"跟上";
             break;
@@ -137,6 +145,16 @@ public sealed partial class World {
             LeaveOuting(p);RestAfterOuting(p,"另有要事，暂别同伴");p.Until=Tick+1;return;
         }
         if(o.Stage==OutingStage.Letters){GatherOuting(o,p);return;}
+        if(o.Kind==OutingKind.Mountain){
+            if(Tick>o.GraceLimit&&!PartyAtStop(o)){
+                EndMountainOuting(o,true);
+                return;
+            }
+            if(o.Stage==OutingStage.Gather&&p.Site==o.Origin){
+                StartOutingLeg(o,p);
+                return;
+            }
+        }
         if(o.Stage==OutingStage.Pause){
             if(Tick<o.Deadline)p.Until=o.Deadline;
             else if(o.Kind==OutingKind.Mountain){
@@ -167,8 +185,14 @@ public sealed partial class World {
             }
             StartOutingLeg(o,p);
             if(p.Party!=o)return;
-            o.Deadline=Math.Max(o.Deadline,p.Until+I("messageGrace")*Month);
-            o.GraceLimit=o.Deadline+2*Month;
+            long eta=p.Until+I("messageGrace")*Month;
+            // A sidestep is part of the current stop. It must not create
+            // a fresh grace period each time combat interrupts the route.
+            if(o.Kind==OutingKind.Mountain)o.Deadline=Math.Min(o.GraceLimit,Math.Max(o.Deadline,eta));
+            else{
+                o.Deadline=Math.Max(o.Deadline,eta);
+                o.GraceLimit=o.Deadline+2*Month;
+            }
             return;
         }
         if(Tick>o.Deadline){
@@ -178,11 +202,14 @@ public sealed partial class World {
                 o.Deadline=Math.Min(o.GraceLimit,Math.Max(o.Deadline,walker.Until));
         }
         if(Tick>o.Deadline){
+            if(o.Kind==OutingKind.Mountain&&!PartyAtStop(o)){
+                EndMountainOuting(o,true);
+                return;
+            }
             foreach(int id in o.Members.ToArray()){
                 var late=Get(id)!;
                 if(!late.Moving&&late.Site==o.Target)continue;
-                LeaveOuting(late,o is {Kind:OutingKind.Mountain,Stage:OutingStage.Gather}
-                    ?late.Name+"未能按时赶到界门，改日再聚":null);
+                LeaveOuting(late);
                 if(p.Party!=o)return;
             }
         }
@@ -228,9 +255,11 @@ public sealed partial class World {
             Halt(p,o.Title+"已毕，稍作休息");
             Reward(p,OutingRole(o,p));
         }
+        // Everyone has just gathered at the stop. Halt may already show a
+        // resident as indoors again. Recheck the exact gift and admission.
         bool done=o.Kind switch{
-            OutingKind.Gift=>MatchesOutingGift(a,b,o)&&FinishGiftVisit(a,b,o.SelectedGift?o.Gift:null),
-            OutingKind.Sect=>MemberOf(a)?.Id==o.Subject&&FinishSectVisit(a,b),
+            OutingKind.Gift=>FinishGiftVisit(a,b,o.Gift,gathered:true),
+            OutingKind.Sect=>MemberOf(a)?.Id==o.Subject&&FinishSectVisit(a,b,gathered:true),
             OutingKind.Treasure=>FinishTreasureHunt(a,party,o.Subject),
             OutingKind.Market=>Fairs.Exists(m=>m.Host==o.Subject&&m.Site==a.Site&&m.Open&&m.Opens==o.MarketOpens),
             _=>true

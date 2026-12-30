@@ -12,7 +12,7 @@ internal static class MarchWarTests {
         var map=Region.Generate(315,0,N,N,pixels:pixels);
         var config=new Dictionary<string,double>(rules.Default){
             ["visitors"]=0,["sectChance"]=0,["shopChance"]=0,["artisanRate"]=0,["risk"]=0,
-            ["stipend"]=0,["insight"]=0,["warKill"]=0,["warMuster"]=4,["warDuration"]=6,
+            ["insight"]=0,["warKill"]=0,["warMuster"]=4,["warDuration"]=6,
             ["warParty"]=Math.Max(west.Length,east.Length),["duelForce"]=strong==0?1:100,["evadeWill"]=0
         };
         var w=new World(seed,0,rules,config,[map]);

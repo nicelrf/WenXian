@@ -89,7 +89,7 @@ public sealed partial class World {
                     return FindOutingTreasure(p) is {} loot?GoAlone(p,loot.Site,SoloTrip.Estate,loot.Owner):
                         "神识范围内未发现可取的遗物";
                 }
-                var law=shrines.Where(l=>l.RuinOpen&&CanStudy(p,l)&&(p.Site==l.Shrine||Next(p,l.Shrine)>=0))
+                var law=shrines.Where(l=>l.RuinOpen&&SensesRuin(p,l.Shrine)&&CanStudy(p,l)&&(p.Site==l.Shrine||Next(p,l.Shrine)>=0))
                     .MinBy(l=>Distance(p.Site,l.Shrine));
                 if(law==null)return "未发现可承继且能到达的遗法";
                 if(law.Shrine==p.Site)return ControlLivelihood("探遗");
@@ -115,6 +115,7 @@ public sealed partial class World {
                     return "宗战或本人的差事尚未结束";
                 Depart(s,p);return "";
             case "照料灵狼":
+                if(OnPassage(p))return PassageNotice;
                 if(p.Path!=Discipline.Spirit||p.Wolves==null)return "须先修行灵修之道";
                 if(p.Wolves.Count==0&&(Tick<p.NextWolf||p.Spirit<I("wolfCost")))return "尚不能补契，请检查灵力与结契间隔";
                 Set(p,Rest,Year,"天道附身，照料灵狼、温养灵契");
@@ -135,19 +136,18 @@ public sealed partial class World {
             if(p.Site!=other.Site||!Free(other))return "须双方同地停步并得闲";
             ResolveDispute(p,dispute,Revenge);return "";
         }
-        if(Shuns(p,other.Id)||Shuns(other,p.Id))return "旧怨未消，不便往来";
+        if(Shuns(p,other.Id)||InConversation(p,other)&&Shuns(other,p.Id))return "旧怨未消，不便往来";
         if(task=="传讯拜访"){
-            if(p.Site==other.Site)return "对方就在此地，可当面交谈";
+            if(InConversation(p,other))return "对方就在此地，可当面交谈";
             if(!KnownGuest(p,other))return "须先相识";
             if(ControlReady(p,Visit) is {Length:>0} reason)return reason;
-            if(other.Plan!=null||!Free(other)||InCampaign(other))return "对方另有安排";
-            if(!CanMessage(p,other.Site)||Next(p,other.Site)<0)return "传讯不及或去路不通";
+            if(!CanMessage(p,other.Site))return "传讯不及";
             if(!SendLetter(p,other,new MindFrame{Choice=Visit,Guided=true}))return "暂时不便相约";
             Control!.Order="拜访";return "";
         }
         if(task=="告知见闻"){
             if(!KnownGuest(p,other))return "须先相识";
-            bool here=p.Site==other.Site&&!other.Moving;
+            bool here=InConversation(p,other);
             if(!here&&!CanMessage(p,other.Site))return "传讯不及";
             var letter=FieldReport(p,other,here);
             if(letter.Land==null&&letter.Mine==null&&letter.Market<0)return "尚无灵地、矿脉或集市见闻";

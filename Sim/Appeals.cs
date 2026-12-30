@@ -10,12 +10,12 @@ public sealed partial class World {
     void RestoreAppeal(Actor patient){
         if(patient.Mind.Request is not {} r)return;
         var helper=Get(r.Helper);
-        if(r.Patient!=patient.Id||helper==null||helper==patient||helper.Alert!=null||
-            patient.Act!=Heal||patient.RestAfterEscape>0||patient.Site!=r.Site||patient.Mind.Rescuer!=helper.Id||
+        if(r.Patient!=patient.Id||!patient.KnowsPerson(r.Helper)||!KnownId(r.Helper)||helper==patient||
+            r.Delivered<=Tick&&(helper==null||helper.Alert!=null)||
+            patient.Act!=Heal||patient.RestAfterEscape>0||patient.Site!=r.Site||patient.Mind.Rescuer!=r.Helper||
             r.Sent>Tick||r.Delivered<=r.Sent||r.Delivered>=patient.Until)
             throw new InvalidDataException("求援传讯异常");
-        helper.Alert=r;
-        if(r.Delivered>Tick)appeals.Enqueue(r,(r.Delivered,r.Patient));
+        if(r.Delivered>Tick)appeals.Enqueue(r,(r.Delivered,r.Patient));else helper!.Alert=r;
     }
     void Dismiss(Actor patient,bool success){
         var r=patient.Mind.Request;
@@ -37,8 +37,8 @@ public sealed partial class World {
         if(Solitary(a)){reason=Inhibit.Solitary;return null;}
         Inhibit stop=Inhibit.NoPatient;
         Actor? Check(int id){
-            if(id==0||Get(id) is not {Act:Heal,RestAfterEscape:0} b||b.Until<=Tick+1||b==a||Solitary(b))return null;
-            if(b.Site!=a.Site&&(a.Alert is not {} note||note.Patient!=id||note.Delivered>Tick)&&
+            if(id==0||!a.KnowsPerson(id)||Get(id) is not {Act:Heal,RestAfterEscape:0} b||b.Until<=Tick+1||b==a||Solitary(b))return null;
+            if(!InConversation(a,b)&&(a.Alert is not {} note||note.Patient!=id||note.Delivered>Tick)&&
                 !(a.Act==Aid&&a.VisitWho==id))return null;
             if(Shuns(a,b.Id)){stop=Inhibit.Distrust;return null;}
             if(b.Mind.Tended||Claimed(b,a)){stop=Inhibit.Claimed;return null;}
@@ -74,25 +74,20 @@ public sealed partial class World {
         Actor? first=null;long delivery=0;double best=double.MinValue;
         for(int i=0;i<n;i++){
             var p=Get(known[i]);
-            if(p==null||!CanRespond(p)||Shuns(patient,p.Id))continue;
-            bool local=p.Site==patient.Site;
+            if(p==null||!KnownGuest(patient,p)||Shuns(patient,p.Id))continue;
+            bool local=InConversation(patient,p);
+            if(local&&!CanRespond(p))continue;
             if(!local&&(!enabled||!CanMessage(patient,p.Site)||first?.Site==patient.Site))continue;
             long delay=HelpDelay(patient,p);
             if(Tick+delay>=patient.Until-1)continue;
-            long arrival=local?Tick:EstimateArrival(p,patient.Site,patient.Until-1-delay,true);
-            if(arrival<0||arrival+delay>=patient.Until-1)continue;
             double score=(local?100000:0)+patient.Affinity(p.Id)+
-                (patient.Links.GetValueOrDefault(p.Id)?.Trust??0)+p.Rank*12+Gratitude(p,patient.Id)-
-                (arrival+delay-Tick)*.7;
+                (patient.Links.GetValueOrDefault(p.Id)?.Trust??0)+(CanJudgeRank(patient,p)?p.Rank*12:0)+Gratitude(patient,p.Id);
             if(score>best){first=p;delivery=Tick+delay;best=score;}
         }
         if(first==null){if(enabled)f.Stops[k]=(byte)Inhibit.TooFar;return;}
-        if(first.Site==patient.Site&&!IsPossessed(first)){
+        if(InConversation(patient,first)&&!IsPossessed(first)){
             if(Shuns(first,patient.Id)){Decline(first,patient,"救护");return;}
-            // A local appeal is an encounter. The patient may know the
-            // responder only through a one-sided contact. Wounded must be
-            // able to find the patient when the interrupted responder wakes.
-            Link(first,patient);
+            // Only a real encounter interrupts an action immediately.
             patient.Mind.Rescuer=first.Id;
             LeaveTalk(first);first.Until=Tick+1;first.Mind.Interrupted=true;
             f.Stops[k]=(byte)Inhibit.NoDistress;return;
@@ -105,7 +100,7 @@ public sealed partial class World {
             f.Motive="决意自行养伤";React(patient,"我尚能调息，何必再让旁人奔波。");return;
         }
         var call=new Appeal(patient.Id,first.Id,Tick,delivery,patient.Site);
-        first.Alert=patient.Mind.Request=f.Request=call;
+        patient.Mind.Request=f.Request=call;
         patient.Mind.Rescuer=first.Id;
         appeals.Enqueue(call,(delivery,patient.Id));
         FactOf(patient,Deed.Petition,"负伤，传讯向"+first.Name+"求援",first.Id);
@@ -116,11 +111,12 @@ public sealed partial class World {
             appeals.Dequeue();
             if(Get(note.Patient) is not {} patient||patient.Mind.Request!=note)continue;
             var p=Get(note.Helper);
-            if(p==null||p.Alert!=note||patient.Act!=Heal||Solitary(patient)||patient.Mind.Tended||!(Receptive(p,Aid)||RestingForLetter(p,Aid))||p.Mind.Interrupted||
+            if(p==null||p.Alert!=null&&p.Alert!=note||patient.Act!=Heal||Solitary(patient)||patient.Mind.Tended||!(Receptive(p,Aid)||RestingForLetter(p,Aid))||p.Mind.Interrupted||
                 p.End<=Tick||patient.Until<=Tick+1||p.Site!=patient.Site&&!CanMessage(patient,p.Site)||
                 ArrivalForAid(p,patient) is var eta&&(eta<0||eta>=patient.Until-1)){
                 Dismiss(patient,false);React(patient,"救援怕是赶不及了，先稳住伤势。");continue;
             }
+            p.Alert=note;
             if(Shuns(p,patient.Id)){Decline(p,patient,"救护");Dismiss(patient,false);continue;}
             if(IsPossessed(p)){
                 FactOf(p,Deed.Petition,patient.Name+"负伤传讯求救",patient.Id,personal:true);
