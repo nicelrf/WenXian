@@ -18,6 +18,9 @@ public sealed partial class TerrainBrush
     readonly Stack<Snapshot> spareSteps=new();
     readonly Stack<byte[]> sparePages=new();
     Snapshot? current;
+    // The preview consumes these invalidations each frame. History's
+    // touched[] lasts until mouse-up, so it cannot serve both purposes.
+    internal Action<int,int,int>? TileChanged;
     public bool CanUndo=>undo.Count>0;
     public bool CanRedo=>redo.Count>0;
 
@@ -41,6 +44,7 @@ public sealed partial class TerrainBrush
     }
 
     void Remember(int x,int y){
+        TileChanged?.Invoke(x/Side*Side,y/Side*Side,Side);
         int tile=(y/Side)*columns+x/Side;
         if(touched[tile])return;
         var step=current??=BeginChange();
@@ -56,6 +60,7 @@ public sealed partial class TerrainBrush
     // read. Clip both dimensions for partial tiles on custom-sized maps.
     void Transfer(int tile,Span<byte> block,bool swap){
         int x=tile%columns*Side,y=tile/columns*Side;
+        if(swap)TileChanged?.Invoke(x,y,Side);
         int w=Math.Min(Side,Draft.Width-x),h=Math.Min(Side,Draft.Height-y);
         for(int j=0;j<h;j++){
             var row=Draft.Cells.AsSpan((y+j)*Draft.Width+x,w);

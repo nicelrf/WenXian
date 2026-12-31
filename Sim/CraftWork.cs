@@ -150,6 +150,7 @@ public sealed partial class World {
             Chance=wear!=null?ForgeChance(p,wear):MakeChance(p,recipe!.Value),
             Roll=ShopRoll(p,3,100),QualityRoll=ShopRoll(p,4,60)
         };
+        if(recipe is {} design)EnrichBatch(p,batch,Math.Min(Formula.All[(int)design].Difficulty,CraftTier(p,skill)),!forge);
         skill.Batch=batch;
         j.Note(Tick,$"{batch.Name}开工，投入{batch.Inputs}，共 {batch.Total} 工时");
         return WorkBatch(p,skill,batch);

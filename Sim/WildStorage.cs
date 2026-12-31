@@ -23,14 +23,15 @@ public sealed partial class World {
         if(!Wild||m.Name!="十万大山"||m.Width!=WildSide||m.Height!=WildSide||w.Random==0||
             w.Dens is not {Count:24}||w.Beasts==null||w.Visits==null||w.Fighters==null||
             w.Beasts.Count>120||w.Serial<8||w.Departures<0||w.Slain<0||w.Victims<0||
-            w.Foraged<0||w.Returned<0||w.Broods<0||w.Aged<0||Sects.Keys.Concat(Caves.Keys).Concat(Funds.Select(f=>f.Site)).Any(i=>IsGreatWild(Area[i])))
+            w.Foraged<0||w.Returned<0||w.Broods<0||w.Aged<0||w.RaritiesGathered<0||w.RaritiesHunted<0||
+            Sects.Keys.Concat(Caves.Keys).Concat(Funds.Select(f=>f.Site)).Any(i=>IsGreatWild(Area[i])))
             throw new InvalidDataException("十万大山地貌、居所或兽群异常");
         RetireOldWildlife(w);
         foreach(var p in People)if(IsGreatWild(Area[p.Birthplace])||IsGreatWild(Area[p.Home])||
             IsGreatWild(Area[p.Site])!=w.Visits.ContainsKey(p.Id)||p.NextWild<0)
             throw new InvalidDataException("十万大山访客身世或归期异常");
         foreach(var (id,v) in w.Visits)if(Get(id)==null||v==null||!ValidSite(v.Origin)||IsGreatWild(Area[v.Origin])||
-            v.Arrived<0||v.Arrived>Tick||v.Collected<0||v.Slain<0||
+            v.Arrived<0||v.Arrived>Tick||v.Collected<0||v.Slain<0||v.Rarities<0||
             v.ReturningWith is {} group&&(group.Count>7||group.Distinct().Count()!=group.Count||
                 group.Any(peer=>peer==id||!KnownId(peer))))
             throw new InvalidDataException("入山行程异常");

@@ -13,7 +13,7 @@ static class PersonalTradeTests {
         }
         World Load(World sim)=>Storage.Decode(Storage.Encode(sim),rules);
         bool Reject(World sim){try{Load(sim);return false;}catch(InvalidDataException){return true;}}
-        var w=New();var a=Add(w);var b=Add(w);var far=Add(w,1);
+        var w=New();var a=Add(w);var b=Add(w);
         check(w.Catalogue().Keys.Count(k=>k.StartsWith("supply."))==5,"five supply listings in heavenly shop");
         for(int i=0;i<5;i++){
             var k=SupplyKey(i);w.SetOffer(k,new(2,1));
@@ -34,18 +34,17 @@ static class PersonalTradeTests {
         check(a.Shop.Forge is {Made:0,Batch.Done:1}&&a.Bag.Hide+a.Bag.Ore==0,"production debits purchased materials at the first shift");
         w.Advance(Month);
         check(a.Shop.Forge.Made==1&&a.Bag.Hide+a.Bag.Ore==0,"automatic production consumes purchased materials");
-        w=New();a=Add(w);b=Add(w);far=Add(w,1);
+        w=New();a=Add(w);b=Add(w,1);
         w.SeedHistoricalArt(a);int law=a.Arts[0];w.Promote(a,true);
-        a.Stones=500;b.Stones=1200;far.Stones=1200;
+        a.Stones=500;b.Stones=1200;
         w.SetOffer(PillKey,new(250,1));
         check(w.BuyForBag(a,PillKey)&&!a.Refining&&a.Bag.Pills==1&&a.Stones==250&&!w.BuyForBag(a,PillKey)&&
             w.PillOffer.Remaining==0,"buy one unopened pill with shelf limit");
         check(w.WriteCopy(a,law)&&a.Bag.Sheets==1&&a.Bag.Ink==0&&!w.WriteCopy(a,law)&&a.Arts.Contains(law),"writing makes one physical copy while retaining knowledge");
         var copy=a.Bag.Copies.Single();var board=w.MarketAt(a.Site);
         int quote=board.Quote(Exchange.Pill,250);
-        check(board.Stock[Exchange.Pill]==1&&board.Copies[law]==1&&quote==375,"local prices count only available private items");
-        check(!w.BuyLocal(a,-1,quote)&&!w.BuyLocal(far,-1,quote)&&!w.BuyLocal(b,-1,quote+1)&&
-            !w.SeekGoods(far,Exchange.Pill)&&a.Bag.Pills==1,"refuse self, distance and stale price");
+        check(board.Stock[Exchange.Pill]==1&&board.Copies[law]==1&&quote==375&&w.MarketAt(b.Site).Quote(Exchange.Pill,250)==quote,"same small world shares private stock and prices");
+        check(a.Site!=b.Site&&!w.BuyLocal(a,-1,quote)&&!w.BuyLocal(b,-1,quote+1)&&a.Bag.Pills==1,"refuse self and stale price");
         w.SetOffer(PillKey,new(999,0,false));
         check(w.SeekGoods(b,Exchange.Pill)&&a.Bag.Pills==0&&b.Bag.Pills==1&&a.Stones==625&&b.Stones==825&&w.Sold==1&&
             !w.BuyLocal(b,-1,quote)&&w.MarketAt(a.Site).Stock[Exchange.Pill]==0,"real automatic pill trade, no double sale or treasury bypass");

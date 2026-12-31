@@ -78,7 +78,8 @@ public sealed partial class World {
     }
 
     static void CheckCraftAspirations(Rules rules,Dictionary<string,double> config,Action<bool,string> check){
-        var world=new World(420,0,rules,config);
+        var world=new World(420,0,rules,config,[Region.Generate(420,0,64,64,
+            pixels:Enumerable.Repeat((byte)Ground.Grass,64*64).ToArray())]);
         var apprentice=world.SpawnOnLand(0,new BirthPlan{Goal=0,Values=Enumerable.Repeat(50,8).ToArray()});
         var shop=apprentice.Shop;
         world.ChooseTrade(apprentice,Vocation.Scribe);

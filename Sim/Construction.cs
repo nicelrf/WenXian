@@ -5,6 +5,7 @@ namespace WenXian.Sim;
 public sealed class Construction(Building plot,int duration,int materials,int wage) {
     public Building Plot=plot;
     public int Duration=duration,Materials=materials,Wage=wage;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int Timber;
     public int Builder,Done,Received,Paid,Patron,Advance;
     public double X,Y;
     public bool Funded;
@@ -29,6 +30,42 @@ public sealed partial class Sect {
 }
 
 public sealed partial class World {
+    const string NoConstructionPlot="等待空地";
+    static bool Facility(Hall kind)=>kind is Hall.Alchemy or Hall.Forge or Hall.Library;
+    internal Hall? MissingFacility(Sect s){
+        if(!s.Has(Hall.Alchemy))return Hall.Alchemy;
+        if(!s.Has(Hall.Forge))return Hall.Forge;
+        return s.Has(Hall.Library)?null:Hall.Library;
+    }
+    long FacilityBudget(Sect s)=>s.Stones-CourtObligations(s)-(s.Broken?I("expandCost"):0);
+    static int TimberDiscount(Sect s,int fee)=>(int)Math.Min(s.Stock.Timber,fee/(2*TimberValue))*TimberValue;
+    public Hall? NextConstruction(Sect s){
+        if(s.SiteWork is {} job)return job.Plot.Kind;
+        if(s.Leader==0)return null;
+        if(!s.WildCourt)return s.NextLegacyBuilding;
+        if(RequiredConstruction(s) is {} needed)return needed;
+
+        int materials=I("expandCost");
+        int cost=materials-TimberDiscount(s,materials)+(s.Roster.Count>1?I("buildWage"):0);
+        return MissingFacility(s) is {} kind&&FacilityBudget(s)>=cost?kind:null;
+    }
+
+    Hall? RequiredConstruction(Sect s){
+        if(!s.Has(Hall.Main))return Hall.Main;
+        if(!s.Has(Hall.Store))return Hall.Store;
+
+        int elderRooms=s.Count(Hall.Elder);
+        if(s.Elders.Count>elderRooms)return Hall.Elder;
+        if(s.Vacancy(Hall.Dorm)==null)return Hall.Dorm;
+        // Founding elders have a claim to quarters. Open further posts only
+        // when there are enough disciples and someone qualified to fill one.
+        if(elderRooms<Sect.ElderLimit&&s.Vacancy(Hall.Elder)==null&&
+            s.Disciples>=(elderRooms+1)*Building.DormBeds&&s.Buildings.Any(b=>b.Kind==Hall.Dorm&&
+                b.Residents.Any(id=>!s.Elders.Contains(id)&&Get(id) is {Rank:>=1} p&&p.End>Tick)))return Hall.Elder;
+
+        return null;
+    }
+
     // The crew works on the reserved foundation. It is not yet habitable.
     // Keep the exterior approach for entry, departure and wage validation.
     Interior? WorksiteAt(Actor p){
@@ -37,7 +74,7 @@ public sealed partial class World {
         return null;
     }
     bool ReadyToBuild(Actor p,int map)=>!IsPossessed(p)&&p.End>Tick&&Free(p)&&p.Act is Work.Rest or Work.Meditate&&
-        p.Plan==null&&p.Party==null&&!InCampaign(p)&&!p.Mind.Guided&&!p.Refining&&!AtBench(p)&&MemberOf(p)?.Orders.ContainsKey(p.Id)!=true&&p.TaskMine<0&&p.Cargo.Count==0&&!p.Guard&&
+        p.Plan==null&&p.Party==null&&!InCampaign(p)&&!p.Mind.Guided&&!p.Refining&&!AtBench(p)&&MemberOf(p)?.Orders.ContainsKey(p.Id)!=true&&p.TaskMine<0&&p.Cargo.Count==0&&p.GatherLoad is not {Retry:0}&&!p.Guard&&
         p.Alert==null&&p.RescueBank<0&&p.WarReturn==0&&!OutdoorPost(p)&&OnMap(p)==map;
 
     // A reachable point just outside the front steps. The path is computed with
@@ -132,14 +169,15 @@ public sealed partial class World {
     void ExpandHouse(Sect s,HashSet<int>? blocked=null){
         if(s.Leader==0||s.SiteWork is {Builder:>0}||Tick==s.Started)return;
         s.BuildWait=null;
-        if(s.Next is not {} kind||Get(s.Leader) is not {} head)return;
+        if(NextConstruction(s) is not {} kind||Get(s.Leader) is not {} head)return;
         int map=Area[s.Site];var m=Maps[map];
         bool fresh=s.SiteWork==null;
         int materials=fresh?I(kind==Hall.Main?"hallCost":"expandCost"):0;
+        int timberLimit=materials/(2*TimberValue);
         int wage=s.SiteWork?.Remaining??I("buildWage");
-        if(materials>s.Stones+head.Available){s.BuildWait="材料费不足";return;}
+        if(materials-timberLimit*TimberValue>s.Stones+head.Available){s.BuildWait="材料费不足";return;}
         var plot=s.SiteWork?.Plot??s.Survey(m,kind,blocked);
-        if(plot==null){s.BuildWait="等待空地";return;}
+        if(plot==null){s.BuildWait=NoConstructionPlot;return;}
         if(fresh&&!PlotFree(s,plot)){s.BuildWait="地基有人经过";return;}
         var job=s.SiteWork??new Construction(plot,I("buildMonths")*Month,materials,wage);
         if(job.Done==job.Duration){HandOverWorks(s,job);return;}
@@ -150,14 +188,38 @@ public sealed partial class World {
         int keep=war==null||war.Column(s.Id)!=null?0:war.ReliefLimit-(war.Attacker==s.Id?war.AlarmA:war.AlarmB).Relief.Count;
         bool watch=war!=null&&keep>0&&s.Roster.Select(Get).OfType<Actor>().Count(p=>ReadyReserve(war,p))<=keep;
         var workers=s.Roster.Select(Get).OfType<Actor>().Where(p=>ReadyToBuild(p,map)&&(p==head||p.Stones<=int.MaxValue-wage)&&(!watch||!ReadyReserve(war!,p)))
-            .OrderBy(p=>p.Id==s.Leader?2:s.Elders.Contains(p.Id)?1:0)
-            .ThenBy(p=>LengthOf(p.X-town.X-dx,p.Y-town.Y-dy)).ThenBy(p=>p.Id);
+            .OrderBy(p=>timberLimit>s.Stock.Timber&&p.Bag.Timber>0?0:1)
+            .ThenBy(p=>p.Id==s.Leader?2:s.Elders.Contains(p.Id)?1:0)
+            .ThenBy(p=>LengthOf(p.X-town.X-dx,p.Y-town.Y-dy)).ThenBy(p=>p.Id).ToArray();
         s.BuildWait="等待门人得闲";
+        if(timberLimit>0&&s.Stock.Timber==0&&!workers.Any(p=>p.Bag.Timber>0)){
+            bool logging=s.Roster.Select(Get).OfType<Actor>().Any(p=>
+                p.ProduceTrip?.Kind==ProduceKind.Timber||p.ProduceWork?.Kind==ProduceKind.Timber||
+                p.GatherLoad is {Supply:<0,Count:>0,Retry:0} load&&load.Court==s.Id);
+            if(!logging&&I("produceEffort")>0)foreach(var p in workers){
+                if(p.GatherLoad!=null)continue;
+                int fee=p==head?0:wage;
+                int minimum=materials-Math.Min(timberLimit,TimberPerTree)*TimberValue;
+                if(!CanFinance(s,minimum+fee,out _))continue;
+                int here=ActualCell(p);
+                if(here<0)continue;
+                int tree=NearbyLoggingTree(map,here,Math.Min(10,ProduceRange(p)),here,sustainable:true);
+                int court=s.Has(Hall.Store)&&!s.Declining?s.Id:0;
+                if(tree>=0&&(court==0||CanReturnHarvest(s,p,tree))&&CutTreeForCourt(p,map,tree,court)==""){
+                    if(court>0)LogCourt(s.Ledger,p.Name,"派工 · 为营建砍伐木料");
+                    logging=true;break;
+                }
+            }
+            if(logging){s.BuildWait="门人在林中备木料";return;}
+        }
         bool unreachable=false;
         foreach(var p in workers){
             int fee=p==head?0:wage;
+            int stored=(int)Math.Min(timberLimit,s.Stock.Timber);
+            int carried=(int)Math.Min(timberLimit-stored,p.Bag.Timber);
+            int bill=materials-(stored+carried)*TimberValue;
             // Do not bypass a disciple just because the leader would be cheaper.
-            if(materials+fee>s.Stones+head.Available){s.BuildWait="营建款不足";break;}
+            if(bill+fee>s.Stones+head.Available){s.BuildWait="营建款不足";break;}
             if(fresh&&s.SiteWork==null){
                 s.SiteWork=job;m.OccupiedPlots.Add(plot.Cell(m,s.Site));ConstructionRevision++;
                 if(m.Cells[plot.Cell(m,s.Site)]==3)RebuildPaths(map);
@@ -167,7 +229,8 @@ public sealed partial class World {
             path??=WorkApproach(s,job,p);
             if(path==null){unreachable=true;s.BuildWait="工地道路受阻";continue;}
             int bridge=approach&&path.Any(c=>m.Cells[c]==0&&!m.Bridges.Contains(c))?I("expandCost"):0;
-            if(!CanFinance(s,materials+fee+bridge,out int extra)){s.BuildWait="等待宗主补款";break;}
+            if(fresh&&Facility(kind)&&bill+fee+bridge>FacilityBudget(s)){s.BuildWait="余款不足以营建并修路";break;}
+            if(!CanFinance(s,bill+fee+bridge,out int extra)){s.BuildWait="等待宗主补款";break;}
             if(approach){
                 foreach(int k in path)if(m.Cells[k] is 3 or 0)(s.WorkSteps??=[]).Add(k);
                 ConstructionRevision++;
@@ -176,7 +239,12 @@ public sealed partial class World {
             }
             // Buy materials once. Only escrow the unpaid share, including a
             // possible personal advance from the chief. No wage for the chief.
-            long cost=Math.Min(s.Stones,materials);
+            if(fresh){
+                s.Stock.Timber-=stored;p.Bag.Timber-=carried;
+                job.Timber=stored+carried;job.Materials=bill;
+                if(job.Timber>0)LogCourt(s.Ledger,p.Name,$"营建{plot.Title}投用木料 {job.Timber} 根");
+            }
+            long cost=Math.Min(s.Stones,bill);
             s.Stones-=cost;PostVault(s,-cost,"营建"+Sect.Title(kind)+"材料");
             job.Advance=Math.Min(fee,extra);job.Patron=job.Advance>0?head.Id:0;
             long reserve=fee-job.Advance;
@@ -279,7 +347,8 @@ public sealed partial class World {
             s.Buildings.Any(other=>other.Kind==b.Kind&&other.Number==b.Number)||
             !s.InYard(m,b.Cell(m,s.Site))||!m.OccupiedPlots.Add(b.Cell(m,s.Site))||
             job.Duration<Month||job.Duration>120*Month||job.Duration%Month!=0||job.Done<0||job.Done>job.Duration||
-            job.Materials is <0 or >100000||job.Wage is <1 or >100000||job.Paid<0||job.Paid>job.Portion(job.Done)||
+            job.Materials is <0 or >100000||job.Timber<0||job.Timber>job.Materials/TimberValue||
+            job.Wage is <1 or >100000||job.Paid<0||job.Paid>job.Portion(job.Done)||
             job.Received<0||job.Received>job.Paid||job.Advance<0||job.Advance>job.Wage||
             job.Patron<0||job.Builder<0||(job.Patron>0)!=(job.Advance>0)||!double.IsFinite(job.X+job.Y)||
             Math.Abs(job.X-Sites[s.Site].X-b.Anchor.x)>56||Math.Abs(job.Y-Sites[s.Site].Y-b.Anchor.y)>32||

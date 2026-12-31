@@ -65,7 +65,7 @@ public sealed partial class World {
         // Independent creatures use the same ten rigs, but are not team members.
         foreach(int den in new[]{0,13,21,23})if(w.Beasts.Count<limit)SpawnBeast(den);
     }
-    // The mountain is immutable after creation. Cache only terrain, never occupants.
+    // Cache the route with mature woodland so a cut or a reload cannot change a patrol's territory.
     [JsonIgnore] short[]? patrolEdges;
     bool PatrolEdge(Region m,int from,int side){
         patrolEdges??=new short[m.Cells.Length];
@@ -77,7 +77,7 @@ public sealed partial class World {
                 int c=m.Step(from,k);
                 if(!m.Land(c)||!AwayFromBossCourts(m,c))continue;
                 var dest=m.Point(c);
-                if(NaturalHit(m,Trees(GreatWildMap),start.X,start.Y,dest.X,dest.Y,4).Cell<0)mask|=1<<k;
+                if(NaturalHit(m,Trees(GreatWildMap),start.X,start.Y,dest.X,dest.Y,4,ignoreFelling:true).Cell<0)mask|=1<<k;
             }
             patrolEdges[from]=(short)mask;
         }

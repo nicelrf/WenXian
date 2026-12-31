@@ -5,7 +5,7 @@ namespace WenXian.Sim;
 
 public static class Storage
 {
-    public const int Version=44;
+    public const int Version=45;
     public const int MaxPayloadBytes=256*1024*1024;
     const int Magic=0x57585331, HeaderBytes=44;
     internal static void CheckSize(long size){
@@ -40,7 +40,21 @@ public static class Storage
         EncodeTo(data,world);
         return data.ToArray();
     }
+    // Validate before writing a slot, and before any restore pass enumerates these collections.
+    static void CheckActorData(World world){
+        if(world.People==null)throw new InvalidDataException("修士名册缺失");
+        foreach(var p in world.People){
+            if(p==null)throw new InvalidDataException("修士记录缺失");
+            if(string.IsNullOrWhiteSpace(p.Name))throw new InvalidDataException($"修士 {p.Id} 姓名缺失");
+            if(p.Stones<0||p.OreCredit<0)throw new InvalidDataException($"{p.Name}的灵石余额或待领矿款异常");
+            if(p.Values is not {Length:8})throw new InvalidDataException($"{p.Name}的八维记录异常");
+            if(p.History==null)throw new InvalidDataException($"{p.Name}的生平缺失");
+            if(p.Links==null||p.Links.Values.Any(static bond=>bond==null))throw new InvalidDataException($"{p.Name}的人际关系记录缺失");
+            if(p.Cargo==null||p.Cargo.Exists(static load=>load==null))throw new InvalidDataException($"{p.Name}的运矿清单缺失");
+        }
+    }
     static void EncodeTo(Stream output,World world){
+        CheckActorData(world);
         output.Position=HeaderBytes;
         using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var body=new PayloadWriter(output,hash);
@@ -100,6 +114,7 @@ public static class Storage
     static World DecodeFrom(Stream input,Rules rules){
         Verify(input);
         var w=SavedHistory.Read(input);
+        CheckActorData(w);
         // A packaged world without dated disputes starts its first interval
         // now. Its entire age is not evidence of uninterrupted peace.
         if(!w.Config.ContainsKey("grudgeYears")&&w.Borders!=null)
@@ -133,20 +148,30 @@ public static class Storage
                p.ToolSpent>toolMax+1e-6||p.EscapeSpent>escapeMax+1e-6||p.Leg is {FlightCapacity:<0})
                 throw new InvalidDataException("飞行余程异常");
             if(p.Step!=null&&!p.Step.Valid(w.Tick))throw new InvalidDataException("行路落脚点异常");
+            if(p.IdleFoot is {} idle&&(idle.From<0||idle.From>w.Tick||(uint)idle.Map>=w.Maps.Length||
+               !double.IsFinite(idle.X+idle.Y))||p.FailedRoad is {} road&&(!w.ValidSite(road.Site)||road.Retry<0))
+                throw new InvalidDataException("停步时间或受阻去处异常");
             if(!w.ValidClothes(p))throw new InvalidDataException("出生衣装、衣橱或霓裳挂单异常");
             if(!w.ValidSite(p.Site))throw new InvalidDataException("修士地点异常");
+            if(p.CrossingGoal is {} trip&&((uint)trip.Map>=w.Maps.Length||
+                (uint)trip.Origin>=w.Maps[trip.Map].Cells.Length||(uint)trip.Cell>=w.Maps[trip.Map].Cells.Length||
+                trip.Price< -1||trip.Review<0||trip.Review>w.Tick+World.Month)||
+                p.Stranded&&(p.Child||p.Moving||p.Trapped||p.Water!=null)||
+                p.IslandCalls!=null&&(!p.Stranded||p.IslandCalls.Any(c=>c.Person<=0||c.Person>w.Seq||
+                    !w.ValidSite(c.Bank)||w.Area[c.Bank]!=w.Area[p.Site])))
+                throw new InvalidDataException("渡海计划或孤岛接应记录异常");
             if(!Enum.IsDefined(p.Mode)||p.Mode==Way.RetiredShip||p.Boat<0||p.Boat>w.BoatSeq||p.Boat>0&&!boats.Add(p.Boat)||
                 p.Sword<0||p.Sword>w.SwordSeq||p.Sword>0&&!swords.Add(p.Sword))
                 throw new InvalidDataException("行程或法器归属异常");
             if(!Enum.IsDefined(p.Origin)||p.Roots is <1 or >31||p.Origin==Origin.Visitor&&!p.DivineRoots&&p.RootCount>3+p.MendedRoots||
-               p.ExtraLife is <0 or >1000||p.Origin!=Origin.Heaven&&p.ExtraLife!=0||p.Stones<0||
+               p.ExtraLife is <0 or >1000||p.Origin!=Origin.Heaven&&p.ExtraLife!=0||
                p.Refining&&(p.Child||p.Act!=Work.Retreat||p.Rank!=0||p.Until<=w.Tick||p.Mind?.Interrupted!=false)||
                p.Demon is <0 or >10||p.HauntedMonths is <0 or >120||p.QuietMonths is <0 or >120||p.FourWayLeg)
                 throw new InvalidDataException("出身、炼化或心魔层数异常");
             w.RestoreAspirations(p);
             if(p.Id<=0||p.Id>w.Seq||w.Past.ContainsKey(p.Id)||p.Rank is <0 or >4||!Lore.ValidAspiration(p.Goal)||p.Type is <0 or >15||
                 !w.ValidSite(p.Birthplace)||!w.ValidSite(p.Home)||!w.ValidJourney(p)||
-                p.End<=w.Tick||p.Values.Length!=8||p.Arts==null||p.Arts.Distinct().Count()!=p.Arts.Count||p.Arts.Any(x=>x<0||x>=w.Laws.Count)||!w.ValidProgression(p))
+                p.End<=w.Tick||p.Arts==null||p.Arts.Distinct().Count()!=p.Arts.Count||p.Arts.Any(x=>x<0||x>=w.Laws.Count)||!w.ValidProgression(p))
                 throw new InvalidDataException("修士身份或传承异常");
             w.RestoreKindness(p);
             if(p.DailyAfter<0||p.QuietAfter<0||p.DailyAfter>w.Tick+5*World.Year||p.QuietAfter>w.Tick+2*World.Year||
@@ -186,6 +211,7 @@ public static class Storage
             pack.Any(pet=>pet==null||!pet.Valid(w.Tick,28)||!p.Wolves.Exists(wolf=>wolf.Number==pet.Number))))
             throw new InvalidDataException("追逃灵狼落脚记录异常");
         if(w.Wild)w.PruneFairs();
+        w.PrepareLoadedTraffic();
         return w;
     }
     public static string Hash(World w){
@@ -218,6 +244,7 @@ public static class Storage
         // Embedded worlds and saved rule presets can still contain the retired grant.
         config.Remove("stipend");
         config.TryAdd("passageRadius",rules.Default["passageRadius"]);
+        config.TryAdd("idleYears",rules.Default["idleYears"]);
         config.TryAdd("mineWill",rules.Default["mineWill"]);
         config.TryAdd("stoneFloor",rules.Default["stoneFloor"]);
         config.Remove("wildsRoam");

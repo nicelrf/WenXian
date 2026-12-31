@@ -227,7 +227,7 @@ public sealed partial class World {
                     RemoveFlag(loser,mine);
                     // Victory enforces withdrawal only. The winner must still post its own flag in person.
                     reason+="，"+loser.Name+"撤去"+mine.Name+"的矿旗";
-                    var note=new MineNews(mine.Site,mine.Mouth,mine.Grade,mine.Manager,Tick,[..mine.Flags]);
+                    var note=MineObservation(mine);
                     Broadcast(a,note);Broadcast(b,note);
                 }
             }else reason=c.Bouts==0?"无人接战，撤军":"胜负未分，维持原界";

@@ -8,8 +8,8 @@ public sealed partial class World {
         };
         World New()=>new(418,0,rules,config);
         World Load(World w)=>Storage.Decode(Storage.Encode(w),rules);
-        Actor Add(World w,bool woman=false){
-            var p=w.SpawnOnLand(0,new BirthPlan{Roots=31,Woman=woman});
+        Actor Add(World w,bool woman=false,int offset=0){
+            var p=w.SpawnOnLand(offset,new BirthPlan{Roots=31,Woman=woman});
             p.Bag.Papers.Clear();p.Until=10*Year;p.Stones=100_000;
             w.RefreshOffers(p);return p;
         }
@@ -63,7 +63,7 @@ public sealed partial class World {
         // controls for off-plan items and qualified readers for the seven manuals.
         List<PublicQuote> board=[];List<RobeListing> robes=[];
         foreach(var item in items){
-            w=New();vendor=Add(w);customer=Add(w);
+            w=New();vendor=Add(w);customer=Add(w,offset:1);
             vendor.Bag.Gear.Clear(); // Do not list the starter needle when equipping a new weapon.
             vendor.Stones=0;vendor.Type=14;
             vendor.Values=[50,50,0,100,0,100,50,50];
@@ -72,7 +72,7 @@ public sealed partial class World {
             string key=item.Key;
             int robe=RobeNumber(key);
             if(robe!=0){
-                while(w.OutfitOf(customer).Body!=w.OutfitOf(vendor).Body)customer=Add(w);
+                while(w.OutfitOf(customer).Body!=w.OutfitOf(vendor).Body)customer=Add(w,offset:1);
             }else if(SecretKey(key,out var art)){
                 var path=art switch{
                     SecretArt.Swords or SecretArt.Giant=>Discipline.Body,SecretArt.WolfGod=>Discipline.Spirit,
@@ -80,7 +80,7 @@ public sealed partial class World {
                 if(path!=Discipline.None){w.PlanPath(customer,path);w.Promote(customer,true);}
                 if(art==SecretArt.Waves)w.Promote(customer,true);
                 if(art==SecretArt.Lovers){
-                    var partner=Add(w,true);customer.PreviouslyMet(partner);
+                    var partner=Add(w,true,1);customer.PreviouslyMet(partner);
                     if(w.EditTie(customer,partner,DivineTie.Pair)!="")throw new Exception("道侣未结成");
                 }
             }else if(!w.Possess(customer))throw new Exception("未能接管买家");
@@ -95,7 +95,7 @@ public sealed partial class World {
                 var q=robes.Single();price=q.Price;traded=w.BuyRobeListing(customer,q);
             }else{
                 w.ReadExchange(null,false,board);
-                if(board.Count!=1||board[0].Site!=customer.Site)throw new Exception("未找到唯一公开挂单 "+key);
+                if(board.Count!=1||vendor.Site==customer.Site||w.Area[board[0].Site]!=w.MarketOf(customer))throw new Exception("未找到唯一公开挂单 "+key);
                 var posted=board.Single().Item;
                 w.ReadExchange(customer,true,board);
                 var q=board.Single().Item;price=q.Price;
@@ -131,7 +131,7 @@ public sealed partial class World {
             w.SetConsignment(vendor,true);Supply(vendor.Bag,i)--;
             check(!w.BuyPosted(customer,line.Product,line.Price)&&w.Trades.Sales==0&&vendor.Asks==null,"成交前复核卖方留料 "+line.Name);
         }
-        w=New();vendor=Add(w);customer=Add(w);w.SetTreasuryClosed(true);
+        w=New();vendor=Add(w);customer=Add(w,offset:1);w.SetTreasuryClosed(true);
         customer.Shop.Known|=1UL<<(int)Design.Shield;
         customer.Bag.Ore=1;w.Commission(customer,Design.Shield);
         w.SetOffer(SupplyKey(0),new(0,10));
@@ -139,7 +139,7 @@ public sealed partial class World {
         check(w.Sales.Count==0&&customer.Bag.Ore==1&&customer.Shop.Forge.Batch==null,"闭阁不从免费货架补料");
         w.GiveTreasure(vendor,SupplyKey(0),1);w.Advance(3*Month);
         check(w.Trades.Count[FirstSupplyTrade]==1&&w.Sales.Count==0&&customer.Shop.Forge.Made==1,
-            "自然推演从同地余料补齐并开工，闭阁期间不动宝阁库存");
+            "自然推演从本界异地购入余料并开工，闭阁期间不动宝阁库存");
 
         w=New();vendor=Add(w);customer=Add(w);w.SetTreasuryClosed(true);
         w.GiveTreasure(vendor,SupplyKey(0),1);
@@ -168,7 +168,7 @@ public sealed partial class World {
         var sect=w.Leads(vendor)!;
         w.SetTreasuryClosed(true);
         check(w.GiveTreasure(vendor,SupplyKey(0),7),"入库前赐给宗主七份玄铁");
-        check(w.MarketAt(vendor.Site).Supplies[0]==7,"宗主入库前在当地挂售七份玄铁");
+        check(w.MarketAt(vendor.Site).Supplies[0]==7,"宗主入库前在本界挂售七份玄铁");
         check(w.MoveMaterial(sect,vendor,0,true,7),"宗主将七份玄铁存入公库");
         check(w.MarketAt(vendor.Site).Supplies[0]==0&&
             vendor.Asks?.Any(l=>Exchange.IsSupply(l.Product/32))!=true&&Storage.Hash(Load(w))==Storage.Hash(w),

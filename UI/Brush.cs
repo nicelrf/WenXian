@@ -8,7 +8,6 @@ public partial class Main
 {
     TerrainBrush? terrainBrush;
     bool brushDirty;
-    byte[]? brushPixels;
     int toolIndex=1,sizeIndex=2;
     static readonly int[] diameters=[1,3,5,9,17,33,65,129];
     static readonly string[] toolNames=["水域","草地","林地","山峰","山谷","还原"];
@@ -38,14 +37,21 @@ public partial class Main
     void BeginBrush(){
         if(world.IsGreatWild(current)){Notice("兽巢依山川而生，大山不开放地貌修改");return;}
         terrainBrush=new TerrainBrush(world,current);
+        terrainBrush.TileChanged=MarkFieldPage;
+        pendingPages.Clear();editedPages.Clear();
         if(brushTools==null)BindBrush();
         brushDimensions=$"{terrainBrush.Draft.Width} × {terrainBrush.Draft.Height}";
         selected=following=0;panning=false;toastLife=0;
         Open(Page.Brush);hits.Clear();
     }
     void CloseBrush(){
-        if(fieldRegion==terrainBrush!.Draft)ReleaseMapField();
-        terrainBrush=null;brushPixels=null;brushDirty=panning=false;
+        if(fieldRegion==terrainBrush!.Draft){
+            fieldRegion=world.Maps[current];
+            UpdateFieldPages(fieldRegion,editedPages);
+            fieldRoads=fieldRegion.Revision;
+        }
+        frozenBrush=terrainBrush=null;brushDirty=panning=false;
+        pendingPages.Clear();editedPages.Clear();
         Open(Page.Game);hits.Clear();toastLife=0;
     }
     void CancelBrush(){
@@ -63,7 +69,9 @@ public partial class Main
             var previousMap=world.Maps[current];
             RunMapJob(previousMap.Cells.Length,"重勘道路",()=>world.PrepareReshape(current,session.Draft.Cells,session.Additions),commit=>{
                 commit();
-                if(fieldRegion==previousMap)ReleaseMapField();
+                // The survey can also cut valley floors around mines outside
+                // the stroke. Rebuild the committed field from that result.
+                if(fieldRegion==previousMap||fieldRegion==session.Draft)ReleaseMapField();
                 CloseBrush();
                 Notice($"已修改 {session.Changed:N0} 格地貌   ·   陆路已更新");
             });
@@ -237,7 +245,7 @@ public partial class Main
             }
         }else{
             T(842,814,"矿山",21,jade,-1,0,true);
-            T(915,813,"一次放置一座   ·   彩点为峰顶，白圈为洞口",17,ink,478);
+            T(915,813,"白圈为洞口，完成后沿山谷留出两格宽的路",17,ink,478);
         }
         if(m.Wild){
             Btn(391,841,131,35,placeMine?"结束放矿":"放置矿山",brushOre!,placeMine?4:5);
@@ -245,7 +253,7 @@ public partial class Main
         }
         T(41,865,hint,16,jade,338);
         string status=losses>0?$"完成后将淹毁 {losses} 处建筑或洞府":
-            OnCanvas&&HoverCell()<0?"地图之外，请在虚线内涂画":noOreSite?"此处无法放矿，请另选山地或陆地":
+            OnCanvas&&HoverCell()<0?"地图之外，请在虚线内涂画":noOreSite?"此处无法放矿，请选山脚能留出双向谷路的位置":
             placeMine?$"本次新增 {edit.Additions.Count} 座   ·   完成后重勘陆路":"Ctrl + 滚轮调笔径   ·   中键拖动   ·   右键完成";
         if(lostVenue)status=(world.MeetOpen(current)?"会址将损毁，本届大会取消":"会址将损毁，下届重新选址")+
             (losses>0?$"，另淹毁 {losses} 处建筑或洞府":"");

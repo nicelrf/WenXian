@@ -121,8 +121,13 @@ public sealed partial class World {
         using var csv=new StreamWriter(Path.Combine(output,"日常与交战.csv"),false,new System.Text.UTF8Encoding(true));
         csv.WriteLine("行为,心性甲,心性乙,每组试验数,甲次数,乙次数,甲占比%,乙占比%");
         int[] roam=[32,34,41],home=[3,18,37],bold=[26,28,38],mild=[13,27,29],kind=[1,6,8],cruel=[0,7,9];
-        World Start(int seed)=>new(seed,0,rules,new(rules.Default){["visitors"]=0,["sectChance"]=0,["shopChance"]=0,["artisanRate"]=0,["risk"]=0});
-        Actor Build(World w,int[] ids,int goal=1)=>w.SpawnOnLand(0,new BirthPlan{Type=8,Roots=1,Goal=goal,NatureIds=ids});
+        World Start(int seed)=>new(seed,0,rules,new(rules.Default){["visitors"]=0,["sectChance"]=0,["shopChance"]=0,["artisanRate"]=0,["risk"]=0},
+            [Region.Generate(seed,0,64,64,pixels:Enumerable.Repeat((byte)Ground.Grass,64*64).ToArray())]);
+        Actor Build(World w,int[] ids,int goal=1){
+            var a=w.SpawnOnLand(0,new BirthPlan{Type=8,Roots=1,Goal=goal,NatureIds=ids});
+            // Isolate the first weighted decision from housing and income errands.
+            a.ReconsiderRoad=true;return a;
+        }
         void Pair(string label,int[] x,int[] y,Func<World,int[],bool> fn,int trials=256){
             int u=0,v=0;
             for(int seed=1;seed<=trials;seed++){
@@ -136,7 +141,7 @@ public sealed partial class World {
         Pair("入世志向为踏遍山河",roam,home,(w,ids)=>Build(w,ids,-1).Goal==1,512);
         Pair("首次决断远游",roam,home,(w,ids)=>{
             var a=Build(w,ids);w.Advance(Month);
-            return a.Mind.Recent[0].Choice==Wander&&a.Moving;
+            return a.Mind.Recent.FirstOrDefault()?.Choice==Wander&&a.Moving;
         },512);
         Pair("首次决断打坐",[13,36,40],[16,28,41],(w,ids)=>{
             var a=Build(w,ids,0);w.Advance(Month);
@@ -150,7 +155,7 @@ public sealed partial class World {
             var land=Enumerable.Repeat((byte)Ground.Grass,64*64).ToArray();
             var wild=new World(w.Seed,0,rules,new(w.Config),[Region.Generate(418,0,64,64,pixels:land)]);
             var a=wild.SpawnAt(0,2060,new BirthPlan{Type=8,Goal=1,Roots=1,NatureIds=ids});
-            var b=wild.SpawnAt(0,2061);a.Links[b.Id]=new(){Like=60,Trust=60};
+            var b=wild.SpawnAt(0,2060);a.Links[b.Id]=new(){Like=60,Trust=60};a.PreviouslyMet(b);
             var news=new Sighting(0,4000,1.4,wild.Tick);
             a.Sights.Clear();b.Sights.Clear();
             wild.Remember(a,news);wild.ShareField(a,b,true);
@@ -204,8 +209,8 @@ public sealed partial class World {
         Pair("迎击时主动闪避",mild,bold,(w,ids)=>{
             w.Config["evadeWill"]=50;w.Config["duelForce"]=1;
             var a=Build(w,[34]);var b=Build(w,ids);a.Until=b.Until=Year;
-            a.X=a.ToX=a.FromX=0;b.X=b.ToX=b.FromX=114;
-            a.Y=a.ToY=a.FromY=b.Y=b.ToY=b.FromY=0;
+            b.X=b.ToX=b.FromX=a.X+114;
+            b.Y=b.ToY=b.FromY=a.Y;
             a.Bag.Papers.Clear();b.Bag.Papers.Clear();b.Bag.Gear[0].Ready=Month;b.Bag.AddPaper(Design.Iron,0,0);
             w.RefreshOffers(a);w.RefreshOffers(b);
             var d=BattleClock.Until(w,w.Challenge(a,b,DuelMotive.Wealth)!,d=>d.Rounds.Count!=0,"approaching shot");

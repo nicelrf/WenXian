@@ -5,12 +5,13 @@ using static WenXian.Sim.Work;
 static class FrictionTests {
     public static void Run(Rules schema,Action<bool,string> check){
         World Round(World w)=>Storage.Decode(Storage.Encode(w),schema);
-        World New(int seed)=>new(seed,0,schema,new(schema.Default){["risk"]=0,["insight"]=0});
+        World New(int seed)=>new(seed,0,schema,new(schema.Default){["risk"]=0,["insight"]=0},
+            [Region.Generate(seed,0,128,128,pixels:Enumerable.Repeat((byte)Ground.Grass,128*128).ToArray())]);
 
         bool walked=false,kept=false;
         for(int seed=1;seed<=180&&!(walked&&kept);seed++){
             var w=New(seed);var guest=w.SpawnOnLand();var host=w.SpawnOnLand(1);
-            guest.Goal=1;
+            guest.PreviouslyMet(host);guest.ReconsiderRoad=true;guest.Goal=1;
             guest.NatureIds=[Array.FindIndex(Natures,n=>n.Name=="贪婪")];
             host.Until=5000;guest.Friend=host.Id;host.Friend=guest.Id;
             w.Attune(guest,Visit,1);w.Attune(host,Keep,1);
@@ -36,7 +37,13 @@ static class FrictionTests {
 
         bool captured=false;
         for(int seed=1;seed<=120&&!captured;seed++){
-            var w=New(seed);var p=w.SpawnOnLand();var other=w.SpawnOnLand();
+            var w=new World(seed,0,schema,new(schema.Default){["risk"]=0,["insight"]=0},[Region.Generate(seed,0,128,128)]);
+            var map=w.Maps[0];
+            var cell=Enumerable.Range(0,map.Cells.Length).FirstOrDefault(k=>map.OpenGround(k)&&map.LandSize(k)>256&&map.Qi(k,100)>=1.15,-1);
+            if(cell<0)continue;
+            var p=w.SpawnAt(0,cell);var other=w.SpawnAt(0,cell);
+            if(!w.AllowsLeisure(p,0,p.X,p.Y))continue;
+            p.PreviouslyMet(other);p.ReconsiderRoad=true;
             w.Tick=100;p.Until=101;other.Until=500;other.Act=Meditate;
             p.Xp=w.Need(p)*.94;other.Xp=w.Need(other)*.96;
             w.Attune(p,Meditate,1);
@@ -62,7 +69,7 @@ static class FrictionTests {
 
             responder.NatureIds=[Array.FindIndex(Natures,n=>n.Name=="薄情"),Array.FindIndex(Natures,n=>n.Name=="贪婪")];
             responder.Links[patient.Id]=new(){Memories=[new(Grace.Rescue,0,0)]};
-            w.Reindex();w.Advance(5);
+            responder.PreviouslyMet(patient);w.Reindex();w.Advance(5);
             if(responder.History.All(f=>f.Type!=Deed.TurnedAway))continue;
             rejected=true;
             var msg=w.Letters!.Single();
@@ -77,7 +84,7 @@ static class FrictionTests {
             var w=New(714);var patient=w.SpawnOnLand(1);var responder=w.SpawnOnLand();
             patient.Act=Heal;patient.Until=7;patient.Mind.Rescuer=responder.Id;
             patient.Mind.Request=new(patient.Id,responder.Id,0,5,patient.Site);
-            w.Reindex();w.Advance(6);
+            responder.PreviouslyMet(patient);w.Reindex();w.Advance(6);
             check(patient.Ties?.Cases==null&&patient.Mind.Request==null&&w.Letters==null&&responder.History.All(e=>e.Type!=Deed.TurnedAway),
                 "not enough time to arrive is never a refusal");
         }
@@ -101,9 +108,10 @@ static class FrictionTests {
         }
         {
             var w=New(54);var master=w.SpawnOnLand();var target=w.SpawnOnLand();var pupil=w.SpawnOnLand();
-            w.Apprentice(master,pupil,true);pupil.Site=1;pupil.Until=2000;target.Until=2000;
-            master.Ties=new(){Cases=[new(){Target=target.Id,Cause=Offense.Sabotaged,Site=0,State=Response.Severed}]};
-            master.End=25;master.Until=1;w.Advance(1);
+            w.Apprentice(master,pupil,true);master.PreviouslyMet(target);w.Send(pupil,w.Locate(0,w.Cell(master.Site)+12),false);
+            master.Until=target.Until=2000;w.Advance(pupil.Until-w.Tick);pupil.Until=2000;
+            master.Ties=new(){Cases=[new(){Target=target.Id,Cause=Offense.Sabotaged,Site=master.Site,State=Response.Severed}]};
+            master.End=w.Tick+25;master.Until=w.Tick+1;master.ReconsiderRoad=true;w.Advance(1);
             var msg=w.Letters!.Single();
             check(msg.Kind==NoticeKind.Wish&&msg.Art==-1&&master.History.Single(e=>e.Type==Deed.Testament).Text.Contains("夺位扰关"),
                 "a grave non-scripture grievance can become a last request");

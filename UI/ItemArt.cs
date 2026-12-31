@@ -4,7 +4,7 @@ using System.Text;
 
 namespace WenXian.Game;
 
-internal enum ItemKind { Wear,Costume,Tool,Plan,Herb,Drug,Supply,Book,Manual,Weapon,Flight }
+internal enum ItemKind { Wear,Costume,Tool,Plan,Herb,Drug,Supply,Book,Manual,Weapon,Flight,Timber }
 internal readonly record struct PanelStamp(ItemKind Kind,int Number,int Style=0,int Rank=0,int Focus=0,int Quality=-1){
     internal static PanelStamp Wear(BodySlot slot,Pattern? d)=>slot==BodySlot.Weapon?
         new(ItemKind.Weapon,WeaponArt.Slot(d!)):
@@ -27,6 +27,7 @@ internal readonly record struct PanelStamp(ItemKind Kind,int Number,int Style=0,
         index.Add("筑基丹",new(ItemKind.Drug,Medicine.Count));
         for(int i=0;i<World.SupplyNames.Length;i++)index.Add(World.SupplyNames[i],new(ItemKind.Supply,i));
         index.Add("灵石",new(ItemKind.Supply,5));index.Add("补天石",new(ItemKind.Supply,6));
+        index.Add("木料",new(ItemKind.Timber,0));
         index.Add("渡云舟",new(ItemKind.Flight,12));index.Add("青锋剑",new(ItemKind.Flight,13));
         foreach(var b in World.Manuscripts){
             var book=new PanelStamp(ItemKind.Manual,(int)b.Art-1);
@@ -348,12 +349,44 @@ internal sealed class ItemDrawing(PanelStamp stamp){
         End();
     }
     void Drug(){
-        if(num==Medicine.Bone){
+        if(num==Medicine.Lingzhi){
+            Path("M30 83Q47 65 35 42L46 35Q67 68 43 86Z",Paper);
+            Path("M32 50C10 63 1 31 20 23Q30 6 48 16C74 10 87 50 56 54Q38 40 32 50Z",Gem);
+            Line("M16 42Q12 33 27 28Q45 13 62 31M23 45Q38 27 55 39",Light,3);
+            Oval(48,27,4,5,"#e6ffff","none");
+        }else if(num==Medicine.SunFruit){
+            Path("M40 42Q32 9 65 10Q62 32 40 42M41 34Q30 11 10 19Q15 31 41 34Z","#40a960");
+            Path("M40 38C6 15 1 77 40 87C79 75 75 15 40 38Z",Gem);
+            Line("M23 52Q26 43 32 45M38 76Q52 65 50 46",Light,4);
+        }else if(num==Medicine.GoldSand){
+            Path("M7 55L22 46 33 28 50 39 54 32 76 57 53 72 22 69Z",Silk,Gold);
+            for(int i=0;i<12;i++)Oval(17+i*21%48,46+i*17%23,3,2,Light,Brass,1);
+            Path("M6 56Q42 76 74 56Q68 90 24 83Z",Metal);
+        }else if(num==Medicine.BloodRoot){
+            Path("M36 26Q6 16 17 7Q36 7 40 25Q52 5 63 17Q60 31 40 30Z","#65a356");
+            Path("M35 24C8 40 48 51 18 74L35 65 43 86 49 60Q62 80 64 72Q51 61 54 48T35 24Z",Gem);
+            Line("M31 39L43 42M35 50L47 49M40 62L42 62",Light,3);
+        }else if(num==Medicine.VeinEssence){
+            Path("M8 69L11 37 25 52 39 9 55 47 67 32 70 74 43 87Z",Gem);
+            Line("M39 14L44 68 63 46M44 68L17 50",Light,3);
+            Jewel(40,66,14,1);
+        }else if(num==Medicine.DragonScale){
+            Path("M40 8Q48 25 67 35Q71 76 40 89Q9 76 13 35Q30 27 40 8Z",Silk,Gold,4);
+            Line("M20 40Q37 34 40 21Q48 33 60 40M19 52L40 70 61 52M40 41V70",Light,3);
+        }else if(num==Medicine.WoodHeart){
+            Path("M10 37L51 12 71 25 63 49 39 83 17 75Z","#814529");
+            Oval(31,56,23,28,Gem,Gold,4);Oval(31,56,14,19,"none",Light,2);
+            Path("M32 56Q33 26 68 15Q71 40 32 56Z","#6cc64e");
+            Line("M32 56L62 22",Light,3);Jewel(31,56,7);
+        }else if(num==Medicine.Bone||num==Medicine.ThunderBone){
             Turn(35);Path("M31 26C6 14 30 2 40 16C55 3 73 22 49 29L47 70C69 86 46 97 40 83C29 96 8 81 31 69Z",Paper);
-            Line("M33 29V64",Light,5);End();
-        }else if(num==Medicine.Blood){
+            Line("M33 29V64",Light,5);
+            if(num==Medicine.ThunderBone)Path("M49 23L28 54 42 51 32 75 56 41 44 43Z",Gem);
+            End();
+        }else if(num==Medicine.Blood||num==Medicine.AgedBlood){
             Path("M40 9Q84 72 40 85Q-4 72 40 9Z",Gem);
             Line("M26 62Q24 52 35 35",Light,4);
+            if(num==Medicine.AgedBlood)Jewel(43,61,14,1);
         }else if(num==Medicine.Core){
             Jewel(40,51,30,2);Line("M28 48L40 34 51 52 40 68Z",Light,3);
         }else{
@@ -370,7 +403,7 @@ internal sealed class ItemDrawing(PanelStamp stamp){
         int id=stamp.Kind switch{
             ItemKind.Wear=>focus==4?20+rank:4*rank+focus,
             ItemKind.Manual=>new[]{5,7,1,4,3,10,12}[num],
-            ItemKind.Drug=>new[]{0,0,0,0,0,9,12,10,3,1,7,0,2,5,4}[num],
+            ItemKind.Drug=>new[]{0,0,0,0,0,9,12,10,2,0,9,12,10,16,14,21,11,3,1,7,0,2,5,22,4}[num],
             ItemKind.Tool or ItemKind.Plan when num<(int)Design.WindNail=>toolDyes[num],
             _=>(num*7+rank*3)%dyes.Length
         };
@@ -386,6 +419,14 @@ internal sealed class ItemDrawing(PanelStamp stamp){
             case ItemKind.Wear:Wear();break;
             case ItemKind.Tool:Tool();break;
             case ItemKind.Drug:Drug();break;
+            case ItemKind.Timber:
+                for(int i=2;i>=0;i--){
+                    int x=24+i*14,y=60+(i&1)*14;
+                    Path($"M{x-8} {y-4}l23 -23 12 11 -23 23Z","#985b32");
+                    Line($"M{x} {y-9}l16 -16","#dfa56c",2);
+                    Oval(x,y,9,8,"#e5b17b");Oval(x,y,5,4,"none","#a26840",1.4f);
+                }
+                break;
             default:Volume();break;
         }
         return body.Append("</svg>").ToString();

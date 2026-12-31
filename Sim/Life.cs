@@ -53,6 +53,8 @@ public sealed partial class World
         a.Facing=(Facing)((int)Facing.SouthEast+a.Id%3);
         if(!a.Child){Local[site].Add(a);if(Local[site].Count==1)occupied.Add(site);}
         People.Add(a);Index.Add(a.Id,a);windows[a.Id%Month].Add(a);
+        if(!initialPopulation&&Wild&&People.Count>=1000&&!a.Child&&!IsGreatWild(Area[site])&&C("mineWill")>0)
+            m.PrepareRidges();
         dueActors.EnsureCapacity(People.Count);
         if(a.Child)return a;
         if(Wild)ObserveField(a);
@@ -60,6 +62,7 @@ public sealed partial class World
         BeginCraft(a);
         FactOf(a,Deed.Start,$"{a.OriginTrait}，年{CN(I("adult"))}，以炼气修士的身份在{Place(site)}入世，心性为{a.Temper.Name}，志在{Goals[a.Goal]}");
         Think(a,VoiceTopic.Entry);
+        if(Wild&&!visitor&&StrandedOnIslet(a,Area[site],m.CellAt(a.X,a.Y)))StartDistress(a);
         if(!initialPopulation&&OpenShop(a))RefreshOffers(a);
         return a;
     }
@@ -91,7 +94,9 @@ public sealed partial class World
     public double Apt(Actor a)=>Math.Pow(C("apt")/100,System.Numerics.BitOperations.PopCount((uint)a.Roots)-1);
     public double Rate(Actor a)=>a.Rank>=4?0:C("annual")*Apt(a)*InjuryFactor(a,LastingInjury.Channels)*(Wild?Efficiency(a)*Absorption(Aura(a.Site)):C("wild")/100*Sites[a.Site].Qi)*C(conversionKeys[a.Rank])*(1+Bonus(a,0))*(a.Stress>70?0.8:1)*DualRate(a);
     void Change(Actor a,int change){if(!IsPossessed(a))a.Mood=Math.Clamp(a.Mood+change,-100,100);}
-    void Set(Actor a,Work act,long span,string reason,Distillation? furnace=null){
+    void Set(Actor a,Work act,long span,string reason,Distillation? furnace=null,bool waiting=false){
+        if(a.HostingAssembly>0&&act!=Rest&&Funds.Find(f=>f.Assembly?.Id==a.HostingAssembly) is {} assembly)
+            EndAssembly(assembly,false);
         a.Errand=FieldErrand.None;
         if(act!=Wander){a.CallingOn=0;a.MarketVisit=false;}
         if(a.GiftFlight!=null)ReturnGiftBoat(a);
@@ -118,8 +123,11 @@ public sealed partial class World
         // A call reserves the helper only for the trip to that bank. A
         // washed-out route or another interruption can end it before arrival.
         if(a.RescueBank>=0&&(act!=Wander||a.Focus!=a.RescueBank))a.RescueBank=-1;
-        if(a.TradingAt>=0&&(a.TradingAt!=a.Site||!OpenShop(a)))LeaveDesk(a);
-        else if(a.TradingAt>=0&&act!=Rest)PackStall(a);
+        if(a.TradingAt>=0&&(a.TradingAt!=MarketOf(a)||!MarketParticipant(a)))LeaveDesk(a);
+        else if(a.TradingAt>=0&&act!=Rest){
+            PackStall(a);
+            if(a.Moving&&a.Asks!=null&&a.Mode is Way.Boat or Way.Sword)RefreshOffers(a);
+        }
         if(Tick>0&&a.TradingAt<0&&OpenShop(a)&&Get(a.Id)==a){
             RefreshOffers(a);
             // A fair visitor can buy the goods that prompted the trip on arrival.
@@ -127,23 +135,30 @@ public sealed partial class World
             else if(a.Bag.Papers.Count==0)SeekGoods(a,(int)Design.Fire);
         }
         a.Why=reason;a.Since=Tick;a.Until=Tick+Math.Max(1,span);
+        if(waiting)WatchIdleRest(a);
+        else if(!a.OwnJourney)a.IdleFoot=null;
         if(a.Wards!=null&&a.OwnJourney&&Get(a.Id)==a)foreach(var p in a.Wards){
             if(p.Passenger)p.Until=a.Until;
             else EndPastime(p);
         }
     }
     void Halt(Actor a,string why){
-        a.Target=-1;a.Focus=0;a.Pending=-1;Set(a,Rest,Month,why);
+        a.Target=-1;a.Focus=0;a.Pending=-1;Set(a,Rest,Month,why,waiting:true);
     }
     void Travel(Actor a,int destination,Work type,string why,bool guided=false,JourneyPurpose purpose=JourneyPurpose.Routine){
         string error=TravelLeg(a,destination,type,why,guided,false,purpose);
-        if(error!="")Blocked(a,error);
+        if(error!=""){
+            if(Wild&&purpose==JourneyPurpose.Routine)RememberBlockedRoad(a,destination,I("stay")*Month);
+            Blocked(a,error);
+        }
     }
     string TravelLeg(Actor a,int destination,Work type,string why,bool guided,bool preview,JourneyPurpose purpose=JourneyPurpose.Routine){
+        if(UnsafeDestination(a,destination))return "彼岸无处落脚，另择去处";
         if(type==Aid)purpose=JourneyPurpose.Urgent;
         int next=Next(a,destination,out var transfer);
         if(next<0)return "行程受阻，"+RouteHint(a,destination);
         if(transfer is {} stop)next=Locate(stop.Map,stop.Cell);
+        if(next!=destination&&UnsafeDestination(a,next))return "途中无处落脚，另择去处";
         if(purpose==JourneyPurpose.Mining&&Wild&&Area[a.Site]==Area[next]&&
             FlyMineRoute(a,next,Cell(next),type,why))return "";
         if(Area[a.Site]==Area[next]&&!SameLand(a.Site,next)){
@@ -183,6 +198,7 @@ public sealed partial class World
         Set(a,type,duration,why);
         if(fly&&border==null)SpendFlight(a,Way.Escape,distance,Range(a));
         if(preview)return;
+        LeaveDesk(a);
         a.CrossingId=++Serial;
         var c=new Crossing(a.CrossingId,a.Id,a.Site,a.Target,a.Mode,Tick,a.Until,gate,distance){
             Name=a.Name,Sect=MemberOf(a)?.Id??0,GeoStart=GeoEdits.Count,BorderPilot=border,Route=route
@@ -238,12 +254,14 @@ public sealed partial class World
             if(Tick%Month==0){
                 AdvanceRegions();
                 if(Wild){
+                    GrowForest();
                     ReviewPolicies();FieldMonth();
                     foreach(var s in Sects.Values)ManageRequisitions(s);
                 }
                 for(int i=People.Count-1;i>=0;i--){
                     Actor a=People[i];
                     if(Tick>=a.End){Die(a,"寿元已尽");continue;}
+                    if(a.OreCredit>0&&a.Stones<int.MaxValue){CreditOre(a,0);RefreshOffers(a);}
                     if(a.Child){Childhood(a);continue;}
                     if(a.NextYear<=Tick){a.NextYear+=Year;Annual(a);}
                     Monthly(a);
@@ -252,11 +270,13 @@ public sealed partial class World
                 SectMonth();
                 if(Wild)foreach(var court in Sects.Values)ArrayMonth(court);
                 TradeMonth();
+                if(Wild)ReviewFoundingCalls();
             }
             if(Wild)ReviewHoldings();
             if(notices.Count!=0)DeliverNotices();
             if(appeals.Count!=0)DeliverAppeals();
             bool needLocals=false;
+            double recovery=C("restStamina")/(100*TickRate);
             dueActors.Clear();
             SyncActivity();
             for(int i=People.Count-1;i>=0;i--){
@@ -265,13 +285,25 @@ public sealed partial class World
                     // A previous plan may have sampled this precise instant.
                     // Any hold or change of journey wakes the full actor pass.
                     ref readonly var stamina=ref activity.Stamina[i];
-                    if(stamina.At==Tick){People[i].Fatigue=stamina.Value;continue;}
+                    if(stamina.At==Tick)People[i].Fatigue=stamina.Value;
+                    else {
+                        // A rest, stroll or freshly started journey still gets its
+                        // exact stamina calculation on every tick. Other service
+                        // deadlines and wakes are independent of recovery.
+                        var actor=People[i];
+                        ref readonly var row=ref rows[i];
+                        if(row.Local&&!row.Special&&actor.Leg==null&&directTick!=Tick){
+                            if(actor.Fatigue>0)actor.Fatigue=Math.Max(0,actor.Fatigue-recovery);
+                        }else StepStamina(actor,recovery);
+                        if(actor.Leg==null&&actor.Fatigue<=0)activity.CheckStamina[i]=false;
+                    }
+                    continue;
                 }
                 var p=People[i];
                 if(p.Moment.Lead==p.Id&&!TryMoment(p,out _))EndMoment(p);
                 if(p.ToolSpent>0||p.EscapeSpent>0||p.Leg is {Flight:>0})StepFlightBalance(p);
                 if(p.Pilot!=null&&p.Encounter==null)StepPilot(p);
-                if(p.Leg!=null||p.Fatigue>0)StepStamina(p);
+                if(p.Leg!=null||p.Fatigue>0)StepStamina(p,recovery);
                 if(p.Furnace is {} job&&p.End>Tick)CheckFurnace(p,job);
                 if(p.ProduceWork is {} production&&p.End>Tick)CheckProduce(p,production);
                 if(p.End<=Tick){Die(p,"寿元已尽");continue;}
@@ -279,6 +311,14 @@ public sealed partial class World
                 if(p.Studies!=null&&p.Step?.Passage==null)StudyTick(p);
                 if(p.Manuals is {} lib)StudyBooks(p,lib);
                 activity.Due[i]=p.NextService(Tick,out activity.CheckStamina[i]);
+                // A failed job can reissue its rest with a new Until. The
+                // actor's own deadline still wakes it on the first overdue tick.
+                if(p.IdleFoot is {} idle&&p.Act==Rest){
+                    long due=IdleDeadline(idle);
+                    if(due>Tick)activity.Due[i]=Math.Min(activity.Due[i],due);
+                    else if(!OrdinaryWait(p))p.IdleFoot=null;
+                    else if(StillWaiting(p,p.X,p.Y,Tick))p.Until=Tick;
+                }
                 if(p.Until<=Tick&&!p.BusyField&&!p.Passenger&&p.Encounter==null){
                     dueActors.Add(p);
                     if(!needLocals&&(!p.Moving||p.Act==Seek||p.Cargo.Count>0))needLocals=true;
@@ -330,7 +370,7 @@ public sealed partial class World
     }
     void Annual(Actor a){
         AnnualPurse(a);
-        if(IsPossessed(a))return;
+        if(a.Stranded||IsPossessed(a))return;
         ReconsiderGoal(a);
         ConsiderTreasure(a);
         ConsiderRobe(a);
@@ -377,6 +417,7 @@ public sealed partial class World
         if(a.Demon>0)TendMind(a);
     }
     void Finish(Actor a){
+        if(a.HostingAssembly!=0&&KeepHosting(a))return;
         if(!a.Moving&&FinishMeetTrip(a))return;
         if(a.Corresponding){ReadReply(a);return;}
         if(a.OnDuty){
@@ -415,6 +456,7 @@ public sealed partial class World
             KeepFoot(a);
             if(a.Wards is {Count:>0})Accompany(a,crossed);
             if(Wild&&!a.Settled&&!IsGreatWild(Area[a.Site])){a.Home=a.Site;a.Journey=0;}
+            if(a.CrossingGoal!=null)ReachedOtherLand(a);
             if(border!=null&&IsPossessed(a)){
                 ResumeBorderFlight(a,border);
                 return;
@@ -425,8 +467,14 @@ public sealed partial class World
             }
             if(a.HerbTrip is {} gathering){PickOnArrival(a,gathering);return;}
             if(a.ProduceTrip is {} material){ProduceArrival(a,material);return;}
+            if(a.GatherLoad is {} gatherLoad&&kind==Wander&&CourtById(gatherLoad.Court) is {} court&&a.Site==VaultSite(court)){
+                a.Act=Rest;a.Focus=0;
+                if(ReturnCourtGathering(a)&&a.Moving)return;
+                Set(a,Rest,Month/2,"运料归来，稍作休息");return;
+            }
             if(a.GiftFrom is {} sender){DeliverGift(a,sender);return;}
             if(FinishMeetTrip(a))return;
+            if(kind==Wander&&Funds.Count>0&&ArriveAssembly(a))return;
             // Keep the real group, appointment or patient in charge of arrival.
             if(IsPossessed(a)&&a.Party==null&&a.Plan==null&&kind!=Aid&&
                 !(kind==Seek&&Control!.Order=="寻徒"||kind==Rejoin&&Control!.Order=="漫步")){ControlArrival(a,crossed);return;}
@@ -536,6 +584,14 @@ public sealed partial class World
                 Set(a,Rest,1,"抵达矿口，准备交班");return;
             }
             if(kind==Wander&&a.Errand!=FieldErrand.None){FinishErrand(a);return;}
+            // Survey as soon as the elected leader arrives. Ordinary rest may
+            // move a traveller aside and change the address before the next choice.
+            if(kind==Wander&&Funds.Count>0&&!IsPossessed(a)&&a.Cargo.Count==0&&a.Party==null&&
+               Funds.Find(f=>f.Leader==a.Id&&f.Site==a.Site&&f.Short==0&&f.LandShort==0) is {} opening){
+                Set(a,Rest,Month,"亲至山门，勘定开宗地基");
+                if(CompleteFund(opening))a.Why="新宗落成，安顿同门";
+                return;
+            }
             int calling=a.CallingOn;bool atMarket=a.MarketVisit;
             bool returnedByGate=crossed&&a.NextWild>Tick&&HumanMountainGates.Contains(a.Site);
             // Let passage steering carry returnees out in different directions
@@ -578,6 +634,10 @@ public sealed partial class World
         }
         if(a.Encounter!=null)return;
         if(IsPossessed(a)){ControlIdle(a);return;}
+        if(a.GatherLoad!=null&&ReturnCourtGathering(a)){
+            if(!a.Moving)Set(a,Rest,Month/2,"交付物产，稍作休息");
+            return;
+        }
         if(a.Act==Rest&&a.MountainQuarry==0&&WalkHome(a))return;
         if(a.Act is Heal or Aid or Retreat or Court or Raise)a.Act=Rest;
         Decide(a);

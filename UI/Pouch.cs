@@ -40,7 +40,7 @@ public partial class Main {
         if(b.Arrays!=null&&pouchGroup is 0 or 5)foreach(var v in b.Arrays){
             bool listed=world.ArrayOffer(p,v);
             string note=(v.Copy?"抄本":v.Copied?"原本 · 已抄":"原本 · 可抄一次")+" · "+v.Price+" 灵石";
-            pouchRows.Add(new(5,"《"+v.Title+"》",note,new(1,listed?0:1,listed?"已在当地交易行寄售":"可在本宗藏书阁查看贡献条件"),false,Volume:v));
+            pouchRows.Add(new(5,"《"+v.Title+"》",note,new(1,listed?0:1,listed?"已在本界交易行寄售":"可在本宗藏书阁查看贡献条件"),false,Volume:v));
         }
         if(b.SecretCopies!=null&&pouchGroup is 0 or 5)foreach(var book in World.Manuscripts){
             long count=b.CopiesOf(book.Art);
@@ -85,6 +85,7 @@ public partial class Main {
                 new(stones.Count,stones.Count,World.SecretRealmsEnabled?"在秘境页可补根或赠予同地修士":"已保存在行囊中"),true);
         if(pouchGroup is 0 or 6)for(int i=0;i<Exchange.SupplyCount;i++)
             Add(6,World.SupplyNames[i],i<2?"炼器":i==4?"制符":"制符与抄录",world.SupplyStock(p,i));
+        Add(6,"木料","宗门营建用材",new(b.Timber,b.Timber,"可带去营建或存入宗门库房"),true);
     }
     void PouchSeal(float x,float y){
         Vector2 At(int dx,int dy)=>new(x+dx,y+dy);

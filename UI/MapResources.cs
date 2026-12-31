@@ -75,7 +75,8 @@ public partial class Main {
                 "常见"+World.WildKinds[d.Kind].Name+(d.Fresh<=world.Tick?"，巢中有遗材。":"，遗材尚未再生。")+"\n双击查看兽巢");
         }else if(pin.Sign==MapSign.Lotus){
             var h=pin.Herb;
-            Hint(Medicine.Names[h.Kind],$"{h.Habitat} · 可采 {h.Yield} 份\n双击近看灵植");
+            Hint(Medicine.Names[h.Kind],$"{h.Habitat} · 可采 {h.Yield} 份"+
+                (h.Find<0?"":"\n伴生 "+Medicine.Names[h.Find]+" 一份")+"\n双击近看灵植");
         }else if(pin.Sign==MapSign.Produce)ProduceHint(pin.Supply,true);
         else if(pin.Sign==MapSign.Pine)Hint("山林","双击近看林地");
         else{
@@ -149,7 +150,7 @@ public partial class Main {
             int cell=u+v*m.Width;
             V pos=CellScreen(m,cell);
             if(pos.X<0||pos.X>1440||pos.Y<88||pos.Y>812||!m.OpenGround(cell))continue;
-            bool forest=m.Cells[cell]==(byte)Ground.Wood&&!m.SuppressedTrees.Contains(cell);
+            bool forest=m.Cells[cell]==(byte)Ground.Wood&&!m.SuppressedTrees.Contains(cell)&&m.FelledTrees?.ContainsKey(cell)!=true;
             if(OverlapsLabel(taken,new Rect2(pos-V.One*28,V.One*56)))continue;
             if((hash&3)==0&&SupplyPin(m,cell,stride,taken))continue;
             if(forest)DrawPin(AddPin(MapSign.Pine,cell,pos),m,taken,28);

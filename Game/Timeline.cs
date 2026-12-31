@@ -61,10 +61,12 @@ public partial class Main {
     static readonly StringName WaterClock=new("water_time");
     internal static readonly StringName StrideClock=new("stride_clock");
     bool UseTimeline=>view==Page.Game&&live&&speed>0&&world.People.Count>=500&&
-        (capture.Length==0||command is "play" or "possess-live" or "border-flight" or "realm-flight" or "border-mountain" or "realm-mountain" or "narrow" or "two-way" or "ramble-10000" or "ramble-switch" or "map-resources" or "speed-settings" or "speed-throughput");
+        (capture.Length==0||command is "play" or "possess-live" or "border-flight" or "realm-flight" or "border-mountain" or "realm-mountain" or "narrow" or "two-way" or "ramble-10000" or "ramble-switch" or "map-resources" or "speed-settings" or "speed-throughput" or "large-play");
     Vector2 FootDelta(Actor p){
         if(scheduledSteps<=0||following==p.Id||!world.WalkingNow(p))return default;
-        var step=p.Step!;
+        return StepDelta(p.Step!);
+    }
+    Vector2 StepDelta(WalkingStep step){
         var v=new Vector2((float)(step.NextX-step.X),(float)(step.NextY-step.Y))*zoom;
         return Math.Abs(v.X)<=31&&Math.Abs(v.Y)<=31?v:default;
     }
@@ -106,7 +108,8 @@ public partial class Main {
     bool dispatching;
     ulong drawStart;
     int lastDrawCost=16000;
-    bool settling;
+    bool settling,catchingUp;
+    ulong earliestYield;
     void StartMapBudget(){drawStart=Time.GetTicksUsec();}
     void FinishMapBudget(){
         if(scheduledSteps>=0)lastDrawCost=(int)Math.Min(16000UL,Time.GetTicksUsec()-drawStart);
@@ -120,11 +123,13 @@ public partial class Main {
             if(!AcceleratedRate(speed))pending.RequestYield();
             // A month boundary can also finish partway through the
             // second frame. Use its spare time under the same draw budget.
-            if(lastDrawCost<12000&&timelineInput.Count==0){
+            if(lastDrawCost<12000&&timelineInput.Count==0&&
+               (!catchingUp||Time.GetTicksUsec()>=earliestYield)){
                 // A settlement often completes just after the ordinary 5 ms
                 // wait. Allow another 2 ms inside the draw budget, with
                 // no extra wait when input is queued.
                 int spare=Math.Min(lag>0?11:settling?7:5,(13500-lastDrawCost)/1000);
+                if(catchingUp)spare=Math.Min(spare,2);
                 pending.Wait(spare);
             }
         }
@@ -169,9 +174,16 @@ public partial class Main {
         worker??=new TimelineWorker();
         settling=speed>=DefaultSpeedLimit&&(world.Tick+1)%World.Month==0;
         bool accelerated=AcceleratedRate(speed);
-        // High speeds finish all ticks already assigned, across render and
-        // settlement boundaries. Input still yields at the next whole tick.
-        worker.Start(world,n,accelerated?Timeout.Infinite:speed==1?12:90,yieldAtMonth:!accelerated);
+        // Never monopolize the map for the entire backlog. Yield at a
+        // complete tick and return untouched work to the wall clock.
+        // When high speed falls behind, amortize the render handoff over
+        // several complete ticks. Any queued input still yields after one.
+        int budget=accelerated?(n>=12&&speed==20?39:18):speed==1?12:90;
+        // A backlogged batch will usually run until its budget expires.
+        // Keep presenting instead of sleeping for 5-11 ms on each poll.
+        catchingUp=accelerated&&n>=8;
+        earliestYield=catchingUp?Time.GetTicksUsec()+(ulong)(budget-2)*1000:0;
+        worker.Start(world,n,budget,yieldAtMonth:!accelerated);
         advanceJob=worker;
     }
 }

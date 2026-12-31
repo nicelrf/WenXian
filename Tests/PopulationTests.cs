@@ -16,7 +16,7 @@ static class PopulationTests {
         var a=family.SpawnAt(0,land);
         var b=family.SpawnAt(0,land);
         a.Links[b.Id]=new(){Like=90,Trust=80};b.Links[a.Id]=new(){Like=80,Trust=70};
-        a.Beloved=b.Id;b.Beloved=a.Id;
+        a.PreviouslyMet(b);a.Beloved=b.Id;b.Beloved=a.Id;
         a.Until=1;b.Until=Year*50;
         a.ReconsiderRoad=true;
         var capped=Storage.Decode(Storage.Encode(family),rules);

@@ -2,8 +2,10 @@ using System.Text.Json.Serialization;
 
 namespace WenXian.Sim;
 
-public sealed record ProduceOrder(int Site,ProduceKind Kind);
-public sealed record ProduceJob(int Site,int Cell,ProduceKind Kind,long Start,long Due);
+public sealed record ProduceOrder(int Site,ProduceKind Kind,int Court=0,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool KeepForest=false);
+public sealed record ProduceJob(int Site,int Cell,ProduceKind Kind,long Start,long Due,int Court=0,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool KeepForest=false);
 public sealed record ProduceNews(int Map,int Cell,ProduceKind Kind,long Ripe,long Seen);
 public sealed partial class Actor {
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ProduceOrder? ProduceTrip;
@@ -45,8 +47,11 @@ public sealed partial class World {
         if(!Wild||p.Moving&&p.CrossingId!=0||p.InRealm)return;
         int cell=ActualCell(p);
         NearbyProduce(map,cell,Math.Min(8,ProduceRange(p)),localProduce);
-        if(localProduce.Count>0){
-            var h=localProduce[(int)(IdentityRoll(Seed,p.Id,unchecked((int)(Tick/Year)+8193))%(uint)localProduce.Count)];
+        RecordLocalProduce(p,map,localProduce);
+    }
+    void RecordLocalProduce(Actor p,int map,List<ProduceSpot> spots){
+        if(spots.Count>0){
+            var h=spots[(int)(IdentityRoll(Seed,p.Id,unchecked((int)(Tick/Year)+8193))%(uint)spots.Count)];
             RememberProduce(p,new(map,h.Cell,h.Kind,h.Ripe,Tick));
         }
         if(p.Sources is {} list&&MemberOf(p) is {WildCourt:true} s&&AtSect(p,s))
@@ -107,17 +112,17 @@ public sealed partial class World {
         else return "此地已无可取的物产";
         return TravelToProduce(p,h,here);
     }
-    string TravelToProduce(Actor p,ProduceSpot h,int here){
+    string TravelToProduce(Actor p,ProduceSpot h,int here,int court=0){
         if(PassageCell(h.Map,h.Cell)||here==h.Cell&&OnPassage(p))return PassageNotice;
         if(!h.Ready(Tick))return "须等到"+Lore.Date(h.Ripe)+"再采";
-        if(Supply(p.Bag,h.Supply)>(1L<<50)-h.Yield)return "行囊已满";
-        if(here==h.Cell){BeginProduce(p,h.Cell,h.Kind);return "";}
+        if(court==0&&Supply(p.Bag,h.Supply)>(1L<<50)-h.Yield)return "行囊已满";
+        if(here==h.Cell){BeginProduce(p,h.Cell,h.Kind,court);return "";}
         var m=Maps[h.Map];
         if(!m.Connected(here,h.Cell)&&!LocalFlight(p))return "山水阻隔，须先找到通路";
         int site=Locate(h.Map,h.Cell);
-        string err=TravelLeg(p,site,Work.Wander,"前往"+h.Habitat+h.Action,true,false);
+        string err=TravelLeg(p,site,Work.Wander,(court>0?"奉宗门差事，":"")+"前往"+h.Habitat+h.Action,true,false);
         if(err!="")return err;
-        p.ProduceTrip=new(site,h.Kind);p.Focus=site;
+        p.ProduceTrip=new(site,h.Kind,court);p.Focus=site;
         RemoveLocal(p);
         if(IsPossessed(p))Control!.Order="取材";
         return "";
@@ -132,13 +137,13 @@ public sealed partial class World {
         BeginProduce(p,c,ProduceKind.Brush);
         return "";
     }
-    void BeginProduce(Actor p,int cell,ProduceKind kind){
+    void BeginProduce(Actor p,int cell,ProduceKind kind,int court=0,bool keepForest=false){
         int span=ProduceTime(kind);
         string action=ProduceTypes[(int)kind].Action;
         if(p.Step is {ClearRoad:true})p.Step=null;
         p.Focus=0;
-        Set(p,Work.Rest,span,action+"，预计"+Lore.Date(Tick+span)+"完工");
-        p.ProduceWork=new(p.Site,cell,kind,Tick,Tick+span);
+        Set(p,Work.Rest,span,(court>0?"为宗门":"")+action+"，预计"+Lore.Date(Tick+span)+"完工");
+        p.ProduceWork=new(p.Site,cell,kind,Tick,Tick+span,court,keepForest);
         if(IsPossessed(p))Control!.Order=action;
         RemoveLocal(p);
         RefreshOffers(p);
@@ -146,12 +151,16 @@ public sealed partial class World {
     void ProduceArrival(Actor p,ProduceOrder order){
         p.ProduceTrip=null;p.Focus=0;p.Act=Work.Rest;
         int map=Area[p.Site],cell=Cell(order.Site);
+        if(order.Court>0&&GatheringCourt(p,order.Court)==null){
+            Set(p,Work.Rest,Month/2,"宗门差事已撤，停止作业");return;
+        }
+        if(order.Kind==ProduceKind.Timber){ArriveToLog(p,order.Site,map,cell,order.Court,order.KeepForest);return;}
         int here=ActualCell(p),r=ProduceRange(p);
         bool observed=map==Area[order.Site]&&here>=0&&Maps[map].DistanceSquared(here,cell)<=r*r;
         var h=observed?CurrentProduce(map,cell,cell):null;
         if(p.Site==order.Site&&here==cell&&!OnPassage(p)&&h is {} spot&&spot.Kind==order.Kind&&spot.Ready(Tick)&&
             p.Water==null&&!p.Mind.Interrupted&&WildThreat(p)==null){
-            BeginProduce(p,cell,spot.Kind);return;
+            BeginProduce(p,cell,spot.Kind,order.Court);return;
         }
         if(h is {} found)RememberProduce(p,new(map,cell,found.Kind,found.Ripe,Tick));
         else if(observed)p.Sources?.RemoveAll(n=>n.Map==map&&n.Cell==cell);
@@ -174,9 +183,11 @@ public sealed partial class World {
             return;
         }
         if(Tick<job.Due)return;
+        if(job.Court>0&&GatheringCourt(p,job.Court)==null){StopProduce(p,"宗门差事已撤，停止作业");return;}
         int map=Area[p.Site],c=job.Cell;
         var type=ProduceTypes[(int)job.Kind];
         if(ActualCell(p)!=c){StopProduce(p,"已离开原地，未得材料");return;}
+        if(job.Kind==ProduceKind.Timber){FinishLogging(p,map,c,job.Court,job.KeepForest);return;}
         if(job.Kind==ProduceKind.Brush){
             if(p.Bag.Brushes>0||p.Bag.Hide<1||p.Bag.Ore<1){StopProduce(p,"用料或需求已变，停止扎笔");return;}
             p.Bag.Hide--;p.Bag.Ore--;AuditSupply(0,-1,"制笔");AuditSupply(1,-1,"制笔");
@@ -186,12 +197,17 @@ public sealed partial class World {
                 if(h is {} stale)RememberProduce(p,new(map,c,stale.Kind,stale.Ripe,Tick));
                 StopProduce(p,h==null?"产地已变，未得材料":"已被先采，未得材料");return;
             }
-            if(Supply(p.Bag,type.Supply)>(1L<<50)-type.Yield){StopProduce(p,"行囊已满，停止采制");return;}
+            if(job.Court==0&&Supply(p.Bag,type.Supply)>(1L<<50)-type.Yield){StopProduce(p,"行囊已满，停止采制");return;}
             long due=Tick+deposit.Months*Month;
             ProduceRegrowth[ProduceKey(map,Maps[map],c)]=due;
             RememberProduce(p,new(map,c,job.Kind,due,Tick));
         }
         p.ProduceWork=null;
+        if(job.Court>0){
+            AuditSupply(type.Supply,type.Yield,"宗门"+type.Action);
+            RecordCourtHarvest(p,new(job.Court,type.Supply,type.Yield));
+            return;
+        }
         var project=p.Shop.Project;
         var pattern=project is {} design&&ForgeLaw.Is(design)?PatternOf(design):null;
         bool ReadyForForge()=>pattern!=null&&p.Bag.Ore>=pattern.Ore&&p.Bag.Hide>=pattern.Hide&&
@@ -242,11 +258,13 @@ public sealed partial class World {
                 (bill.Units is <1 or >18||bill.Extra is <1 or >10||bill.Forge&&bill.Brush))
                 throw new InvalidDataException("备料记录异常");
             if(p.ProduceTrip is {} trip&&(p.Child||!p.Moving||p.Act!=Work.Wander||p.Target!=trip.Site||
-                !ValidSite(trip.Site)||Area[trip.Site]!=Area[p.Site]||p.HerbTrip!=null||(uint)trip.Kind>=(int)ProduceKind.Brush))
+                !ValidSite(trip.Site)||Area[trip.Site]!=Area[p.Site]||p.HerbTrip!=null||
+                (uint)trip.Kind>=(int)ProduceKind.Brush&&trip.Kind!=ProduceKind.Timber||!ValidGatherOrder(p,trip.Court)))
                 throw new InvalidDataException("取材行程异常");
             if(p.ProduceWork is {} j&&(p.Child||j.Site!=p.Site||p.Moving||p.Furnace!=null||p.Act!=Work.Rest||
                 (uint)j.Cell>=Maps[Area[p.Site]].Cells.Length||j.Start<0||j.Start>Tick||j.Due<=Tick||j.Due!=p.Until||
-                j.Due>j.Start+Month*3||!Enum.IsDefined(j.Kind)))throw new InvalidDataException("采制作业异常");
+                j.Due>j.Start+Month*3||!Enum.IsDefined(j.Kind)||!ValidGatherOrder(p,j.Court)||j.Court>0&&j.Kind==ProduceKind.Brush))
+                throw new InvalidDataException("采制作业异常");
         }
     }
 }

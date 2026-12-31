@@ -13,8 +13,8 @@ public sealed partial class World {
 
     static WearListing WearQuote(Actor p,Wearable w)=>new(w.Id,p.Id,w.Key,w.Grade,w.Durability,w.Ask);
     static bool Garment(Wearable item)=>item.Info.Slot!=BodySlot.Weapon&&!item.Info.Myth;
-    static bool SaleReady(Actor seller,Wearable item)=>item.ListedBy==seller.Id&&item.Ask>0&&
-        Garment(item)&&!item.Equipped&&!item.Broken&&!seller.Withhold&&OpenShop(seller);
+    bool SaleReady(Actor seller,Wearable item)=>item.ListedBy==seller.Id&&item.Ask>0&&
+        Garment(item)&&!item.Equipped&&!item.Broken&&CanList(seller);
 
     public string SetWearListing(Actor owner,Wearable item,int price){
         if(Get(owner.Id)!=owner||owner.Bag.AttireItems?.Contains(item)!=true||!Garment(item))
@@ -29,13 +29,13 @@ public sealed partial class World {
     }
     public void ReadWearMarket(Actor viewer,List<WearListing> listings){
         listings.Clear();
-        if(viewer.Moving)return;
+        if(MarketOf(viewer)<0)return;
         ReadWearMarket(viewer.Site,listings);
     }
     public void ReadWearMarket(int site,List<WearListing> listings){
         listings.Clear();
-        foreach(var seller in site==AllMarkets?People:Local[site]){
-            if(seller.Bag.AttireItems is not {} bag)continue;
+        foreach(var seller in People){
+            if(seller.Bag.AttireItems is not {} bag||site!=AllMarkets&&(!ValidSite(site)||MarketOf(seller)!=Area[site]))continue;
             foreach(var item in bag)if(SaleReady(seller,item))listings.Add(WearQuote(seller,item));
         }
         listings.Sort(static (a,b)=>a.Item.CompareTo(b.Item));
@@ -45,7 +45,7 @@ public sealed partial class World {
             seller.Bag.AttireItems?.Find(w=>w.Id==listing.Item) is not {} item||
             !SaleReady(seller,item)||WearQuote(seller,item)!=listing)return "挂单已变更";
         if(buyer==seller)return "本人寄售";
-        if(seller.Site!=buyer.Site)return "须在同一地点";
+        if(MarketOf(seller)!=MarketOf(buyer))return "须在同一小世界";
         if(Get(buyer.Id)!=buyer||!HasKit(buyer)||!OpenShop(buyer)||WearActivityBlock(buyer)!="")return "须成年且得闲";
         if(buyer.Shop.LastPurchase==Tick)return "本刻已买";
         if(!Armory.Allows(buyer,item.Info)||buyer.Rank<item.Info.Rank)return "境界不合";

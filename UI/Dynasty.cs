@@ -72,7 +72,7 @@ public partial class Main {
         Btn(1230,87,84,43,"返回",Back);
         if(!world.Dynasties.TryGetValue(dynastyId,out var rollNow)){
             T(865,337,"山中尚无宗门",33,ink,720,1,true);
-            T(865,394,"修士筑基后可独自开宗，也可以邀亲友筹齐一千枚灵石。",19,mute,820,1);
+            T(865,394,"筑基散修筹建宗门时会摆棚募捐，也可邀亲友合资，开山共需一千枚灵石。",19,mute,820,1);
             T(865,433,"开宗需有三处可用地基，建起大殿、库房与弟子房。",18,mute,820,1);
             Btn(World.SecretRealmsEnabled?660:769,503,191,46,"查看筹资与领地",()=>OpenField(4),1,17);
             if(World.SecretRealmsEnabled)Btn(873,503,191,46,"寻访秘境",OpenRealm,0,17);

@@ -53,14 +53,16 @@ public sealed partial class World {
         SectYear();
         int count=Math.Min(I("visitors"),Math.Min(I("visitorLine")-People.Count,PopulationSlots));
         for(int i=0;i<count;i++){
-            int site;
+            int site,cell=-1;
             if(Wild){
                 int id=Pick(HumanMaps);
-                if(Maps[id].Habitable==0)id=Array.FindIndex(Maps,0,HumanMaps,m=>m.Habitable>0);
-                if(id<0)break;
-                site=Locate(id,Maps[id].FindLand(Pick(Maps[id].Cells.Length)));
+                for(int n=0;n<HumanMaps;n++,id=(id+1)%HumanMaps){
+                    if(Maps[id].Habitable>0&&(cell=ArrivalGround(id,Pick(Maps[id].Cells.Length)))>=0)break;
+                }
+                if(cell<0)break;
+                site=Locate(id,cell);
             }else site=Pick(Sites.Count);
-            Spawn(site,-1,visitor:true);Visitors++;
+            Spawn(site,cell,visitor:true);Visitors++;
         }
     }
     static readonly string[] pillKeys=["","pills1","pills2","pills3","pills4","pills5"];
@@ -140,7 +142,7 @@ public sealed partial class World {
     public bool UsePills(Actor a)=>MissingPills(a)==0&&BeginRefining(a,true);
     public bool BuyPills(Actor a)=>BeginRefining(a,true);
     bool BeginRefining(Actor a,bool guided){
-        if(!guided&&MissingPills(a)>0&&desks.TryGetValue(a.Site,out var d)&&
+        if(!guided&&MissingPills(a)>0&&desks.TryGetValue(MarketOf(a),out var d)&&
             (!PillOffer.Available(MissingPills(a))||d.Prices.Quote(Exchange.Pill,I("pillCost"))<=PillOffer.Price))
             SeekGoods(a,Exchange.Pill);
         if(PillBlock(a)!="")return false;

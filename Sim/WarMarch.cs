@@ -1,6 +1,17 @@
 namespace WenXian.Sim;
 
 public sealed partial class World {
+    const int CaptureDistance=34;
+    // An army must be able to stop on its actual objective even when a
+    // building entrance overlaps it. This grants no control by itself.
+    bool HoldingObjective(Actor p,int map,double x,double y){
+        foreach(var c in Campaigns){
+            if(Area[c.Site]!=map)continue;
+            var at=Sites[c.Site];
+            if(LengthOf(x-at.X,y-at.Y)<=CaptureDistance&&c.SideA.Contains(p.Id)&&c.Marching(p.Id))return true;
+        }
+        return false;
+    }
     // Sample all feet together, before anyone turns or leaves their route.
     readonly record struct Scout(Actor Person,bool Red,double X,double Y,int Cell,double Goal,bool Fighting){
         public double Gap(Scout other)=>LengthOf(X-other.X,Y-other.Y);
@@ -66,7 +77,7 @@ public sealed partial class World {
             if(s.Goal<=105||s.Person.Encounter!=null){
                 if(s.Red)c.PresentA++;else c.PresentB++;
             }
-            if(s.Red&&s.Goal<=34&&s.Person.Encounter==null&&!s.Person.Moving)capture=true;
+            if(s.Red&&s.Goal<=CaptureDistance&&s.Person.Encounter==null&&!s.Person.Moving)capture=true;
             if(!s.Red&&s.Goal<=105)contested=true;
         }
         bool sealedCourt=ArrayActive(b);
@@ -130,7 +141,7 @@ public sealed partial class World {
                     if(post>=0&&Go(p,Locate(map,post),"绕行戒备，巡查据点",JourneyPurpose.Patrol))return;
                 }
             }
-            if(s.Goal<=(s.Red?34:105)){
+            if(s.Goal<=(s.Red?CaptureDistance:105)){
                 if(p.Moving&&p.Until>Tick&&p.Focus==c.Site)return;
                 if(p.Moving&&!HaltOnRoad(p))return;
                 if(p.Act!=Work.Rest||p.Until<=Tick+1||p.Why!= (s.Red?"控制据点":"巡守据点"))

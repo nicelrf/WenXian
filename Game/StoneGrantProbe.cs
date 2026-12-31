@@ -122,7 +122,7 @@ public partial class Main {
                     Snapshot("manuscript");Press(Key.Escape);break;
                 case 40:Press(Key.T);break;
                 case 41:Click(1183,100);break;
-                case 42:Expect(shelf.Length==5&&shelf[^1].Category=="工具","materials include brushes");ClickTreasurySlot(4);probeStep=102;break;
+                case 42:Expect(shelf.Length==15&&shelf[4].Category=="工具","materials include brushes and mountain goods");ClickTreasurySlot(4);probeStep=102;break;
                 case 103:Click(425,795);probeStep=221;break;
                 case 222:Click(620,795);probeStep=42;break;
                 case 43:

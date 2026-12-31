@@ -27,10 +27,10 @@ public sealed partial class World {
     public bool FairSite(int site)=>Wild&&(uint)site<Sites.Count&&
         !Sects.ContainsKey(site)&&FairGround(Area[site],Cell(site));
 
-    // An order belongs to one trader at one place and must still be backed
+    // An order belongs to one trader in one small world and must still be backed
     // by the unspent, private item. Silver and purchasing intentions do not count.
     static bool Backed(Actor p,Consignment lot)=>lot.Owner==p&&lot.Units>0&&Backing(p,lot.Product)>=lot.Units;
-    bool SellerPresent(Actor p)=>p.Asks is {Count:>0}&&!p.Withhold&&p.TradingAt==p.Site&&HasKit(p)&&OpenShop(p);
+    bool SellerPresent(Actor p)=>p.Asks is {Count:>0}&&p.TradingAt>=0&&p.TradingAt==MarketOf(p)&&CanList(p);
     public bool HasFairGoods(Actor p){
         if(!SellerPresent(p))return false;
         foreach(var lot in p.Asks!)if(Backed(p,lot))return true;
@@ -59,7 +59,7 @@ public sealed partial class World {
     internal int FairInterest(Actor buyer,Actor seller,long notice=0){
         if(buyer==seller||buyer.Available<=0||!ReadyForFair(buyer,notice)||!SellerPresent(seller)||
             notice==0&&buyer.Shop.LastPurchase>=0&&buyer.Shop.LastPurchase/Month==Tick/Month||
-            !desks.TryGetValue(seller.Site,out var desk))return 0;
+            MarketOf(buyer)!=seller.TradingAt||!desks.TryGetValue(seller.TradingAt,out var desk))return 0;
         var a=Appraise(buyer);
         int budget=a.FundsForGoods(),best=0;
         foreach(var lot in seller.Asks!){
@@ -252,7 +252,7 @@ public sealed partial class World {
     void EndFair(Fair f){
         Fairs.Remove(f);
         if(f.Open)MarketChanged(f);
-        FieldMail.RemoveAll(l=>l.Market==f.Site&&l.Land==null&&l.Mine==null&&l.Report<0);
+        FieldMail.RemoveAll(l=>l.Market==f.Site&&l.Land==null&&l.Mine==null&&l.Survey==null&&l.Report<0);
     }
     internal void RetireFairs(){
         if(FairsEnabled)return;
@@ -260,7 +260,7 @@ public sealed partial class World {
         for(int i=FieldMail.Count-1;i>=0;i--){
             var letter=FieldMail[i];
             if(letter.Market<0)continue;
-            if(letter.Land==null&&letter.Mine==null&&letter.Report<0)FieldMail.RemoveAt(i);
+            if(letter.Land==null&&letter.Mine==null&&letter.Survey==null&&letter.Report<0)FieldMail.RemoveAt(i);
             else FieldMail[i]=letter with{Market=-1,Inviter=0};
         }
         foreach(var outing in Outings.Where(o=>o.Kind==OutingKind.Market).ToArray())
@@ -268,7 +268,7 @@ public sealed partial class World {
     }
     void PackStall(Actor p){
         if(!Wild||Fairs.Count==0)return;
-        var f=Fairs.Find(x=>x.Site==p.TradingAt);
+        var f=Fairs.Find(x=>x.Site==p.Site);
         if(f==null)return;
         if(f.Open){
             if(!f.Stalls.Remove(p.Id))return;

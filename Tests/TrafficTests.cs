@@ -22,7 +22,7 @@ static class TrafficTests {
         int[] lower=[14,15,23,24,25,19,20];
         check(search.Find(map,14,20,0,4)==null&&search.Find(map,14,20,0,8)?.SequenceEqual(lower)==true,
             "equal-score detours preserve budget and FIFO order");
-        var crowd=new Dictionary<int,int>{{24,80}};
+        var crowd=new FootCosts();crowd.Reset(1);crowd.Add(24,80);
         check(search.Find(map,14,20,0,100,null,crowd) is {} upper&&upper.Contains(10)&&!upper.Contains(24),
             "a changed crowd snapshot can choose the opposite detour");
         var corner=new Region{Width=2,Height=2,Cells=[1,0,0,1]};
@@ -31,7 +31,7 @@ static class TrafficTests {
         check(search.Find(corner,0,3,0,10)?.SequenceEqual([0,1,3])==true,
             "a new crossing is usable without cutting the remaining corner");
         var lane=new Region{Width=2049,Height=1,Cells=Enumerable.Repeat((byte)1,2049).ToArray()};
-        crowd.Clear();crowd[1024]=140000;
+        crowd.Reset(1);crowd.Add(1024,140000);
         check(search.Find(lane,0,2048,0,int.MaxValue,null,crowd)?.SequenceEqual(Enumerable.Range(0,2049))==true&&
               search.Find(map,14,20,0,8)?.SequenceEqual(lower)==true,
             "extreme traffic scores stay traversable and do not affect the next map");

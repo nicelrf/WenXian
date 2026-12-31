@@ -95,6 +95,7 @@ public sealed partial class World {
         p.Shop.Project=null;
         var batch=new CraftBatch{Recipe=d,Started=Tick,Total=BatchTurns(d),Chance=MakeChance(p,d),
             Roll=ShopRoll(p,3,100),QualityRoll=ShopRoll(p,4,60),Alternative=alt};
+        EnrichBatch(p,batch,law.Rank,false);
         p.Shop.Forge.Batch=batch;
         string note=batch.Name+"开炉，投入"+batch.Inputs;
         p.Shop.Note(Tick,note);FactOf(p,Deed.Craft,note,personal:true);TraceForge(p,d,"开炉");
@@ -116,7 +117,7 @@ public sealed partial class World {
                 var offer=OfferFor(Catalogue()[SupplyKey(i)]);
                 name=SupplyNames[i];price=offer.Price;
                 shortfall=!offer.Available(need-have);
-                if(desks.TryGetValue(p.Site,out var market)&&market.Prices.Supplies[i]>=need-have){
+                if(desks.TryGetValue(MarketOf(p),out var market)&&market.Prices.Supplies[i]>=need-have){
                     int quote=market.Prices.Quote(Exchange.FirstSupply+i,I(supplyPrices[i]));
                     price=shortfall?quote:Math.Min(price,quote);
                     shortfall=false;
@@ -124,7 +125,7 @@ public sealed partial class World {
             }else{
                 int code=Exchange.FirstMedicine+kind;
                 name=Medicine.Names[kind];price=Price[kind];
-                if(!desks.TryGetValue(p.Site,out var desk)||desk.Prices.Stock[code]<need-have)shortfall=true;
+                if(!desks.TryGetValue(MarketOf(p),out var desk)||desk.Prices.Stock[code]<need-have)shortfall=true;
                 else price=desk.Prices.Quote(code,price);
             }
             shortage|=shortfall;

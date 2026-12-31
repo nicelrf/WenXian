@@ -14,7 +14,7 @@ public sealed partial class World {
         var bag=s.Stock;
         if(bag.Pills!=0||s.Scrolls==null||s.Biographies==null||s.Drawings==null||s.Drawings.Length!=Formula.All.Length||
             s.Stones<0||bag.Drawings.Any(n=>n!=0)||s.Drawings.Any(n=>n<0||n>1L<<50))return false;
-        if(!s.Has(Hall.Store)&&(s.Pills!=0||s.Stones!=0||bag.Ore+bag.Hide+bag.Sheets+bag.Ink+bag.Brushes!=0||
+        if(!s.Has(Hall.Store)&&(s.Pills!=0||s.Stones!=0||bag.Ore+bag.Hide+bag.Sheets+bag.Ink+bag.Brushes+bag.Timber!=0||
             bag.Gear.Count+bag.Papers.Count+bag.Boats.Count+bag.Swords.Count!=0||bag.AttireItems is {Count:>0}||bag.Medicines is {Count:>0}||bag.SkyStones is {Count:>0}))return false;
         if(!s.Has(Hall.Library)&&(bag.Copies.Count!=0||s.Scrolls.Count!=0||s.Biographies.Count!=0||s.Drawings.Any(n=>n!=0)))return false;
         return s.Biographies.Distinct().Count()==s.Biographies.Count&&s.Biographies.All(id=>Books.Any(b=>b.Id==id))&&
@@ -142,7 +142,8 @@ public sealed partial class World {
         if(deposit&&StockBlock(s,p)!=""||count<=0)return false;
         var from=deposit?p.Bag:s.Stock;var to=deposit?s.Stock:p.Bag;
         bool Move(ref long src,ref long dst){
-            if(src<count||dst>(1L<<50)-count||!deposit&&!Permission(s,p,"材料",SupplyNames[type]+" × "+count))return false;
+            string name=type==6?"木料":SupplyNames[type];
+            if(src<count||dst>(1L<<50)-count||!deposit&&!Permission(s,p,"材料",name+" × "+count))return false;
             src-=count;dst+=count;RefreshOffers(p);return true;
         }
         switch(type){
@@ -151,6 +152,7 @@ public sealed partial class World {
             case 2:return Move(ref from.Sheets,ref to.Sheets);
             case 3:return Move(ref from.Ink,ref to.Ink);
             case 4:return Move(ref from.Brushes,ref to.Brushes);
+            case 6:return Move(ref from.Timber,ref to.Timber);
             case 5:
                 if(deposit?count>p.Available:count>(s.WildCourt?Spendable(s):s.Stones)||count>int.MaxValue-p.Stones||
                     !Permission(s,p,"灵石",purpose+" "+count+" 灵石",true))return false;
@@ -163,7 +165,7 @@ public sealed partial class World {
 
     public static bool NoLooseGoods(Estate e){
         var b=e.Bag;
-        return b.Medicines is not {Count:>0}&&e.Stones==0&&b.Pills==0&&b.Ore+b.Hide+b.Sheets+b.Ink+b.Brushes==0&&
+        return b.Medicines is not {Count:>0}&&e.Stones==0&&b.Pills==0&&b.Ore+b.Hide+b.Sheets+b.Ink+b.Brushes+b.Timber==0&&
             b.Gear.Count+b.Papers.Count+b.Swords.Count+b.Boats.Count==0;
     }
     public static bool OnlyDrawings(Estate e)=>NoLooseGoods(e)&&e.Bag.Arrays is not {Count:>0}&&e.Bag.SecretCopies==null&&e.Bag.AttireItems is not {Count:>0}&&e.Bag.SkyStones is not {Count:>0};
@@ -172,6 +174,7 @@ public sealed partial class World {
         int at=here.FindLastIndex(x=>ReferenceEquals(x,drop));
         if(at<0)return false;
         var b=drop.Bag;var bag=s.Stock;
+        if(bag.Timber+b.Timber>1L<<50)return false;
         int take=Math.Min(Math.Max(0,I("sectStock")-s.Pills),b.Pills);
         bool leaveCopies=!s.Has(Hall.Library)&&(b.Copies.Count>0||b.Drawings.Any(n=>n!=0));
         // Personal wearables stay with the estate, not in the public warehouse.
@@ -179,7 +182,7 @@ public sealed partial class World {
         if(leaveCopies||take<b.Pills||personal){
             var left=new Satchel{Pills=b.Pills-take,Arrays=b.Arrays,SecretCopies=b.SecretCopies,AttireItems=b.AttireItems,SkyStones=b.SkyStones};
             if(leaveCopies){left.Drawings=b.Drawings;left.Copies=b.Copies;}
-            if(b.Medicines is not {Count:>0}&&take==0&&drop.Stones==0&&b.Ore+b.Hide+b.Sheets+b.Ink+b.Brushes==0&&
+            if(b.Medicines is not {Count:>0}&&take==0&&drop.Stones==0&&b.Ore+b.Hide+b.Sheets+b.Ink+b.Brushes+b.Timber==0&&
                 b.Gear.Count+b.Papers.Count+b.Swords.Count+b.Boats.Count==0&&
                 (leaveCopies||b.Copies.Count==0&&b.Drawings.All(n=>n==0)))return false;
             here[at]=new Estate(drop.Owner,s.Site,0,left);
@@ -195,6 +198,7 @@ public sealed partial class World {
         bag.Gear.AddRange(b.Gear);bag.Boats.AddRange(b.Boats);bag.Swords.AddRange(b.Swords);
         foreach(var paper in b.Papers)bag.AddPaper(paper.Kind,paper.Tier,paper.Quality,paper.Count);
         bag.Ore+=b.Ore;bag.Hide+=b.Hide;bag.Sheets+=b.Sheets;bag.Ink+=b.Ink;bag.Brushes+=b.Brushes;
+        bag.Timber+=b.Timber;
         s.Stones+=drop.Stones;
         PostVault(s,drop.Stones,"遗物入库",p.Id);
         FactOf(p,Deed.Loot,$"为{s.Name}收回{Who(drop.Owner)}的遗物"+(leaveCopies?"，图谱和抄本留在原地":"，按类入藏")+(take<b.Pills?"，余丹留在原地":"")+(personal?"，私物留在原地":""),drop.Owner);

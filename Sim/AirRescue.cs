@@ -51,7 +51,7 @@ public sealed partial class World {
                (f.Store is {} dest
                  ? p.Water!=null||p.Trapped||p.Moving||dest.Ticks<1||dest.Distance<=0||!double.IsFinite(dest.X+dest.Y)||
                    Maps[Area[f.Bank]].CellAt(dest.X,dest.Y)<0
-                 : a.Site!=f.Bank||!Maps[Area[a.Site]].OpenGround(Cell(f.Bank))||p.Water==null&&!p.Trapped))
+                 : a.Site!=f.Bank||!Maps[Area[a.Site]].OpenGround(Cell(f.Bank))||p.Water==null&&!p.Trapped&&!p.Stranded))
                 throw new InvalidDataException("飞行接应记录异常");
         }
     }
@@ -95,6 +95,7 @@ public sealed partial class World {
         for(int i=calls.Count-1;i>=0;i--){
             var c=calls[i];if(Tick<c.Due)continue;
             if(Get(c.Person) is not {} a||Solitary(p)||Solitary(a)||!m.OpenGround(Cell(c.Bank))){calls.RemoveAt(i);continue;}
+            if(p.Stranded&&!RestingGround(p,Area[p.Site],Cell(c.Bank))){calls.RemoveAt(i);continue;}
             if(c.Arriving&&a.Moving&&a.Focus==c.Bank)continue;
             double span=RescueSpan(p,m,c.Bank);
             var mode=FlightForDistance(a,2*span);
@@ -140,14 +141,17 @@ public sealed partial class World {
             if(ore){p.Why="接应中断，保管矿款";p.Until=Tick+1;}
             var map=Area[p.Site];var m=Maps[map];
             if(held&&!p.Trapped){
+                bool island=p.Stranded;
+                if(island)StopDistress(p);
                 int cell=m.CellAt(pos.X,pos.Y);
                 PlaceAt(p,Locate(map,cell));if(p.Water!=null)p.Water.Swam=0;
                 if(m.Land(cell)){
                     p.Water=null;
+                    if(island&&StrandedOnIslet(p,map,cell)){StartDistress(p);return;}
                     if(p.RestAfterEscape>0)ResumeCare(p,"落到岸边，继续养伤");else Halt(p,"落到岸边");
                     return;
                 }
-                if(ore&&m.Cells[cell]==0){Fall(p);return;}
+                if((ore||island)&&m.Cells[cell]==0){Fall(p);return;}
             }
             if(p.Water is {} w){
                 w.Shore=Shore(m,Cell(p.Site));w.Help=CallHelp(p,w.Shore,false);
@@ -190,6 +194,7 @@ public sealed partial class World {
             a.X=a.FromX=a.ToX=bx-shift;a.Y=a.FromY=a.ToY=by;
             p.X=p.FromX=p.ToX=bx+shift;
             p.Water=null;p.CaveHelp=null;
+            if(p.Stranded)StopDistress(p);
             ReleaseFlight(p,"带"+p.Name+"同乘返岸");
             p.Why="获"+a.Name+"救助，同乘平安返岸";
             if(MemberOf(p) is {WildCourt:true} sect&&MemberOf(a)==sect)Attach(p,5);

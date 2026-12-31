@@ -52,6 +52,11 @@ public sealed record FootLeg(Gait Style,double Length,double FlyFrom,double Flig
             long span=p.Encounter?.Chase is {} chase?chase.End-chase.Start:p.Until-p.Since;
             if(span>0)progress=World.StepClock(progress*span,GiantTicks)/World.StepClock(span,GiantTicks);
         }
+        if(Flight==0&&Landing==0&&Water==null){
+            double groundClock=progress*Weight(Length);
+            double ground=Math.Min(groundClock,Limit)+Math.Max(0,groundClock-Limit)/Slowdown;
+            return EaseStep(ground,p,ref hint);
+        }
         double clock=progress*DurationWeight;
         if(Water is {Swift:true}){
             double elapsed=Math.Clamp(clock-Weight(FlyFrom),0,AirTime);
@@ -65,6 +70,9 @@ public sealed record FootLeg(Gait Style,double Length,double FlyFrom,double Flig
         air=Math.Min(air,Flight);
         double t=clock-air;
         double at=air+Math.Min(t,Limit)+Math.Max(0,t-Limit)/Slowdown;
+        return EaseStep(at,p,ref hint);
+    }
+    double EaseStep(double at,Actor p,ref int hint){
         if(p.Encounter?.Chase!=null)return at;
         // Short ramps leave the middle of a stride at cruising speed.
         double head=Math.Min(Length*.5,Flight>0?FlyFrom:Length);
@@ -170,7 +178,7 @@ public sealed partial class World {
         if(p.CrossingId!=0||p.AirStep>=0&&MotionAt(p).Airborne)return WayName(p.Mode);
         return Footwork(p).Style switch{Gait.Run=>"奔跑",Gait.Travel=>"赶路",_=>p.Fatigue>=.999999?"力竭慢行":"慢行"};
     }
-    void StepStamina(Actor p){
+    void StepStamina(Actor p,double recovery){
         if(p.Water!=null)return;
         if(p.Leg is {} leg){
             if(p.OwnJourney&&leg.Water is {} water)SpendWater(p,leg,water);
@@ -189,7 +197,7 @@ public sealed partial class World {
             return;
         }
         if(p.Moving&&(p.Leg?.Style!=Gait.Stroll||p.AirStep>=0&&MotionAt(p).Airborne))return;
-        p.Fatigue=Math.Max(0,p.Fatigue-C("restStamina")/(100*TickRate)*(p.Moving?.5:1));
+        p.Fatigue=Math.Max(0,p.Fatigue-recovery*(p.Moving?.5:1));
     }
     double SprintEffort(Actor p)=>PaceRatio(p.Fatigue>=1?Gait.Stroll:Gait.Run)/2.2*C("pace")/.7;
     double RunStride(Actor p,double stride)=>stride*Math.Min(1.8,1.6*SprintEffort(p));

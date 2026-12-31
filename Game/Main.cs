@@ -316,6 +316,7 @@ public partial class Main : Node2D
     public override void _Process(double delta){
         if(!running)return;
         ulong now=Time.GetTicksUsec();
+        largeRun?.Frame(now);
         // Slow render frames can cap Godot's delta. The high speed clock uses elapsed wall time.
         double wallDelta=previousProcessAt==0?delta:(now-previousProcessAt)/1e6;
         previousProcessAt=now;
@@ -349,6 +350,7 @@ public partial class Main : Node2D
                 case "fps-settings":FrameRateProbe();break;
                 case "speed-settings":SpeedSettingsProbe();break;
                 case "speed-throughput":SpeedThroughputProbe();break;
+                case "large-play":LargePlayProbe();break;
                 case "population-limit":PopulationLimitProbe();break;
                 case "setup-ui":SetupUiProbe();break;
                 case "folio":FolioTest();break;
@@ -444,6 +446,10 @@ public partial class Main : Node2D
                 case "art":ArtTest();break;
                 case "settlement":SettlementTest();break;
                 case "livelihood":LivelihoodProbe();break;
+                case "ore-knowledge":OreKnowledgeProbe();break;
+                case "foothill-survey":FoothillSurveyProbe();break;
+                case "founding-film":case "public-founding":PublicFoundingProbe();break;
+                case "island-rescue":IslandRescueProbe();break;
                 case "passages":PassageProbe();break;
                 case "spear-trial":SpearPracticeProbe();break;
                 case "sect-arrays":ArrayProbe();break;
@@ -497,11 +503,13 @@ public partial class Main : Node2D
                 case "fate":FateProbe();break;
                 case "medicine":MedicineProbe();break;
                 case "produce":ProduceProbe();break;
+                case "forest-logging":ForestLoggingProbe();break;
                 case "produce-grass":ProduceGrassProbe();break;
                 case "produce-tracks":ProduceTracksProbe();break;
                 case "m6":ControlProbe();break;
                 case "names":NamesProbe();break;
                 case "resource-icons":ResourceIconProbe();break;
+                case "ore-fields":OreFieldProbe();break;
                 case "possession":PossessionProbe();break;
                 case "possess-live":PossessLiveTest();break;
                 case "command-hud":CommandHudProbe();break;
@@ -664,6 +672,7 @@ public partial class Main : Node2D
         }
         if(ev is InputEventMouseMotion mm){
             pointer=mm.Position-Position;
+            if(view==Page.Brush)QueueRedraw();
             if(painting&&(view is Page.Create or Page.Terrain)&&(mm.ButtonMask&MouseButtonMask.Left)!=0)Paint();
             if(stroking&&view==Page.Game){
                 if((mm.ButtonMask&MouseButtonMask.Left)==0)EndStroke();
@@ -782,7 +791,8 @@ public partial class Main : Node2D
         try{DrawFrame();DrawFrameRate();}
         finally{
             herbs.EndFrame();FinishMapBudget();ReleaseTimeline();
-            if(view==Page.Game&&live)submittedAt=Time.GetTicksUsec();
+            largeRun?.Draw(drawStart);
+            if(live&&view is Page.Game or Page.Brush)submittedAt=Time.GetTicksUsec();
         }
     }
     void DrawFrame(){
@@ -837,6 +847,7 @@ public partial class Main : Node2D
             shownWorld=world;shownMap=current;shownCamera=camera;shownZoom=zoom;
         }
         terrainHitCount=hits.Count;
+        largeRun?.Mark(5);
         if(runD!=null&&capture.Length>0){HuntCaption();return;}
         if(filmDuelActors!=null&&capture.Length>0){DuelFilmCaption();return;}
         if(view==Page.Home)Home();
@@ -844,6 +855,7 @@ public partial class Main : Node2D
             if(terrainBrush!=null)BrushHud();
             else if(Arena)ArenaHud();
             else if(view==Page.Game&&live){Hud();DrawMapNeighbors();}
+            largeRun?.Mark(6);
             if(view is not (Page.Game or Page.Brush)){
                 hits.Clear();FillDisplay(new Color("11221ea0"));
                 switch(view){

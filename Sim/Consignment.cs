@@ -10,6 +10,7 @@ public sealed class Consignment {
     [JsonIgnore] internal bool Seen;
 }
 public sealed partial class Actor {
+    // Map owning this actor's market membership, independent of their address.
     public int TradingAt=-1;
     public bool Withhold;
     public int PurchasedClass=-1;
@@ -122,13 +123,20 @@ public sealed partial class World {
     readonly Stack<Consignment> freeOffers=new();
     // Delay reuse until a later tick, after any in-flight purchase has returned.
     readonly Queue<(long Released,Desk Value)> freeDesks=new();
-    Desk Counter(int site){
-        if(!desks.TryGetValue(site,out var desk)){
+    // A posting can be managed while its owner travels or works within a
+    // small world. A crossing has no market until the traveller lands.
+    public int MarketOf(Actor p)=>p.CrossingId==0&&!p.Passenger&&ValidSite(p.Site)?Area[p.Site]:-1;
+    bool MarketParticipant(Actor p)=>MarketOf(p)>=0&&!p.Child&&!p.Devil&&!p.OnDuty&&p.Encounter==null&&
+        !p.Stranded&&p.Water==null&&!p.InRealm&&(OpenShop(p)||p.Moving||p.Pilot!=null||p.ProduceWork!=null||
+        p.InMine>=0||p.QueueMine>=0||p.BuildingUntil>0);
+    bool CanList(Actor p)=>!p.Withhold&&MarketParticipant(p)&&HasKit(p);
+    Desk Counter(int map){
+        if(!desks.TryGetValue(map,out var desk)){
             if(freeDesks.TryPeek(out var pending)&&pending.Released<Tick){
                 desk=freeDesks.Dequeue().Value;
                 desk.Reset();
             }else desk=new();
-            desks[site]=desk;
+            desks[map]=desk;
             desk.Prices.ReadRates(this);
         }
         return desk;
@@ -189,9 +197,10 @@ public sealed partial class World {
         queue.Add(ask);mine.Add(ask);d.Count(shelf,units);d.Posted(Tick,Tick);
     }
     public void RefreshOffers(Actor p){
-        if(!OpenShop(p)||!HasKit(p)){LeaveDesk(p);return;}
-        if(p.TradingAt!=p.Site){LeaveDesk(p);p.TradingAt=p.Site;Counter(p.Site).Prices.Traders++;}
-        var d=desks[p.Site];
+        if(!MarketParticipant(p)||!HasKit(p)){LeaveDesk(p);return;}
+        int map=Area[p.Site];
+        if(p.TradingAt!=map){LeaveDesk(p);p.TradingAt=map;Counter(map).Prices.Traders++;}
+        var d=desks[map];
         if(p.Asks!=null)foreach(var item in p.Asks)item.Seen=false;
         if(!p.Withhold){
             var b=p.Bag;var a=Appraise(p);
@@ -272,7 +281,7 @@ public sealed partial class World {
         // A design's ordinary stats can be insufficient even when one upgraded
         // copy beats the buyer's weapon or is the only safe lifespan swap.
         if(p.ManualWear||p.Rank<design.Rank||!Armory.Allows(p,design)||
-            !desks.TryGetValue(p.Site,out var desk)||!desk.ByProduct.TryGetValue(key,out var shelf)||!shelf.MayHaveUpgrades)return false;
+            !desks.TryGetValue(MarketOf(p),out var desk)||!desk.ByProduct.TryGetValue(key,out var shelf)||!shelf.MayHaveUpgrades)return false;
         foreach(var offer in shelf.Lots){
             var seller=offer.Owner;
             if(seller==p||!SellerPresent(seller)||Locked(seller,code)||seller.Bag.AttireItems is not {} bag)continue;
@@ -302,7 +311,7 @@ public sealed partial class World {
     }
     // A buyer only visits relevant shelves. A deterministic rotation avoids always
     // picking the first resident and never consumes the simulation's random stream.
-    bool MatchShelf(Actor buyer,Desk d,Shelf shelf,int budget,int expected=-1){
+    bool MatchShelf(Actor buyer,Desk d,Shelf shelf,int budget,int expected=-1,bool travel=false){
         var all=shelf.Lots;
         int attempts=all.Count;
         int slot=(int)(IdentityRoll(Seed,buyer.Id,unchecked((int)Tick+shelf.Product))%(uint)attempts);
@@ -312,8 +321,7 @@ public sealed partial class World {
             int price=PriceFor(d,shelf.Product);
             if(price>budget||expected>=0&&price!=expected)return false;
             if(seller==buyer||Locked(seller,shelf.Product/32)||seller.Stones>int.MaxValue-price){slot++;continue;}
-            if(seller.Site==buyer.Site&&OpenShop(seller)&&HasKit(seller)&&!seller.Withhold&&
-               TradeGoods(seller,buyer,d.Prices,shelf.Product))return true;
+            if(SellerPresent(seller)&&TradeGoods(seller,buyer,d.Prices,shelf.Product,travel))return true;
             // An old order may have been consumed or become private. Removing it
             // moves the last order here, so retry this slot and reprice.
             int before=all.Count;
@@ -322,10 +330,31 @@ public sealed partial class World {
         }
         return false;
     }
+    // Earmarked travel savings may be spent on this purchase. A quotation
+    // never reserves the item or treats the buyer's own consignment as supply.
+    public int FlightMarketPrice(Actor buyer,bool boat){
+        int code=boat?Exchange.Boat:Exchange.Sword;
+        if(!desks.TryGetValue(MarketOf(buyer),out var desk)||
+            !desk.ByProduct.TryGetValue(Product(code),out var shelf))return -1;
+        int price=PostedPrice(desk,shelf);
+        foreach(var ask in shelf.Lots){
+            var owner=ask.Owner;
+            if(owner!=buyer&&SellerPresent(owner)&&!Locked(owner,code)&&owner.Stones<=int.MaxValue-price&&
+               Appraise(owner).Flight(boat).Selling)return price;
+        }
+        return -1;
+    }
+    public bool BuyFlightForTravel(Actor buyer,bool boat,int expected){
+        if(expected<=0||buyer.Available<expected||IsPossessed(buyer)||!HasKit(buyer)||!OpenShop(buyer)||
+           (boat?buyer.Boat:buyer.Sword)!=0||buyer.Shop.LastPurchase==Tick||
+           !desks.TryGetValue(MarketOf(buyer),out var desk)||
+           !desk.ByProduct.TryGetValue(Product(boat?Exchange.Boat:Exchange.Sword),out var shelf))return false;
+        return MatchShelf(buyer,desk,shelf,buyer.Available,expected,travel:true);
+    }
     public bool SeekGoods(Actor buyer,int only=-1){
         if(IsPossessed(buyer)||!OpenShop(buyer)||buyer.Available<=0||!HasKit(buyer)||
             (buyer.Shop.LastPurchase>=0&&buyer.Shop.LastPurchase/Month==Tick/Month)||
-            !desks.TryGetValue(buyer.Site,out var d)||d.Prices.Traders<2||d.Orders==0)return false;
+            !desks.TryGetValue(MarketOf(buyer),out var d)||d.Prices.Traders<2||d.Orders==0)return false;
         var demand=Appraise(buyer);
         int budget=demand.FundsForGoods();
         if(budget<=0&&(!d.ByProduct.ContainsKey(Product(Exchange.Pill))||only>=0&&only!=Exchange.Pill))return false;
@@ -366,25 +395,27 @@ public sealed partial class World {
         var batch=windows[(int)(Tick%Month)];
         int period=I("craftMonths"),phase=(int)(Tick/Month%period);
         foreach(var p in batch){
-            if(p.Id/Month%period==phase||(p.TradingAt>=0)!=OpenShop(p))
+            if(p.Id/Month%period==phase||(p.TradingAt>=0)!=MarketParticipant(p))
                 RefreshOffers(p);
         }
         foreach(var p in batch)if(p.TradingAt>=0&&p.Id/Month%period==phase)SeekGoods(p);
     }
-    // Direct orders from the player use a fresh local quote. Only an explicit
+    // Direct orders from the player use a fresh small-world quote. Only an explicit
     // command refreshes the desk, never looking at the HUD.
     bool BuyListed(Actor buyer,int law,int expected,bool rescan=true){
         if(!HasKit(buyer)||!OpenShop(buyer)||law< -1||law>=Laws.Count||buyer.Available<expected)return false;
         // Programmatic orders may follow direct inventory edits. The live panel
         // already has a registered shelf and must never rescan the population.
-        if(rescan)foreach(var p in People)if(p.Site==buyer.Site||p.TradingAt==buyer.Site)RefreshOffers(p);
-        if(!desks.TryGetValue(buyer.Site,out var d))return false;
+        int map=MarketOf(buyer);
+        if(map<0)return false;
+        if(rescan)foreach(var p in People)if(MarketOf(p)==map||p.TradingAt==map)RefreshOffers(p);
+        if(!desks.TryGetValue(map,out var d))return false;
         int key=Product(law<0?Exchange.Pill:FirstCopy+law);
         if(!d.ByProduct.TryGetValue(key,out var s)||PriceFor(d,key)!=expected)return false;
         foreach(var ask in s.Lots){
             var seller=ask.Owner;
-            if(seller!=buyer&&seller.Site==buyer.Site&&OpenShop(seller)&&HasKit(seller)&&
-                !seller.Withhold&&!Locked(seller,key/32)&&TradePersonal(seller,buyer,d.Prices,key,false))return true;
+            if(seller!=buyer&&seller.TradingAt==map&&SellerPresent(seller)&&
+                !Locked(seller,key/32)&&TradePersonal(seller,buyer,d.Prices,key,false))return true;
         }
         return false;
     }
@@ -416,17 +447,18 @@ public sealed partial class World {
         return units;
     }
     internal void RestoreMarket(){
-        desks.Clear();freeDesks.Clear();foreach(var g in windows)g.Clear();
+        desks.Clear();freeDesks.Clear();robeVendors.Clear();foreach(var g in windows)g.Clear();
         static void Require(bool ok){if(!ok)throw new InvalidDataException("交易行挂单异常");}
         foreach(var p in People){
             windows[p.Id%Month].Add(p);
-            Require(p.TradingAt==-1||p.TradingAt==p.Site&&!p.Child);
+            if(p.RobeAsks!=null)foreach(int n in p.RobeAsks.Keys)IndexRobe(p,n);
+            Require(p.TradingAt==-1||p.TradingAt>=0&&p.TradingAt==MarketOf(p)&&!p.Child);
             Require(p.PurchasedClass is >=-1 and <=FirstCopy||Exchange.IsSupply(p.PurchasedClass));
             if(p.AdditionalPurchases is {} more)
                 Require(p.PurchasedClass>=0&&more.Count is 1 or 2&&more.All(c=>c is Exchange.Pill or FirstCopy&&c!=p.PurchasedClass)&&
                     (more.Count==1||more[0]!=more[1]));
             if(p.TradingAt<0){Require(p.Asks==null);continue;}
-            var d=Counter(p.Site);d.Prices.Traders++;
+            var d=Counter(p.TradingAt);d.Prices.Traders++;
             if(p.Asks==null)continue;
             Require(!p.Withhold&&p.Asks.Count>0);
             var keys=new HashSet<int>();

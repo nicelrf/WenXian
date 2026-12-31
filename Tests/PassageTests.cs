@@ -40,6 +40,19 @@ public sealed partial class World {
         }
         check(!held&&entrants.All(a=>!a.Moving&&a.Site==shaft.Mouth),"门内外通行不因同行者排队");
         check(!rush.Passages(0).SharedEntry(door.X+9*CellSpan,door.Y),"普通野外仍保留碰撞");
+        var care=New();
+        var patient=Place(care,mouth+6);var helper=Place(care,mouth+19);
+        patient.PreviouslyMet(helper);patient.Act=Work.Heal;
+        care.Advance(1);
+        int oldSite=patient.Site;
+        patient.Mind.Request=helper.Alert=new(patient.Id,helper.Id,0,care.Tick,oldSite);
+        patient.Mind.Rescuer=helper.Id;
+        for(int i=0;i<Year&&patient.Site==oldSite;i++)care.Advance(1);
+        check(patient.Site!=oldSite&&patient.Mind.Request==null&&helper.Alert==null&&patient.Act==Work.Heal,
+            "让出入口后撤回旧地点的求援，伤者继续养伤");
+        var savedCare=Storage.Decode(Storage.Encode(care),rules);
+        care.Advance(Month);savedCare.Advance(Month);
+        check(Storage.Hash(savedCare)==Storage.Hash(care),"移出通路后的养伤可存读续推");
         check(scene.InPassage(0,door.X,door.Y+4*CellSpan)&&!scene.InPassage(0,door.X,door.Y+4*CellSpan+.01)&&
             scene.InPassage(0,door.X+8*CellSpan,door.Y)&&!scene.InPassage(0,door.X+8*CellSpan+.01,door.Y),
             "同一格的内外两点按真实脚底区分");

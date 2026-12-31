@@ -96,8 +96,9 @@ public partial class Main {
         Row(352,"行囊与功法","花费由本人承担。天赐请到「天道 → 赐予」。",
             ViewAs("储物袋",()=>OpenPouch()),ViewAs("换法",()=>Open(Page.School)),
             ViewAs("选择手艺",()=>OpenKit(KitPage.Workbench)),Trade("百工开工","百工"));
-        Row(488,"山野与宗门","先到合适地点。开宗与营造均须备足灵石。",
-            Trade("采矿","采矿"),Trade("交货","交货"),Trade("探遗","探遗"),("洞府",()=>OpenCaveOrders(p)),Trade("入宗","入宗"),Trade("开宗","开宗"));
+        var project=world.Funds.Find(f=>f.Founders.Contains(p.Id));
+        Row(488,"山野与宗门","筑基可筹建，点募捐大棚查看专款或在场出资。",
+            Trade("采矿","采矿"),Trade("交货","交货"),Trade("探遗","探遗"),("洞府",()=>OpenCaveOrders(p)),Trade("入宗","入宗"),project==null?Trade("筹建宗门","开宗"):ViewAs("筹资详情",()=>OpenFoundingDetail(project)));
         Row(625,"行止","WASD 或方向键移动，右键选目的地，空格起降。",
             ("停下",()=>OrderResult(world.ControlStop(),"已停下")),(FlightLabel(p),()=>FlightOrder(p)),("同行应援",()=>OpenCompany(p)),
             ViewAs("查看宗门",()=>OpenDynasty(world.MemberOf(p)?.Id??0)),ViewAs("查看生平",()=>part=1));

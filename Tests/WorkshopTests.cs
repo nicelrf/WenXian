@@ -3,8 +3,8 @@ using static WenXian.Sim.World;
 
 static class WorkshopTests {
     public static void Run(Rules rules,Action<bool,string> check){
-        World New()=>new(418,0,rules,new(rules.Default){["visitors"]=0,["insight"]=0,["shopChance"]=0,
-            ["artisanRate"]=0,["craftMonths"]=1,["craftBase"]=100,["sectChance"]=0});
+        World New(bool crossWorld=false)=>new(418,0,rules,new(rules.Default){["visitors"]=0,["insight"]=0,["shopChance"]=0,
+            ["artisanRate"]=0,["craftMonths"]=1,["craftBase"]=100,["sectChance"]=0},maps:crossWorld?[Region.Generate(418,0,128,128),Region.Generate(418,1,128,128)]:null);
         World Round(World a)=>Storage.Decode(Storage.Encode(a),rules);
         bool Reject(World a){try{Round(a);return false;}catch(InvalidDataException){return true;}}
         var w=New();var p=w.SpawnOnLand();p.Until=Year*4;
@@ -66,7 +66,9 @@ static class WorkshopTests {
         w.SetOffer(PillKey,new(250,0));w.SetOffer(product,new(8,1));w.Advance(Year);
         check(p.Bag.Worn(GearSlot.Defense)?.Kind==Design.Shield&&p.Stones==2&&w.Offers[product].Remaining==0,
             "autonomous heavenly purchase uses live price and finite stock");
-        w=New();p=w.SpawnOnLand();var q=w.SpawnOnLand();var remote=w.SpawnOnLand(1);
+        w=New(crossWorld:true);p=w.SpawnOnLand();var q=w.SpawnOnLand();
+        var remote=w.SpawnAt(1,w.Maps[1].FindLand(64*128+64));
+        check(w.MarketOf(p)==w.MarketOf(q)&&w.MarketOf(p)!=w.MarketOf(remote),"traders are in two distinct worlds");
         Give(p,Design.Shield);Give(p,Design.Shield);
         var surplus=p.Bag.Gear.Last();surplus.Charge=23;
         q.Stones=remote.Stones=100;int total=p.Stones+q.Stones;w.RefreshOffers(p);

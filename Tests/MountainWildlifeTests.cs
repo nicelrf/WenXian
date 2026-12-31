@@ -66,14 +66,15 @@ public sealed partial class World {
             return a;
         }
         var ground=live.Maps[boss.Map];
-        int near=Enumerable.Range(0,ground.Cells.Length).First(c=>ground.OpenGround(c)&&
-            ground.DistanceSquared(c,boss.Cell) is >=9 and <=16&&ground.ClearPatch(c,boss.Cell)&&
+        var clearShots=Enumerable.Range(0,ground.Cells.Length).Where(c=>ground.OpenGround(c)&&
+            ground.DistanceSquared(c,boss.Cell) is >=9 and <=25&&ground.ClearPatch(c,boss.Cell)&&
             live.MountainGround(boss.Map,c)&&live.Sight(boss.Map,ground.Point(c).X,ground.Point(c).Y,
-                ground.Point(boss.Cell).X,ground.Point(boss.Cell).Y));
-        var first=Add(live,boss.Map,near,2);
-        var second=Add(live,boss.Map,near,2);
-        var third=Add(live,boss.Map,near,2);
-        var last=Add(live,boss.Map,near,1);
+                ground.Point(boss.Cell).X,ground.Point(boss.Cell).Y)).Take(4).ToArray();
+        check(clearShots.Length==4,"四名出战修士分别从视线畅通的落脚点出手");
+        var first=Add(live,boss.Map,clearShots[0],2);
+        var second=Add(live,boss.Map,clearShots[1],2);
+        var third=Add(live,boss.Map,clearShots[2],2);
+        var last=Add(live,boss.Map,clearShots[3],1);
         double Hit(double fraction)=>fraction*live.BeastHealth(boss)/live.C("duelForce");
         live.HurtBeast(first,boss,Hit(.38),false);
         live.HurtBeast(second,boss,Hit(.29),false);

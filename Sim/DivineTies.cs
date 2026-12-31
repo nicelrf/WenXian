@@ -33,11 +33,8 @@ public sealed partial class World {
             return "须两人当面交谈相识后，才能指定关系";
         if(action is DivineTie.Study or DivineTie.Teach){
             var (master,pupil)=action==DivineTie.Study?(q,p):(p,q);
-            if(master.Family?.Mate==pupil.Id)return "道侣不可结为师徒";
-            if(pupil.Teacher!=0)return "已有师承，请先解除旧师承";
-            if(master.Pupils.Count>=PupilLimit)return "师门名额已满";
-            if(WouldCycle(master,pupil))return "此举会令师承循环";
-            master.Pupils.Add(pupil.Id);pupil.Teacher=master.Id;pupil.TeacherSince=Tick;
+            if(ApprenticeshipBlock(master,pupil) is {Length:>0} issue)return issue;
+            BindApprentice(master,pupil);
             CourtEncounter(master,pupil,$"天道指定{master.Name}收{pupil.Name}为徒",5);
             Link(master,pupil);Link(pupil,master);
             FactOf(master,Deed.Pupil,"经天道指定，收"+pupil.Name+"为徒",pupil.Id);

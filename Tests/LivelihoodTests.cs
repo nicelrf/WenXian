@@ -113,13 +113,14 @@ public sealed partial class World {
         int customerCell=Enumerable.Range(0,land.Cells.Length).First(k=>land.OpenGround(k)&&land.DistanceSquared(cell,k) is >=4 and <=9&&
             !w.PassageCell(0,k)&&land.Connected(cell,k)&&w.GroundClear(0,land.Point(cell).X,land.Point(cell).Y,land.Point(k).X,land.Point(k).Y));
         var buyer=w.SpawnAt(0,customerCell,new(){Roots=1});
-        seller.PreviouslyMet(buyer);buyer.Stones=1000;buyer.Until=Year*3;
+        seller.Until=Year*3;buyer.Stones=1000;buyer.Until=Year*3;
         seller.Bag.Pills=30;seller.Values=[50,50,0,100,0,100,50,50];
         w.RefreshOffers(seller);w.RefreshOffers(buyer);
-        check(w.SeekCustomer(seller)&&seller.Moving&&buyer.Bag.Pills==0&&seller.Stones==0,"有货的散修主动找买主，出发时未成交");
-        while(seller.Moving&&w.Tick<Year*2)w.Advance(1);
-        check(seller.Site==buyer.Site&&seller.Stones>0&&buyer.Stones+seller.Stones==1000&&buyer.Bag.Pills>0&&
-            seller.Bag.Pills+buyer.Bag.Pills==30,"双方到场才成交，灵石和丹药守恒");
+        int home=seller.Site;
+        check(home!=buyer.Site&&seller.Asks!=null&&!seller.Moving&&buyer.Bag.Pills==0&&seller.Stones==0,"散修直接在本界寄售，挂牌不等于成交");
+        while(buyer.Bag.Pills==0&&w.Tick<Year*2)w.Advance(1);
+        check(seller.Site==home&&seller.Site!=buyer.Site&&seller.Stones>0&&buyer.Stones+seller.Stones==1000&&buyer.Bag.Pills>0&&
+            seller.Bag.Pills+buyer.Bag.Pills==30,"异地自动成交无需赶路，灵石和丹药守恒");
         var natural=new World(418,140,rules,maps:[Region.Generate(418,0,128,128)],greatWild:true);
         natural.Advance(Year*5+13);
         var hash=Storage.Hash(natural);

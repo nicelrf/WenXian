@@ -20,6 +20,7 @@ public sealed partial class World {
             var left=w.Get(a.Leader)!;var right=w.Get(b.Leader)!;
             w.EditDiplomacy(a,b,0,2,10);var edge=w.Treaty(b,a)!;
             long truce=edge.PeaceUntil;
+            left.PreviouslyMet(right);
             check(w.EditTie(left,right,DivineTie.Teach)==""&&edge.Trust==5&&
                 w.EditTie(left,right,DivineTie.Teach)!=""&&edge.Trust==5,"only a successful cross-court apprenticeship counts");
             w.RescueOutcome(left,right,true,false);
@@ -36,7 +37,8 @@ public sealed partial class World {
                 w.Annals[^1].ConcernsCourt(b.Id)&&!w.Chronicle().Contains(w.Annals[^1]),"actual robbery leaves one shared local record");
             check(w.MakeAmends(a,b,30)&&edge.Disputes==0&&edge.PeaceUntil>=truce,"paid settlement clears outstanding claims without shortening peace");
             var chosen=w.Get(c.Elders.First())!;
-            w.EditBond(chosen,left,new(100,100,100,100));
+            chosen.PreviouslyMet(left);
+            check(w.EditBond(chosen,left,new(100,100,100,100))=="","the heir and neighbouring leader are close friends");
             check(w.EditOffice(c,chosen,DivineOffice.Head)==""&&w.Treaty(a,c)?.Trust==6,"a close friend succeeds as chief");
         }
         {

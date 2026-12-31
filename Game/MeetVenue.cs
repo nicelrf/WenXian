@@ -26,6 +26,7 @@ public partial class Main {
     }
     static bool MeetPropHit(Prop p,V at){
         V v=(at-p.Foot)/p.Scale;
+        if(p.MeetProp==3)return v.Y is >=-103 and <=10&&Math.Abs(v.X)<(v.Y< -52?89:100);
         if(p.MeetProp==1)return v.Y is >=-84 and <=6&&Math.Abs(v.X)<(v.Y is <-59 or >-14?26:17);
         float x=Math.Sign(p.MeetProp)*v.X;
         return v.Y is >=-70 and <=4&&(Math.Abs(x)<=4||v.Y< -20&&x>=0&&x<=23);
@@ -58,6 +59,19 @@ public partial class Main {
             Strip(c,d,c.Normalized().Orthogonal(),15,15);
         }
         foreach(var (row,column) in meetPlanks.Order())meetDeckFeet.Add(origin+new V(column*32+16,row*16)*zoom);
+    }
+    readonly List<V> tentFeet=[];
+    readonly MeetRender foundingTent=new("FoundingTent",224,144,46),foundingMat=new("FoundingMat",224,144,46);
+    void AddFoundingProps(){
+        tentFeet.Clear();
+        foreach(var fund in world.Funds){
+            if(fund.Assembly is not {Open:true} a||world.Area[a.Site]!=current)continue;
+            var site=world.Sites[a.Site];
+            var v=Screen(site.X,site.Y-13);
+            if(v.X<ViewLeft-116*zoom||v.X>ViewRight+116*zoom||v.Y<ViewTop-30*zoom||v.Y>ViewBottom+124*zoom)continue;
+            tentFeet.Add(v);
+            scenery.Add(new(default,v,zoom,0,MeetProp:3,AssemblySite:a.Site));
+        }
     }
     void AddMeetProps(){
         meetSeats.Clear();meetPairs.Clear();meetDeckFeet.Clear();meetPlanks.Clear();
@@ -118,6 +132,6 @@ public partial class Main {
     }
     void DrawMeetProp(Prop p){
         MarkProp(p);
-        (p.MeetProp==1?meetStele:p.MeetProp<0?meetScarlet:meetTeal).Draw(batch,p.Foot,p.Scale);
+        (p.MeetProp==3?foundingTent:p.MeetProp==1?meetStele:p.MeetProp<0?meetScarlet:meetTeal).Draw(batch,p.Foot,p.Scale);
     }
 }

@@ -18,7 +18,8 @@ public partial class Main {
                         maps:[Region.Generate(418,0,96,96)]);
                     EnterWorld();Speed(0);
                     seller=SpawnForPanel(new BirthPlan{Name="顾清河",Roots=1});
-                    buyer=SpawnForPanel(new BirthPlan{Name="林山月",Roots=1});
+                    buyer=world.SpawnOnLand(1,new BirthPlan{Name="林山月",Roots=1});
+                    Expect(seller.Site!=buyer.Site&&world.MarketOf(seller)==world.MarketOf(buyer),"different addresses in one small world");
                     buyer.Bag.Ore=0;
                     foreach(var p in world.People){
                         p.Stones=1000;p.Bag.Papers.Clear();p.Until=World.Year;world.RefreshOffers(p);
@@ -39,9 +40,14 @@ public partial class Main {
                     Expect(view==Page.Treasury&&world.TreasuryClosed,"treasury closed");
                     Click(1171,98);toastLife=0;break;
                 case 7:
-                    Expect(shelf.Length==5&&focusItem?.Key==World.SupplyKey(0),"materials and brush");
+                    Expect(shelf.Length==15&&focusItem?.Key==World.SupplyKey(0)&&
+                        shelf.Skip(5).All(t=>t.Key.StartsWith("mountain.")&&t.Category=="材料"),"materials, brush and ten mountain goods");
                     Expect(used==1,"no quantity controls on entry");
                     Snapshot("closed");
+                    ClickTreasurySlot(14);probeStep=300;break;
+                case 301:
+                    Expect(focusItem is {Name:"万年青木心",Price:2250}&&giftAmount=="1","select rare mountain material by icon");
+                    Snapshot("mountain-goods");
                     ClickTreasurySlot(0);probeStep=107;break;
                 case 8:case 9:case 10:case 11:
                     ClickTreasurySlot(probeStep-7);probeStep+=100;break;
@@ -93,7 +99,7 @@ public partial class Main {
                     Expect(view==Page.Game,"purchase returns to the map");
                     savedState=Storage.Hash(world);OpenTreasury("材料");break;
                 case 21:
-                    Expect(shelf.Length==5&&focusItem==shelf[0],"supply filter reopens after purchase");
+                    Expect(shelf.Length==15&&focusItem==shelf[0],"supply filter reopens after purchase");
                     Click(263,316);break;
                 case 22:
                     Expect(focusItem?.Key==World.SupplyKey(1)&&Storage.Hash(world)==savedState,

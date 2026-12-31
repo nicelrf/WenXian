@@ -99,14 +99,14 @@ public partial class Main {
                     rows.Add(new(Medicine.Names[drug.Kind],"#"+drug.Id+" · "+world.DrugSource(drug),action+"一份",
                         ()=>world.MoveDrug(s,p!,drug,deposit),!deposit,batch.Count()));
                 }
-            string[] names=["玄铁","兽皮","符纸","灵墨","符笔","灵石"];
-            long[] counts=[b.Ore,b.Hide,b.Sheets,b.Ink,b.Brushes,deposit?p!.Available:s.Stones];
+            string[] names=["玄铁","兽皮","符纸","灵墨","符笔","灵石","木料"];
+            long[] counts=[b.Ore,b.Hide,b.Sheets,b.Ink,b.Brushes,deposit?p!.Available:s.Stones,b.Timber];
             for(int i=0;i<counts.Length;i++){
                 if(counts[i]==0)continue;
                 if(i==5&&!deposit&&p!=null&&(world.WithdrawalBlock(s,p,true)!=""||s.WildCourt&&world.Spendable(s)==0)){
                     rows.Add(new("灵石","公库灵石",s.Direct.ContainsKey(p.Id)?"仅限实物":"暂无可领",null,Count:counts[i]));continue;
                 }
-                int k=i;long n=Math.Min(i==5&&!deposit&&s.WildCourt?world.Spendable(s):counts[i],i==5?10:1);
+                int k=i;long n=Math.Min(i==5&&!deposit&&s.WildCourt?world.Spendable(s):counts[i],i is 5 or 6?10:1);
                 string detail=i==5?(deposit?"已扣除个人预留":$"可用 {world.Spendable(s):N0}，已扣预留"):deposit?"行囊材料":"公库材料";
                 rows.Add(new(names[i],detail,action+" "+n,()=>world.MoveMaterial(s,p!,k,deposit,n),Count:counts[i],Type:i==5?StockType.Stones:StockType.Item));
             }
@@ -129,7 +129,7 @@ public partial class Main {
         if(hallMode==0){
             if(s.Formation is {} f){
                 string state=f.Grade==0?"布阵中":f.Alive==0?"已破阵":world.ArrayActive(s)?"战时封阵":"聚灵中";
-                rows.Add(new("宗门大阵 · "+(f.Grade==0?f.Project:f.Grade)+"阶  "+state,"装置 "+f.Alive+"/4  修炼 ×"+f.Yield.ToString("0.00"),
+                rows.Add(new("宗门大阵 · "+(f.Grade==0?f.Project:f.Grade)+"阶  "+state,"装置 "+f.Alive+"/4  修炼 ×"+f.Yield.ToString("0.00")+(f.Rooted?"  青木阵心":""),
                     f.Project>0?(world.WarOf(s)==null?"营建余":"停工余")+f.Months+"月":"减伤 "+world.ArrayReduction(s).ToString("0.#%"),null));
             }
             foreach(var entry in s.ArrayLibrary.Values){
@@ -194,9 +194,14 @@ public partial class Main {
         }
     }
     void AlchemyPage(Sect s,Actor? p){
+        if(s.WildCourt){
+            HallModes("筑基丹","公炉炼丹");
+            if(hallMode==1){CourtMedicinePage(s,p);return;}
+        }
         string why=world.ForgeBlock(s);var leader=world.Get(s.Leader);
-        ItemIcon("筑基丹",491,282,50);
-        T(522,293,"筑基丹",29,ink,546,0,true);
+        int titleY=s.WildCourt?315:293;
+        ItemIcon("筑基丹",491,titleY-11,44);
+        T(522,titleY,"筑基丹",29,ink,546,0,true);
         T(469,350,$"库房  {s.Pills} / {world.I("sectStock")} 颗",23,jade,-1,0,true);
         Bar(469,377,797,s.Pills/(float)world.I("sectStock"),jade);
         T(469,436,$"每年尝试一炉，宗主出资 {world.I("pillCost")} 灵石。私款不足时可从公库支取。",18,ink);
@@ -208,5 +213,27 @@ public partial class Main {
             else Notice(world.WithdrawalBlock(s,p) is {Length:>0} msg?msg:"请检查丹药数、余寿、本人状态与审批记录");
         });
         T(469,697,"亲传可按灵根领丹炼化，普通弟子没有领用权限。",16,mute,816);
+    }
+    void CourtMedicinePage(Sect s,Actor? p){
+        var brewer=s.Roster.Select(world.Get).FirstOrDefault(q=>q?.Furnace?.Court==s.Id);
+        string status=brewer?.Furnace is {} job?$"{brewer.Name}正在炼制，{Lore.Date(job.Due)}出炉":
+            "从库房取药材，完炉后成丹入库。";
+        T(467,320,status,17,jade,812);
+        Pager(Medicine.Recipes.Length,6,875,754);
+        int y=341;
+        for(int i=index*6;i<Math.Min((index+1)*6,Medicine.Recipes.Length);i++){
+            int recipe=i;
+            var formula=Medicine.Recipes[i];
+            string issue=world.CourtBrewBlock(s,p,i);
+            ItemIcon(Medicine.Names[formula.Product],489,y+23,43);
+            T(518,y+33,formula.Name,18,ink,158);
+            T(680,y+33,issue==""?string.Join("、",formula.Inputs.Select(k=>Medicine.Names[k.Kind]+" × "+k.Count)):issue,
+                16,issue==""?jade:mute,445);
+            Btn(1135,y+5,142,37,"用公库药材",()=>{
+                var result=world.BrewCourtMedicine(s,p,recipe);
+                Notice(result==""?"已备料开炉":result);
+            },issue==""?1:0,16);
+            Line(467,y+53,812,line);y+=61;
+        }
     }
 }

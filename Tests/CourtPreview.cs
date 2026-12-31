@@ -3,8 +3,8 @@ using static WenXian.Sim.World;
 
 // A directed, playable opening. It is never used by world generation or balance surveys.
 internal static class CourtPreview {
-    public static void Build(Rules rules,string file){
-        const int seed=1572,n=128,mid=n*65+62,eastern=mid+13;
+    public static void Build(Rules rules,string file,int seed=1612){
+        const int n=128,mid=n*65+62,eastern=mid+13;
         byte[] land=Region.Generate(seed,0,n,n).Cells;
         var random=new Random(seed);
         for(int i=0;i<land.Length;i++){
@@ -58,7 +58,9 @@ internal static class CourtPreview {
         // Give the three reserves time to reach the contested ground at the new separation.
         w.Config["warRelief"]=3;w.Config["warDuration"]=7;
         Must(w.DeclareWar(west,east,"边界重叠"));
-        var clash=w.Campaigns.Single();w.Advance(1);
+        var clash=w.Campaigns.Single();
+        Must(w.DirectSiege(clash,AssaultPlan.Rush,GuardPlan.Hold));
+        w.Advance(1);
         Must(clash.SideA.Count==6&&clash.SideB.Count==6&&(w.Realm!=null)==SecretRealmsEnabled);
         // Only the opening loadout is authored. The simulation decides all hits.
         void Weapon(Actor p,int style){

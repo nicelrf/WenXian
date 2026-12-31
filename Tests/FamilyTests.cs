@@ -15,20 +15,22 @@ static class FamilyTests {
         int seed=Enumerable.Range(1,1000).First(s=>Female(s,1)!=Female(s,2)&&Female(s,3)!=Female(s,4));
         World New(bool maps=false)=>new(seed,0,schema,new(schema.Default){
             ["risk"]=0,["insight"]=0,["mindPCourt"]=4,["mindPRaise"]=4,["consent"]=100,
-            ["consentChild"]=100,["adopt"]=0
-        },maps?new[]{Region.Generate(seed,0,96,96),Region.Generate(seed,1,96,96)}:null);
+            ["consentChild"]=100,["adopt"]=0,["visitors"]=0,["shopChance"]=0,["sectChance"]=0,["artisanRate"]=0
+        },Enumerable.Range(0,maps?2:1).Select(i=>Region.Generate(seed,i,96,96,pixels:Enumerable.Repeat((byte)Ground.Grass,96*96).ToArray())).ToArray());
         (Actor a,Actor b) Pair(World s){
             var x=s.SpawnOnLand();var y=s.SpawnOnLand();
             x.Links[y.Id]=new(){Like=90,Trust=80};y.Links[x.Id]=new(){Like=80,Trust=70};
-            x.Beloved=y.Id;y.Beloved=x.Id;
+            x.PreviouslyMet(y);x.Beloved=y.Id;y.Beloved=x.Id;
+            x.ReconsiderRoad=true;
             x.Until=s.Tick+1;y.Until=s.Tick+Year*50;
             return (x,y);
         }
+        static int Trail(World s)=>s.Locate(0,60+48*s.Maps[0].Width);
         static void Freeze(World s){
             foreach(var p in s.People)if(!p.Child){p.Act=Rest;p.Until=s.Tick+Year*50;}
         }
         static void Ready(World s,Actor x){
-            Freeze(s);long tick=s.NextChild(x.Family!);x.Until=tick;s.Advance(tick-s.Tick);
+            Freeze(s);long tick=s.NextChild(x.Family!);x.Until=tick;x.ReconsiderRoad=true;s.Attune(x,Raise,1);s.Advance(tick-s.Tick);
         }
         var w=New();var (a,b)=Pair(w);b.Links[a.Id].Like=0;
         var f=new MindFrame();w.Observe(a,f);
@@ -50,8 +52,9 @@ static class FamilyTests {
         var blocked=Round(w);blocked.Attune(blocked.Get(b.Id)!,Raise,2);Ready(blocked,blocked.Get(a.Id)!);
         check(blocked.People.Count==2,"both parents must agree");
         var house=Round(w);var ca=house.Get(a.Id)!;var cb=house.Get(b.Id)!;
-        cb.Act=Rest;house.Promote(cb,true);cb.Stones=399;
+        cb.Act=Rest;house.Promote(cb,true);cb.Stones=World.FoundingCost+house.I("robePrice");
         check(house.FoundSect(cb)&&house.BuyRobe(cb,9,1),"second parent founds a sect and pays for finery");
+        house.GatherParents(ca,cb);
         Ready(house,ca);
         var newborn=house.People.Single(p=>p.Child);
         var uniform=house.OutfitOf(cb,0,0);
@@ -70,8 +73,8 @@ static class FamilyTests {
             child.History.First().Type==Deed.Birth&&child.History.All(e=>e.Type!=Deed.Start)&&a.Family!.Children.SequenceEqual([child.Id])&&
             b.Family!.Children.SequenceEqual([child.Id])&&a.Mind.Recent[0].Choice==Raise,"one newborn with permanent parents and no adult entry history");
         check(w.NextChild(a.Family!)>=w.Tick+5*Year&&w.Related(child.Id,a.Id)&&w.Related(child.Id,b.Id),"both parents and spacing retained");
-        var hash=Storage.Hash(w);w.Observe(child,f);w.Promote(child,true);
-        check(!w.Send(child,1,true)&&w.GuideWalk(child,0,0)!=""&&!w.Awaken(child,true)&&!w.Attune(child,Wander,1)&&
+        int trail=Trail(w);var hash=Storage.Hash(w);w.Observe(child,f);w.Promote(child,true);
+        check(!w.Send(child,trail,true)&&w.GuideWalk(child,0,0)!=""&&!w.Awaken(child,true)&&!w.Attune(child,Wander,1)&&
             !w.Apprentice(a,child,true)&&!w.Apprentice(child,b,true)&&Mind.Nodes.All(k=>f.Block(k)==Inhibit.Young)&&Storage.Hash(w)==hash,
             "no independent journey, adult decision, recruitment or breakthrough in childhood");
         var missing=Round(w);missing.Get(child.Id)!.Guardian=999999;
@@ -108,17 +111,21 @@ static class FamilyTests {
         var orphanCopy=Round(orphan);orphan.Advance(Year);orphanCopy.Advance(Year);
         check(Storage.Hash(orphan)==Storage.Hash(orphanCopy),"adoption and ward index replay deterministically");
         var c=Round(w);var g=c.Get(a.Id)!;var passenger=c.Get(child.Id)!;
-        check(c.Send(g,1,false)&&!c.Send(passenger,1,false),"guardian can travel with dependent");
+        check(c.Send(g,trail,false)&&!c.Send(passenger,trail,false),"guardian can travel with dependent");
         c.Advance((g.Until-c.Tick)/2);
         var pos=c.Where(g);var small=c.Where(passenger);var replay=Round(c);
         check(Math.Abs(pos.X-small.X)<=14&&Math.Abs(pos.Y-small.Y)<=6&&replay.Where(replay.Get(child.Id)!)==small,"dependent follows route through mid-leg reload");
         long remaining=g.Until-c.Tick;c.Advance(remaining);replay.Advance(remaining);
         check(passenger.Site==g.Site&&passenger.Trips==0&&Storage.Hash(c)==Storage.Hash(replay),"arrival moves child without solo trip reward");
-        var lost=Round(w);lost.Send(lost.Get(a.Id)!,1,false);lost.Die(lost.Get(a.Id)!,"旅途身故");
+        var lost=Round(w);check(lost.Send(lost.Get(a.Id)!,trail,false),"depart before losing the guardian");lost.Die(lost.Get(a.Id)!,"旅途身故");
         check(lost.Get(child.Id)!.Guardian==b.Id&&Storage.Hash(Round(lost))==Storage.Hash(lost),"guardian lost in transit returns child to last settled site");
         var realm=New(true);var (first,second)=Pair(realm);realm.Advance(1);Ready(realm,first);
         var young=realm.People.Single(p=>p.Child);int dest=realm.LandSpot(1);
-        realm.Promote(first,true);realm.Promote(first,true);realm.Send(first,dest,false);var across=Round(realm);
+        realm.Promote(first,true);realm.Promote(first,true);
+        check(realm.Send(first,dest,false,out var error),"guardian begins the crossing "+error);
+        var route=realm.Passage(first)!.Route!;
+        realm.Advance(route.ExitAt+1-realm.Tick);
+        var across=Round(realm);
         check(realm.OnMap(young)==-1&&realm.Crossings.Count==1,"crossing shares one journey");
         across.Advance(first.Until-realm.Tick);realm.Advance(first.Until-realm.Tick);
         check(young.Site==dest&&realm.OnMap(young)==1&&young.History.Count(x=>x.Type==Deed.Cross)==1&&Storage.Hash(realm)==Storage.Hash(across),"child crosses once with guardian and keeps ancestry");
@@ -127,28 +134,28 @@ static class FamilyTests {
         siblings.Apply(schema,new(siblings.Config){["population"]=6,["adopt"]=100});
         var outsider=siblings.SpawnOnLand();Freeze(siblings);
         siblings.Advance(16*Year);var elder=siblings.Get(child.Id)!;
-        Freeze(siblings);parent.Until=siblings.Tick+1;siblings.Advance(1);
+        Freeze(siblings);parent.ReconsiderRoad=true;parent.Until=siblings.Tick+1;siblings.Advance(1);
         var youngest=siblings.People.Single(p=>p.Child);
         siblings.Die(parent,"寿尽");siblings.Die(siblings.Get(b.Id)!,"寿尽");
         check(youngest.Guardian==elder.Id&&youngest.Guardian!=outsider.Id&&siblings.Related(youngest.Id,elder.Id),"adult sibling has priority over a willing non-relative");
         var tiny=Enumerable.Repeat((byte)Ground.Sea,48*48).ToArray();
         for(int row=20;row<23;row++)for(int col=20;col<23;col++)tiny[row*48+col]=(byte)Ground.Grass;
-        var island=new Region{Name="试岛",Width=48,Height=48,Cells=tiny,Wild=true};
+        var island=Region.Generate(seed,0,48,48,pixels:tiny);
         var dense=new World(seed,0,schema,new(realm.Config){["densityStep"]=10,["densityYears"]=2,["densityMax"]=3},[island]);
         var (islander,_)=Pair(dense);dense.Advance(1);Ready(dense,islander);
         check(islander.Family!.ExtraYears==3&&dense.NextChild(islander.Family)==dense.Tick+8*Year&&
             Round(dense).Families[islander.Id].ExtraYears==3,"island crowding extends next interval with a persisted ceiling");
 
         Freeze(w);w.Apply(schema,new(w.Config){["adult"]=20});w.Advance(7*Year);
-        check(child.Xp>0&&child.History.Count(x=>x.Type==Deed.Tutor)==1&&child.Mind.Recent.Count==0,"real lessons before majority, no autonomous choices");
+        check(child.Xp>0&&child.History.Count(x=>x.Type==Deed.Tutor)==1&&child.KnowsPerson(a.Id)&&a.KnowsPerson(child.Id)&&child.Mind.Recent.Count==0,"real lessons before majority, no autonomous choices");
         check(schema.Default["adult"]==16&&a.Age(a.Start)==16&&child.MatureAt==child.Born+16*Year,"founders and descendants default to sixteen");
         w.Advance(9*Year-1);
         check(child.Child&&child.Age(w.Tick)==15&&child.Guardian==a.Id,"still a dependent one tick before sixteen");
         var trip=Round(w);var parentOnRoad=trip.Get(a.Id)!;var birthday=trip.Get(child.Id)!;
-        check(trip.Send(parentOnRoad,1,false)&&parentOnRoad.Until>trip.Tick+1,"depart just before birthday");
+        check(trip.Send(parentOnRoad,trail,false)&&parentOnRoad.Until>trip.Tick+1,"depart just before birthday");
         trip.Advance(1);
         check(!birthday.Child&&birthday.Moving&&birthday.Passenger&&birthday.Age(trip.Tick)==16&&
-            birthday.History.Last().Type==Deed.ComingOfAge&&!trip.Send(birthday,1,false),"birthday in transit changes age without creating another journey");
+            birthday.History.Last().Type==Deed.ComingOfAge&&!trip.Send(birthday,trail,false),"birthday in transit changes age without creating another journey");
         var stranded=Round(trip);stranded.Die(stranded.Get(a.Id)!,"旅途身故");
         check(stranded.Get(child.Id) is {Child:false,Guardian:0,Moving:false}&&Storage.Hash(stranded)==Storage.Hash(Round(stranded)),"adult passenger needs no adoption");
         var riding=Round(trip);
@@ -158,7 +165,7 @@ static class FamilyTests {
         replay=Round(w);w.Advance(1);replay.Advance(1);
         check(!child.Child&&child.Age(w.Tick)==16&&child.Guardian==0&&child.History.Last().Type==Deed.ComingOfAge&&
             Storage.Hash(w)==Storage.Hash(replay),"original age of majority survives config edits and reload");
-        w.Advance(Month);
+        child.ReconsiderRoad=true;w.Advance(Month);
         check(child.Mind.Recent.Count>0&&child.History.Count(e=>e.Type==Deed.ComingOfAge)==1,"adult descendant makes independent choices");
         child.Star=true;w.Die(child,"天命既终");string book=w.Books.Single().Story;
         check(book.Contains("生于")&&book.Contains("自立")&&!book.Contains("以炼气修士之身入世")&&Round(w).Books.Single().Story==book,"descendant biography uses their real childhood");
@@ -166,6 +173,7 @@ static class FamilyTests {
         var yard=New();var firstPair=Pair(yard);var nextPair=Pair(yard);
         yard.Apply(schema,new(yard.Config){["playChance"]=100});
         yard.Advance(1);Freeze(yard);
+        firstPair.a.ReconsiderRoad=nextPair.a.ReconsiderRoad=true;
         firstPair.a.Until=nextPair.a.Until=yard.NextChild(firstPair.a.Family!);
         yard.Advance(firstPair.a.Until-yard.Tick);Freeze(yard);
         var kids=yard.People.Where(p=>p.Child).ToArray();
@@ -175,7 +183,7 @@ static class FamilyTests {
         var one=early.Get(kids[0].Id)!;var two=early.Get(kids[1].Id)!;
         check(one.Playmate==two.Id&&!one.Links.ContainsKey(two.Id)&&Storage.Hash(early)==Storage.Hash(Round(early)),
             "scheduled encounter has no friendship credit before they arrive");
-        check(early.Send(early.Get(one.Guardian)!,1,false),"leave before first encounter");
+        check(early.Send(early.Get(one.Guardian)!,Trail(early),false),"leave before first encounter");
         early.Advance(Month);
         check(one.Playmate==0&&two.Playmate==0&&!two.Links.ContainsKey(one.Id),"interruption before meeting earns no social credit");
         var observed=new HashSet<Pastime>();
@@ -190,11 +198,17 @@ static class FamilyTests {
         check(left!=startSpot&&Math.Abs(Math.Abs(right.X-left.X)-34)<.001&&Math.Abs((int)left.Facing-(int)right.Facing)==4,
             "young companions walk to one meeting spot and face each other");
         check(kids.All(p=>p.Links[p.Playmate].ChildhoodMeetings==World.FriendsAfter&&p.Links[p.Playmate].Trust>0&&
-            p.History.Count(h=>h.Type==Deed.Ally)==1&&p.History.Count(h=>h.Type==Deed.Meet)==1),"friends after three meetings, no repeated log spam");
+            p.History.Count(h=>h.Type==Deed.Ally)==1&&p.History.Count(h=>h.Type==Deed.Meet)==1&&
+            p.KnowsPerson(p.Playmate)&&p.History.Single(h=>h.Type==Deed.Meet).Text.Contains("互通姓名")),"friends after three meetings, no repeated log spam");
         var split=Round(yard);var traveler=split.Get(kids[0].Guardian)!;
-        check(split.Send(traveler,1,false)&&kids.All(p=>split.Get(p.Id)!.Playmate==0),"departure interrupts both children's pastimes");
-        split.Advance(traveler.Until-split.Tick);Freeze(split);split.Advance(Year);
-        check(kids.All(p=>split.Get(p.Id)!.Playmate==0),"different towns cannot socialize");
+        int clearing=Trail(split);
+        check(split.Send(traveler,clearing,false)&&kids.All(p=>split.Get(p.Id)!.Playmate==0),"departure interrupts both children's pastimes");
+        long limit=split.Tick+Year;
+        while(traveler.Site!=clearing&&split.Tick<limit)split.Advance(1);
+        check(traveler.Site==clearing&&!traveler.Moving,"guardian finishes the walk");
+        Freeze(split);split.Advance(Year);
+        check(split.Get(kids[0].Id)!.Site!=split.Get(kids[1].Id)!.Site&&kids.All(p=>split.Get(p.Id)!.Playmate==0),
+            "children on separate clearings cannot socialize");
         var lonely=Round(yard);lonely.Apply(schema,new(lonely.Config){["playChance"]=0});
         observed.Clear();
         for(int i=0;i<36;i++){
@@ -209,7 +223,7 @@ static class FamilyTests {
             Storage.Hash(yard)==Storage.Hash(yardCopy),"childhood friends remain after growing up and save replay");
         var end=New();var pair1=Pair(end);var pair2=Pair(end);
         end.Advance(1);Freeze(end);end.Apply(schema,new(end.Config){["population"]=5});
-        long same=end.NextChild(pair1.a.Family!);pair1.a.Until=pair2.a.Until=same;
+        long same=end.NextChild(pair1.a.Family!);pair1.a.ReconsiderRoad=pair2.a.ReconsiderRoad=true;pair1.a.Until=pair2.a.Until=same;
         var parallel=Round(end);end.Advance(same-end.Tick);parallel.Advance(same-parallel.Tick);
         check(end.People.Count==5&&end.People.Count(x=>x.Child)==1&&end.FamilyFactor()==0&&Storage.Hash(end)==Storage.Hash(parallel),"two families compete for one remaining place in the same tick");
         end.Apply(schema,new(end.Config){["population"]=3});end.Advance(10*Year);
@@ -234,5 +248,15 @@ static class FamilyTests {
         check(tree.Related(100,200)&&tree.Ancestors(100,4).Contains(1)&&tree.Related(100,99),"shared fourth-generation maternal or paternal ancestor and direct parent barred");
         check(!tree.Related(300,400)&&!tree.Related(100,300),"fifth-generation-only common ancestor is not a blanket veto");
         check(tree.Related(300,1)&&tree.Related(1,400),"direct descent beyond four generations still barred");
+    }
+}
+
+namespace WenXian.Sim {
+    public sealed partial class World {
+        internal void GatherParents(Actor a,Actor b){
+            // Only the founder has access to the sect home. Meet outside the grounds.
+            int open=Locate(0,12+12*Maps[0].Width);
+            PlaceAt(a,open);PlaceAt(b,open);Reindex();
+        }
     }
 }

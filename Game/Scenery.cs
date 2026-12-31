@@ -9,18 +9,26 @@ public partial class Main
 {
     // Dense crowds are sorted by projected foot position (quarter pixels)
     // without moving the actors or allocating a new instance buffer per frame.
-    readonly int[] depthOffsets=new int[4800];
-    (V v,Actor a,Facing facing,bool flying)[] orderedAgents=new (V,Actor,Facing,bool)[10000];
-    void OrderCrowd(){
-        if(agents.Count>orderedAgents.Length)Array.Resize(ref orderedAgents,agents.Capacity);
-        Array.Clear(depthOffsets);
-        static int Bucket(V v)=>(int)((v.Y+41)*4); // Includes partially visible hats at max zoom.
-        foreach(var pair in agents)depthOffsets[Bucket(pair.v)]++;
+    int[] depthOffsets=new int[4800];
+    void ResetDepthBuckets(){
+        int count=(int)Math.Ceiling((displayBounds.Size.Y+242)*4);
+        if(count>depthOffsets.Length)depthOffsets=new int[count];
+        else Array.Clear(depthOffsets);
+    }
+    int DepthBucket(V foot)=>Math.Clamp((int)((foot.Y-ViewTop+41)*4),0,depthOffsets.Length-1);
+    void StartDepthBuckets(){
         int cursor=0;
         for(int i=0;i<depthOffsets.Length;i++){
             int next=cursor+depthOffsets[i];depthOffsets[i]=cursor;cursor=next;
         }
-        foreach(var pair in agents)orderedAgents[depthOffsets[Bucket(pair.v)]++]=pair;
+    }
+    (V v,Actor a,Facing facing,bool flying)[] orderedAgents=new (V,Actor,Facing,bool)[10000];
+    void OrderCrowd(){
+        if(agents.Count>orderedAgents.Length)Array.Resize(ref orderedAgents,agents.Capacity);
+        ResetDepthBuckets();
+        foreach(var pair in agents)depthOffsets[DepthBucket(pair.v)]++;
+        StartDepthBuckets();
+        foreach(var pair in agents)orderedAgents[depthOffsets[DepthBucket(pair.v)]++]=pair;
     }
 
     // Shared by every map rig, held item, flight, shadow and contact test.
@@ -80,13 +88,26 @@ public partial class Main
     }
     int sharedCave,fringeCount;
     bool prepareFringe;
+    TerrainBrush? frozenBrush;
+    V brushCamera;
+    Rect2 brushBounds;
+    float projectedZoom;
     void GatherPeople(){
+        rendered.Clear();
+        // Terrain edits never advance the world or move its occupants. The
+        // depth stream is reusable, but props, masks and picks are redrawn.
+        if(terrainBrush!=null&&frozenBrush==terrainBrush&&camera==brushCamera&&
+           zoom==projectedZoom&&displayBounds==brushBounds){
+            flightMarks.Clear();
+            return;
+        }
+        frozenBrush=null;dotsOnly=preparedDots=false;
         GatherMeetCast();
         GatherField();
         fringeCount=0;
         prepareFringe=zoom>=.34f&&view==Page.Game&&speed<=2&&wing!=null&&
             agents.Count<400&&terrainBrush==null&&lag==0;
-        agents.Clear();rendered.Clear();
+        agents.Clear();
         focusFoot=focusContact=null;
         watchedRoom=null;visibleResidents.Clear();socialFeet.Clear();socialParts.Clear();socialHands.Clear();roadParts.Clear();
         sharedCave=-1;
@@ -101,6 +122,9 @@ public partial class Main
         }
         ForgetCandidates();Array.Clear(counts);Array.Clear(locals);
         if(view==Page.Home&&!live)return;
+        if(!remember&&!largeSerial&&world.Wild&&world.People.Count>=2500&&System.Environment.ProcessorCount>=4){
+            GatherProjected();FinishPeople();return;
+        }
         if(remember)mapCandidates.EnsureCapacity(world.People.Count);
         double t=Math.Min(carry,1);
         // Without dwellings, even stationary adults with a committed step
@@ -133,9 +157,13 @@ public partial class Main
     }
     void FinishPeople(){
         PlaceRambleRunners();
+        dotsOnly=PrepareMapDots();
         SeparatePeople();
         GatherSocial();
         WarmFringe(fringeCount);
+        if(terrainBrush!=null&&!placingMeet){
+            frozenBrush=terrainBrush;brushCamera=camera;projectedZoom=zoom;brushBounds=displayBounds;
+        }
     }
     bool VisibleFigure(V foot)=>foot.X>=ViewLeft-100&&foot.X<=ViewRight+100&&
                                 foot.Y>=ViewTop-40&&foot.Y<=ViewBottom+200;
@@ -302,8 +330,8 @@ public partial class Main
         sceneSeconds=capture.Length>0&&command=="life-film"?captureFrame/24f:(Time.GetTicksMsec()%3600000)/1000f;
         if(visibleSprings>0)mapWardrobe!.Material.SetShaderParameter(StreamClock,sceneSeconds);
         bool dense=agents.Count>=1200;
-        if(dense)OrderCrowd();
-        else agents.Sort(static (a,b)=>a.v.Y!=b.v.Y?a.v.Y.CompareTo(b.v.Y):a.a.Id.CompareTo(b.a.Id));
+        if(!dense)agents.Sort(static (a,b)=>a.v.Y!=b.v.Y?a.v.Y.CompareTo(b.v.Y):a.a.Id.CompareTo(b.a.Id));
+        else if(!dotsOnly)OrderCrowd();
         float size=PersonSize;
         visibleGoods.Clear();painted.Clear();spiritMasks.Clear();
         if(floor.Visible){
@@ -332,6 +360,7 @@ public partial class Main
         DrawPaving();
         batch.Begin(GetCanvasItem(),art.Atlas);
         DrawMeetGround();
+        foreach(var foot in tentFeet)foundingMat.Draw(batch,foot,zoom);
         // Shadows and selection rings follow the ground plane. All other
         // sprites interleave using the same contact point, even when walking.
         // Near mountains already cast onto their own irregular foothill mesh.
@@ -346,7 +375,7 @@ public partial class Main
             DrawRoomFloor(place);
             batch.Begin(GetCanvasItem(),art.Atlas);
         }
-        foreach(var (_,caster,_,_) in agents)
+        if(!dotsOnly)foreach(var (_,caster,_,_) in agents)
             if(caster.Manuals?.Aura is {Art:SecretArt.Marsh} mire&&world.AuraOf(caster)!=null&&caster.Encounter?.Unit?.Out!=true)
                 SecretMarsh(mire,(float)(world.Tick-mire.Start+Math.Min(carry,1)));
             else if(caster.Manuals?.Aura is {Art:SecretArt.Giant,StompAt:>=0} giant&&giant.Map==current)
@@ -393,7 +422,7 @@ public partial class Main
                 GroundRing(v,(a.Child?8:11)*size,cl,2.8f);
             }else GroundRing(v,8*size,a.Act==Work.Retreat?gold:new Color("bef9cfab"),1.6f);
         }
-        for(int n=0;n<agents.Count;n++){
+        if(!dotsOnly)for(int n=0;n<agents.Count;n++){
             int index=houseOrder.Count==0?n:houseOrder[n].Index;
             var (v,a,_,_)=dense?orderedAgents[index]:agents[index];
             if(houseOrder.Count==0||houseOrder[n].Depth<=v.Y)FootRing(v,a,false);
@@ -413,7 +442,8 @@ public partial class Main
             figureMask.Begin(GetViewport(),displayBounds,art.Atlas);
             batch.Mask=figureMask;
         }
-        for(int n=0;n<agents.Count;n++){
+        if(dotsOnly)DrawMapDots(ref next,marker,size);
+        else for(int n=0;n<agents.Count;n++){
             int index=houseOrder.Count==0?n:houseOrder[n].Index;
             var (v,a,facing,flying)=dense?orderedAgents[index]:agents[index];
             if(flying&&(!Distant(a)||a.Rescue!=null||a.Rescuing!=0))continue;
@@ -484,7 +514,7 @@ public partial class Main
             rendered.Add((foot,id,true));
         }
         batch.Stride=V.Zero;
-        foreach(var (v,a,facing,flying) in agents){
+        if(!dotsOnly)foreach(var (v,a,facing,flying) in agents){
             if(!flying||Distant(a)||a.Rescue!=null||a.Rescuing!=0)continue;
             var escort=a.Guardian!=0?world.Get(a.Guardian):null;
             if(escort?.Rescue!=null)continue;
@@ -505,6 +535,7 @@ public partial class Main
         GatherRoofCover();
         DrawBattleEffects(false);
         DrawRoofPins();
+        if(dotsOnly)return;
         foreach(var (v,a,_,flying) in agents)if((a.Id==selected||a.Star)&&!Swings(a)&&!roofPins.ContainsKey(a.Id)){
             if(HideMeetMark(a)||!a.Star&&world.HostileToControl(a))continue;
             var pos=flightMarks.GetValueOrDefault(a.Id,v);

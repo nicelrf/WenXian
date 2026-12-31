@@ -53,13 +53,16 @@ public sealed partial class World {
         var quote=list.Single(l=>l.Product==volume.ProductId);
         int cash=buyer.Stones+seller.Stones;
         check(market.BuyPosted(buyer,quote.Product,quote.Price)&&buyer.Bag.Arrays!.Contains(volume)&&
+            seller.Shop.Revenue==quote.Price&&buyer.Shop.Spent==quote.Price&&!market.BuyPosted(buyer,quote.Product,quote.Price)&&
             !market.CopyArray(buyer,volume)&&buyer.Stones+seller.Stones==cash,"交易行实物交割、灵石守恒、抄本不可再抄");
         var from=market.FamilyOf(buyer);from.Mate=seller.Id;
         market.FamilyOf(seller).Mate=buyer.Id;
         market.Die(buyer,"寿元已尽");
         check(seller.Bag.Arrays!.Contains(volume),"阵法书随遗物转移给道侣");
-        var friend=market.Get(market.CourtById(1)!.Leader)!;
+        // Meet a resident on the open approach, outside the private main hall.
+        var friend=market.Get(market.CourtById(1)!.Elders.First())!;
         var giver=market.SpawnAt(0,market.Cell(friend.Site));giver.Friend=friend.Id;giver.Withhold=false;giver.Shop.LastPurchase=-1;
+        giver.PreviouslyMet(friend);
         var gift=market.WriteArray(giver,4);
         check(market.FinishGiftVisit(giver,friend)&&friend.Bag.Arrays!.Contains(gift)&&giver.Bag.Arrays!.Count==0,"赴约赠书，原本和誊抄资格一并转移");
         var w=LeagueTests.SetUp(rules);
@@ -150,7 +153,9 @@ public sealed partial class World {
         }
         check(true,"六千条移动线段的阵墙判定与逐阵裁剪一致，含守方、敌方与访客");
         CheckWardPathCache(check);
-        check(w.GuideWalk(guest,0,f.Outer[0]).Contains("大阵")&&w.BlockArrayTrip(guest,a.Site),"阵内访客无法奉指引出阵或自行离开");
+        string denial=w.GuideWalk(guest,0,f.Outer[0]);
+        check(denial.Contains("大阵")&&w.BlockArrayTrip(guest,a.Site),
+            $"阵内访客无法奉指引出阵或自行离开，提示「{denial}」，孤岛呼救 {guest.Stranded}");
         var test=Round(w);
         var seat=test.CourtById(b.Id)!;var ward=seat.Formation!;var war=test.Campaigns.Single();
         var red=test.Get(enemy.Id)!;var blue=test.Get(author.Id)!;

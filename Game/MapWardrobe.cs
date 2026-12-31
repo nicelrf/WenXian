@@ -127,7 +127,7 @@ internal sealed class MapWardrobe
         // Use the same bank contour as the water and the reflected canopy.
         vec4 surge(vec2 uv,vec2 world,float phase){
             vec2 p=(uv-.5)*vec2(2.,1.84)+vec2(.63,0.);
-            vec2 dim=vec2(textureSize(field,0));
+            vec2 dim=field_dim;
             float sea=1.-smoothstep(.32,.53,contour(grid_at(world,dim)+meander(world),dim));
             vec2 scroll=vec2(cos(phase),sin(phase));
             vec2 q=p*vec2(4.5,6.2);
@@ -214,7 +214,7 @@ internal sealed class MapWardrobe
         void fragment(){
             if(contact_shade>0.){
                 if(contact_shade>1.){
-                    vec2 dim=vec2(textureSize(field,0));
+                    vec2 dim=field_dim;
                     if(!dry_tile(grid_at(reflected_at,dim),dim))discard;
                 }
                 COLOR=vec4(vec3(16.,31.,53.)/255.,texture(TEXTURE,UV).a*ink.a);
@@ -299,14 +299,14 @@ internal sealed class MapWardrobe
                 COLOR=c*ink;
             }
             else if(garment==-7.){
-                vec2 dim=vec2(textureSize(field,0));
-                float ground=smoothstep(.39,.62,texture(field,grid_at(reflected_at,dim)/dim).r);
+                vec2 dim=field_dim;
+                float ground=smoothstep(.39,.62,field_at(grid_at(reflected_at,dim)).r);
                 vec2 d=vec2(2.,3.)/vec2(textureSize(greenery,0));
                 float cover=texture(greenery,UV).a*.5+.25*(texture(greenery,UV+d).a+texture(greenery,UV-d).a);
                 COLOR=vec4(.054,.142,.137,ink.a*cover*ground);
             }
             else if(garment==-6.){
-                vec2 dim=vec2(textureSize(field,0));
+                vec2 dim=field_dim;
                 vec2 grid=grid_at(reflected_at,dim);
                 vec2 pos=grid+meander(reflected_at);
                 float wet=dry_tile(grid,dim)?0.:1.-smoothstep(.31,.47,contour(pos,dim));

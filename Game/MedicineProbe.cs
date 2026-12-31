@@ -131,6 +131,23 @@ public partial class Main {
                     Snapshot("herb-heard");Press(Key.Escape);break;
                 case 34:
                     Expect(view==Page.Game&&savedState==Storage.Hash(world),"离开寻药见闻不改变模拟");
+                    var holder=world.Get(2)!;
+                    var goods=world.Catalogue().Values.Where(t=>t.Key.StartsWith("mountain.")).ToArray();
+                    Expect(goods.Length==10&&goods.All(t=>world.GiveTreasure(holder,t.Key)),"十种珍材随身可查");
+                    OpenMedicine(holder,2);probeStep=36;break;
+                case 37:
+                    Expect(view==Page.Medicine&&sub==2&&world.Get(2)!.Bag.Medicines?.Count==10,"十种大山材料入药匣");
+                    Snapshot("mountain-goods");Click(769,199);break;
+                case 38:
+                    Expect(sub==1&&index==0,"打开丹方第一页");Click(1104,792);break;
+                case 39:
+                    Expect(sub==1&&index==1,"翻到珍材丹方");Snapshot("mountain-recipes");
+                    Click(1128,351);break;
+                case 40:
+                    Expect(world.Get(2)!.SavedRecipe==Medicine.FruitRecipe+1,"第二页赤霞方单独留料");
+                    Click(904,792);break;
+                case 41:
+                    Expect(sub==1&&index==0,"返回普通丹方");
                     GD.Print("MEDICINE UI PASS");running=false;GetTree().Quit();return;
             }
             QueueRedraw();

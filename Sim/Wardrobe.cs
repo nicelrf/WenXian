@@ -121,7 +121,7 @@ public sealed partial class World {
         return offer.Available(1)&&p.Available<offer.Price&&AskCash(s,p,offer.Price-p.Available,"购置霓裳",true);
     }
     internal void ConsiderRobe(Actor p){
-        if(p.Robes!=null||!Free(p)||p.Plan!=null||IdentityRoll(Seed,p.Id,8202)%100>=RobePreference(p))return;
+        if(p.Robes!=null||!Free(p)||p.Plan!=null||TravelReserve(p)>0||IdentityRoll(Seed,p.Id,8202)%100>=RobePreference(p))return;
         var look=Attire.Identity(Seed,p.BodyIdentity,Woman(p.Id));
         if(!CanFitRobe(p,look.Favourite,look.Dye))return;
         var terms=OfferFor(Catalogue()[RobeKey(look.Favourite)]);

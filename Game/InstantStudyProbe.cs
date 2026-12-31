@@ -5,10 +5,22 @@ using static WenXian.Sim.SecretArt;
 namespace WenXian.Game;
 
 public partial class Main {
+    int studyDrawWait;
     void InstantStudyProbe(){
         if(++captureFrame%5!=0)return;
         try{
             int step=++probeStep;
+            // Selecting a book and drawing its actions happen in separate callbacks.
+            // Wait for the actual button. Never retry a learning click or skip an assertion.
+            if(step is 13 or 17 or 21 or 25){
+                var button=new Vector2(1284,829);
+                if(!hits.Skip(terrainHitCount).Any(h=>h.r.HasPoint(button))){
+                    if(++studyDrawWait>12)throw new Exception($"未显示学习按钮，第{step}步，页面{part}，书卷{pouchBook.Name}，提示{toast}");
+                    probeStep--;QueueRedraw();return;
+                }
+                if(studyDrawWait>0)GD.Print("STUDY WAIT ",step," ",studyDrawWait);
+                studyDrawWait=0;
+            }
             if(step==1){
                 world=new World(418,0,rules,new(rules.Default){["visitors"]=0,["artisanRate"]=0,["shopChance"]=0},maps:[Region.Generate(418,0,96,96)]);
                 EnterWorld();Speed(0);
@@ -42,13 +54,13 @@ public partial class Main {
                 case 10:Expect(part==PouchBookPart,"点击图标查看不合条件的秘籍");Snapshot("blocked");Click(1284,829);break;
                 case 11:Expect(Storage.Hash(world)==savedState,"流派不符不可强行研习");Press(Key.Escape);break;
                 case 12:Expect(part==9&&pouchGroup==5,"返回书卷分类");ClickBagSlot(1);break;
-                case 13:Expect(part==PouchBookPart,"点开万剑一发");Snapshot("manual");Click(1284,829);break;
+                case 13:Expect(part==PouchBookPart&&pouchBook.Manual==Swords,"点开万剑一发");Snapshot("manual");Click(1284,829);break;
                 case 14:Expect(p.Knows(Swords)&&p.MainSecret==Swords&&p.Reading(Giant)?.Due==15*World.Year&&world.Tick==0,"暂停时跳过五十年，不改变另一卷");
                     savedState=Storage.Hash(world);Snapshot("mastered");Click(1284,829,true);break;
                 case 15:Expect(Storage.Hash(world)==savedState,"双击不误学或改变主修");Press(Key.Escape);break;
                 case 16:ClickBagSlot(0);break;
-                case 17:Expect(part==PouchBookPart,"选中极阴诀");Click(1284,829);break;
-                case 18:Expect(p.Knows(Yin)&&p.Bag.CopiesOf(Yin)==1&&p.Reading(Yin)==null,"储物袋学习后仍保留秘籍");Press(Key.Escape);break;
+                case 17:Expect(part==PouchBookPart&&pouchBook.Manual==Yin&&world.SecretBlock(p,Yin,instant:true)=="","选中极阴诀并可学");Snapshot("yin");Click(1284,829);break;
+                case 18:Expect(p.Knows(Yin)&&p.Bag.CopiesOf(Yin)==1&&p.Reading(Yin)==null,$"储物袋学习后仍保留秘籍，已学{p.Knows(Yin)}，存卷{p.Bag.CopiesOf(Yin)}，研习中{p.Reading(Yin)!=null}，提示{toast}");Press(Key.Escape);break;
                 case 19:ClickBagSlot(3);probeStep=35;break;
                 case 36:Expect(part==PouchBookPart&&pouchBook.Manual==Giant,"查看巨灵神功");Click(1045,827);break;
                 case 37:Expect(view==Page.School&&sub==2,"查看全部秘籍");Click(1145,237+6*77+51);break;

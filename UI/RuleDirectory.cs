@@ -119,7 +119,7 @@ public partial class Main {
         Topic("采买与流通","逛店机会、炼丹成本与卷册基价","shopChance pillCost scrollPrice");
 
         Section("行路与飞行","飞行");
-        Topic("行路与奔跑","行路、闲逛、奔跑速度与通路禁停","pace strollSpeed runSpeed passageRadius");
+        Topic("行路与奔跑","行路、闲逛、奔跑速度、通路禁停与等待","pace strollSpeed runSpeed passageRadius idleYears");
         Topic("体力消耗","赶路、奔跑、落水与恢复","hikeCost sprintCost swimCost restStamina");
         Topic("出游与漫步","云游意愿、停留与遇险","short long settle risk stay stroll radius");
         Topic("山川与跨界","跨界意愿、界距与飞越速度","crossChance gap flightSpeed waterMana gateTime");

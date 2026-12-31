@@ -1,6 +1,6 @@
 namespace WenXian.Sim;
 
-public enum FieldErrand { None, Prospect, Home, Sell, Salvage }
+public enum FieldErrand { None, Prospect, Home, Salvage }
 public sealed partial class Actor {
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public FieldErrand Errand;
@@ -27,6 +27,7 @@ public sealed partial class World {
         return cave.Level<4&&cave.Ask==0?(cave.Level+1)*100:0;
     }
     int TrainingBill(Actor p){
+        if(p.CrossingGoal is {Price:>0} voyage)return voyage.Price;
         if(p.Rank>0)return HousingBill(p);
         if(p.Refining||p.End<=Tick+RefiningTicks)return 0;
         int missing=MissingPills(p);
@@ -35,7 +36,7 @@ public sealed partial class World {
         // When the treasury has no complete dose, budget for local trade.
         return missing*(offer.Available(missing)?offer.Price:I("pillCost"));
     }
-    int StoneTarget(Actor p)=>Math.Max(I("stoneFloor"),TrainingBill(p));
+    int StoneTarget(Actor p)=>p.CrossingGoal is {Price:>0} trip?trip.Price:Math.Max(I("stoneFloor"),TrainingBill(p));
     bool NeedsLivelihood(Actor p)=>Wild&&!p.Child&&(p.Available<StoneTarget(p)||
         p.Rank>0&&!p.Settled&&C("settle")>0);
     static int StonePressure(Actor p,int target)=>p.Available>=target?0:
@@ -54,12 +55,15 @@ public sealed partial class World {
         int target=StoneTarget(p);
         return new(HousingPressure(p),StonePressure(p,target),(int)Math.Round(100*TrainingPressure(p)),target);
     }
-    string SavingsPurpose(Actor p)=>TrainingBill(p)<=I("stoneFloor")?"日用":p.Rank==0?"筑基丹":
+    string SavingsPurpose(Actor p)=>p.CrossingGoal is {Price:>0} trip?(trip.Boat?"渡海购飞舟":"渡海购飞剑"):
+        TrainingBill(p)<=I("stoneFloor")?"日用":p.Rank==0?"筑基丹":
         FoundingProject(p)!=null?"开宗":p.Cave<0?"开府":"扩建洞府";
     public string SavingFor(Actor p){
         if(!Wild||p.Child)return "";
+        if(p.CrossingGoal is {Price:0}&&LocalFlight(p))return "已有渡海手段，待余程足够时启程";
         int target=StoneTarget(p);
-        return $"{SavingsPurpose(p)}目标 {target:N0} · 可用 {p.Available:N0} 灵石";
+        string path=p.CrossingGoal is {Price:<0}?"潜修待遁空 · ":"";
+        return $"{path}{SavingsPurpose(p)}目标 {target:N0} · 可用 {p.Available:N0} 灵石";
     }
     // Compare the remaining work at this site's rate with the time left
     // before seclusion. Avoid rolling or looking up another actor's plans.
@@ -120,6 +124,7 @@ public sealed partial class World {
     // same message network and carries only what the sender actually knows.
     void AskMiner(Actor p){
         if(Solitary(p)||p.Links.Count==0)return;
+        FieldLetter? report=null;
         int seen=0;
         foreach(int id in p.Links.Keys){
             if(++seen>16)break;
@@ -131,58 +136,49 @@ public sealed partial class World {
                 FieldMail.Add(new(p.Id,Tick+HelpDelay(p,peer)+HelpDelay(peer,p),Mine:news,From:id));
                 return;
             }
+            if(report==null&&SurveyLetter(peer,p) is {} note&&WillTell(peer,p))
+                report=new(p.Id,Tick+HelpDelay(p,peer)+HelpDelay(peer,p),Survey:note,From:id);
         }
+        if(report!=null)FieldMail.Add(report);
     }
     bool SeekOre(Actor p){
-        if(C("mineWill")==0||Mines.Count==0||p.LastSurvey>0&&Tick-p.LastSurvey<Year||p.Wards is {Count:>0}||InCampaign(p)||
+        bool following=p.RidgeSearch is {Ridge:>=0};
+        long interval=following?2*Month:Year;
+        if(C("mineWill")==0||p.LastSurvey>0&&Tick-p.LastSurvey<interval||p.Wards is {Count:>0}||InCampaign(p)||
            IsGreatWild(Area[p.Site])||p.Worked>0||Tick==0||NeedsRestoring(p)||
            C("yield0")+C("yield1")+C("yield2")+C("yield3")==0)return false;
         // A survey is just one possible way to earn money. Do not send a
         // whole cohort on the same day, even when they all start penniless.
         uint roll=IdentityRoll(Seed,p.Id,unchecked(81721+(int)(Tick/Month)));
         bool local=p.Prospects.Values.Any(v=>v.Mouth>=0&&SameLand(p.Site,v.Mouth));
-        if(roll%100>=(local?7:p.Rank>0?66:38)*C("mineWill")/76)return false;
+        bool skip=SkipOreSurvey(p);
+        if(following&&(local||skip))RetireRidge(p.RidgeSearch!);
+        if(roll%100>=(local?7:following?86:p.Rank>0?66:38)*C("mineWill")/76||skip)return false;
         p.LastSurvey=Tick;
-        if(!local)AskMiner(p);
-        int site=SurveyGround(p,true);
-        return ErrandTrip(p,site,FieldErrand.Prospect,"为"+SavingsPurpose(p)+"筹资，沿山势探寻灵石矿");
-    }
-    // A seller can visit a familiar craftsperson. A sale is possible only
-    // at the same counter and the buyer still makes their normal decision.
-    bool SeekCustomer(Actor p){
-        if(!HasFairGoods(p)||Solitary(p)||p.Links.Count==0||p.Party!=null||p.Wards is {Count:>0})return false;
-        int map=Area[p.Site],radius=Sense(p),seen=0;
-        foreach(int id in p.Links.Keys){
-            if(++seen>16)break;
-            if(Get(id) is not {} q||p.Site==q.Site||!KnownGuest(p,q)||q.Child||q.Moving||IsPossessed(q)||
-               Shuns(p,id)||Shuns(q,p.Id)||!Within(p,q,radius)||!Detect(p,q)||IndoorAt(q)!=null||
-               OnPassage(q)||!AllowsLeisure(p,map,q.X,q.Y)||FairInterest(q,p,Month)==0)continue;
-            if(ErrandTrip(p,q.Site,FieldErrand.Sell,"携余货前往"+q.Name+"处交易，筹措"+SavingsPurpose(p)+"所需灵石")){
-                p.CallingOn=id;return true;
-            }
+        if(!local){
+            AskMiner(p);
+            if(FollowFoothills(p))return true;
         }
-        return false;
+        int site=SurveyGround(p,true);
+        if(site<0)return SurveyIslet(p);
+        return ErrandTrip(p,site,FieldErrand.Prospect,"为"+SavingsPurpose(p)+"筹资，沿山势探寻灵石矿");
     }
     void FinishErrand(Actor p){
         var trip=p.Errand;
-        int contact=p.CallingOn;
         if(trip==FieldErrand.Prospect){
             int known=p.Prospects.Count;
             ObserveField(p);
-            Set(p,Work.Rest,1,p.Prospects.Count>known?"发现矿脉，查看矿口":"已勘察附近山势，另作打算");
+            CompleteOreSurvey(p);
+            bool ridge=CompleteRidgeLeg(p);
+            if(p.Prospects.Count>known){
+                p.RidgeSearch=null;
+                Set(p,Work.Rest,1,"发现矿脉，查看矿口");
+            }else Set(p,Work.Rest,1,ridge?"这段山脚未见矿口，择日再勘":"已勘察附近山势，另作打算");
         }else if(trip==FieldErrand.Salvage){
             bool safe=IsGreatWild(Area[p.Site])&&WildThreat(p)==null&&Mountains!.Fighters.GetValueOrDefault(p.Id)?.Loss is not >.4;
             Set(p,Work.Rest,8,safe&&GatherWild(p)==""?"收好兽巢旁的遗材，准备带回出售":"未能拾取遗材，准备回界");
         }else if(trip==FieldErrand.Home){
             Set(p,Work.Rest,1,"已到预选之地，查看能否安家");
-        }else{
-            Set(p,Work.Rest,Month,"到达约见处，等候交易");
-            RefreshOffers(p);
-            // Use the same local counter as an ordinary purchase. Both
-            // parties must still be present and willing to trade.
-            if(Get(contact) is {} buyer&&buyer.Site==p.Site&&OpenShop(buyer)&&IndoorAt(buyer)==null&&
-               !Shuns(p,contact)&&!Shuns(buyer,p.Id)&&HasFairGoods(p))
-                SeekGoods(buyer);
         }
     }
     bool ClearPassage(Actor p){

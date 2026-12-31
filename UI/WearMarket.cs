@@ -20,9 +20,9 @@ public partial class Main {
                 wearMessage="请输入大于零的整数售价";return;
             }
             string error=world.SetWearListing(p,item,price);
-            wearMessage=error==""?$"已在当地交易行寄售，售价 {price:N0} 灵石":error;
+            wearMessage=error==""?$"已在本界交易行寄售，售价 {price:N0} 灵石":error;
         }
-        T(557,735,listed>0?"寄售价":"当地寄售",17,jade,109,0,true);
+        T(557,735,listed>0?"寄售价":"本界寄售",17,jade,109,0,true);
         Entry($"wear-ask/{item.Id}/{listed}",wearAsk,674,708,140,value=>wearAsk=value,10,17,Post);
         T(828,735,"灵石",16,mute,69);
         Btn(909,708,149,38,listed>0?"修改寄售价":"寄售此件",()=>Post(wearAsk),1,16);

@@ -54,6 +54,7 @@ public partial class Main {
                 case 6:ClickGroup("行路与奔跑");break;
                 case 7:
                     Expect(fieldKeys.Contains("vpassageRadius"),"通路禁停半径可见");
+                    Expect(fieldKeys.Contains("vidleYears"),"无效等待上限可见");
                     Snapshot("passage-rules");
                     GD.Print("PASSAGES COMPLETE");running=false;GetTree().Quit();break;
             }

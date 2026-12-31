@@ -26,8 +26,7 @@ public sealed partial class Actor {
         checkStamina=Leg!=null||Fatigue>0;
         if(Moment.Lead==Id||ToolSpent>0||EscapeSpent>0||Pilot!=null||Furnace!=null||
             ProduceWork!=null||Studies!=null||Manuals!=null)return 0;
-        if(checkStamina&&(!OwnJourney||Encounter!=null||Water!=null||
-            Leg is not {Flight:0,Water:null,Style:not Gait.Stroll}))return 0;
+        if(checkStamina&&(Encounter!=null||Water!=null||Leg is {Flight:>0} or {Water:not null}))return 0;
         long due=Math.Min(Until,End);
         return NaturalEnd>tick?Math.Min(NaturalEnd,due):due;
     }
@@ -58,20 +57,35 @@ public sealed partial class World {
             X=p.X;Y=p.Y;Target=p.Target;Facing=p.Facing;Radius=w.Sense(p);
             Escorted=p.Guardian!=0;
             Ground=Moving&&p.AirStep<0&&p.Leg is {Flight:0}&&p.Route is {FromFoot:false};
-            NeedsRescue=p.Trapped||p.Water!=null||p.Rescue!=null;
+            NeedsRescue=p.Stranded||p.Trapped||p.Water!=null||p.Rescue!=null;
             Building=p.BuildingUntil>0;
             Special=Escorted||p.Pilot!=null||p.InRealm||p.InMine>=0||p.Water!=null||
                 p.Rescue!=null||p.Rescuing!=0||p.CrossingId!=0||p.Encounter!=null||
                 p.Act==Work.Construct||p.QueueMine>=0||p.Unloading!=null||p.MineExitedAt>=w.Tick;
         }
     }
+    // SavedHistory has already packed the feet in population order.
+    // Build only derived indices while the loaded world is still private.
+    internal void PrepareLoadedTraffic(){
+        if(!Wild||People.Count<2048)return;
+        MapOres(0);
+        for(int map=0;map<Maps.Length;map++)Passages(map);
+        foreach(var p in People){
+            int map=Area[p.Site];
+            if(p.Moving)Maps[map].LandSize(Cell(p.Site));
+            if(!p.Child&&!IsGreatWild(map)&&C("mineWill")>0)Maps[map].PrepareRidges();
+        }
+    }
     readonly Actor.ActivityWatch activity=new();
     ActivityRow[] rows=[];
     int rowCount=-1,rowSeq;
     void SyncActivity(){
+        // A nested path search may consume Dirty during the ordered hold pass.
+        // From then on recheck every remaining foot against the refreshed rows.
+        holdPrepared=false;
         int n=People.Count;
         if(rowCount!=n||rowSeq!=Seq){
-            rowCount=n;rowSeq=Seq;
+            rowCount=n;rowSeq=Seq;localCount=-1;
             int size=(n+255)&~255;
             if(rows.Length<size){
                 rows=new ActivityRow[size];
@@ -93,7 +107,12 @@ public sealed partial class World {
             dirty[j]=0;
             do{
                 int i=(j<<6)+BitOperations.TrailingZeroCount(bits);
-                if(i<n)rows[i].Read(this,People[i]);
+                if(i<n){
+                    ref var row=ref rows[i];
+                    int prior=row.Local?row.Site:-1;
+                    row.Read(this,People[i]);
+                    if(prior!=(row.Local?row.Site:-1))LocalEdited(i);
+                }
                 bits&=bits-1;
             }while(bits!=0);
         }

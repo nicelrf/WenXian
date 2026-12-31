@@ -14,22 +14,26 @@ public sealed partial class World {
     }
 
     static void CheckAppealChoices(Rules rules,Action<bool,string> check,string output){
+        var ground=Region.Generate(925,0,64,64,pixels:Enumerable.Repeat((byte)Ground.Grass,64*64).ToArray());
         World Start(int seed){
-            var w=new World(seed,0,rules,new(rules.Default){["visitors"]=0,["shopChance"]=0,["risk"]=0,["insight"]=0});
+            var w=new World(seed,0,rules,new(rules.Default){["visitors"]=0,["shopChance"]=0,["risk"]=0,["insight"]=0},[ground]);
             var a=w.SpawnOnLand(0,new BirthPlan{Name="沈照川",Type=2,Goal=0,NatureIds=[18],Roots=1});
             a.Xp=.89*w.Need(a);a.Until=Year;
             foreach(string name in new[]{"许渡","顾望舒","陆知微","叶清秋","苏远山","林秋白"}){
                 var b=w.SpawnOnLand(0,new BirthPlan{Name=name});b.Until=2*Year;
-                b.Friend=a.Id;b.Links[a.Id]=new();a.Links[b.Id]=new();
+                b.Friend=a.Id;b.Links[a.Id]=new(){Trust=60};a.Links[b.Id]=new();b.PreviouslyMet(a);
             }
             return w;
         }
         static void Call(World w,int id){
-            var b=w.Get(id)!;
+            var b=w.Get(id)!;var a=w.Get(1)!;
+            // Meet on foot before each plea, including after an optional trip between treatments.
+            if(a.Moving&&!w.HaltOnRoad(a)||b.Moving&&!w.HaltOnRoad(b))throw new Exception("cannot meet for local appeal");
+            w.PlaceAt(a,a.Site);w.PlaceAt(b,a.Site);w.Groups();
             w.Set(b,Heal,6*Month,"行路负伤，等待救护");
             w.FactOf(b,Deed.Injured,"行路负伤，暂歇养伤");
             w.Forced(b,Heal);w.NotifyWound(b);
-            if(b.Mind.Rescuer!=1)throw new Exception("no local appeal");
+            if(b.Mind.Rescuer!=a.Id||!w.InConversation(a,b))throw new Exception("no local appeal");
         }
         World Load(byte[] bytes)=>Storage.Decode(bytes,rules);
         World first=null!;byte[] halfway=[];

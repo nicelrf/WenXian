@@ -244,6 +244,8 @@ public sealed partial class World {
                 w.Mountains.Visits.Add(p.Id,new(){Origin=p.Site});
                 p.Site=w.Locate(b.Map,where);
                 (p.X,p.Y)=field.Point(where);
+                // A direct placement also has to move the seller to this world.
+                w.RefreshOffers(p);
                 b.Cell=b.From=where-1;b.NextStep=1;
                 check(w.StrikeBeast(p,b)==""&&sword.Wear==13&&w.StrikeBeast(p,b)!=""&&sword.Wear==13&&
                     !Run(w,p,sword,CareAction.Repair),"兽战按配置扣耐久，收招期重复出手与维修被阻止");
@@ -270,7 +272,7 @@ public sealed partial class World {
     static void CheckGearLoad(Rules rules,Action<bool,string> check){
         var w=new World(418,0,rules,new(rules.Default){["wearLoss"]=1});
         for(int i=0;i<10000;i++){
-            var p=w.Spawn(i%w.Sites.Count);w.PlanPath(p,Discipline.Body);w.Promote(p,true);w.Promote(p,true);
+            var p=w.SpawnAt(0,w.Maps[0].FindLand(i%w.Maps[0].Cells.Length));w.PlanPath(p,Discipline.Body);w.Promote(p,true);w.Promote(p,true);
             w.GrantSet(p,2);
         }
         void ExchangeOnce(){

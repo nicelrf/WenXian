@@ -130,6 +130,7 @@ public sealed partial class Satchel {
     public List<Gear> Gear=new();
     public List<PaperStack> Papers=new();
     public long Ore,Hide,Sheets,Ink,Brushes;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public long Timber;
     public long[] Drawings=new long[Formula.All.Length];
     public List<int> Swords=new(),Boats=new();
     public Gear? Worn(GearSlot slot){

@@ -63,7 +63,13 @@ public sealed partial class World {
             for(int k=desired-12;k<=desired+12;k++){
                 int inland=side switch{0=>k*m.Width+12,1=>12*m.Width+k,
                     2=>k*m.Width+m.Width-13,_=>(m.Height-13)*m.Width+k};
-                int score=(m.OpenGround(inland)?24:0)-Math.Abs(k-desired);
+                // The ring at depth 12 is always grass. Avoid cutting off
+                // water and favour a dry, open landing close to the rim.
+                int stride=side switch{0=>1,1=>m.Width,2=>-1,_=>-m.Width};
+                int across=side%2==0?m.Width:1;
+                int score=-Math.Abs(k-desired);
+                for(int d=-9;d<=2;d++)for(int j=-1;j<=1;j++)
+                    if(m.Cells[inland+stride*d+across*j]==0)score-=5;
                 if(score>best){best=score;along=k;}
             }
             int cell=side switch{0=>along*m.Width,1=>along,2=>along*m.Width+m.Width-1,
@@ -86,53 +92,69 @@ public sealed partial class World {
         }
         return open;
     }
+    // Test a real return walk, including the shoulders outside the teleport
+    // radius. A peak on the horizon is preferable to one in the doorway.
+    int GateApproaches(int map,int c){
+        var m=Maps[map];var a=m.Point(c);
+        int clear=0;
+        for(int side=0;side<8;side++){
+            int k=c;
+            for(int n=0;n<(side<4?7:5);n++){
+                k=m.Step(k,side);
+                if(!m.OpenGround(k)||m.Steps.Contains(k)){k=-1;break;}
+            }
+            if(k<0)continue;
+            var b=m.Point(k);
+            if(m.LandSegment(a.X,a.Y,b.X,b.Y)&&GroundClear(map,a.X,a.Y,b.X,b.Y))clear++;
+        }
+        return clear;
+    }
     void SeedHumanMountainGates(int map){
         var m=Maps[map];
         if(m.Habitable==0)return;
-        int target=Math.Min(3,1+(m.Cells.Length>=256*256?1:0)+(m.Cells.Length>=768*768?1:0));
-        int sample=Math.Max(1,m.Cells.Length/19000),start=Math.Abs(m.Seed%sample);
+        int target=1+(m.Cells.Length>=256*256?1:0)+(m.Cells.Length>=768*768?1:0);
+        int sample=Math.Max(1,m.Cells.Length/19000);
+        var choices=new List<(int Cell,int Land,int Access,int Quality)>();
+        for(int start=0;start<m.Cells.Length;start+=sample){
+            // Vary the offset so an imported map whose row length is a
+            // multiple of the stride does not always sample the same columns.
+            int c=start+(int)(IdentityRoll(Seed,map,start)%(uint)Math.Min(sample,m.Cells.Length-start));
+            if(!m.OpenGround(c)||m.Steps.Contains(c)||EdgeDistance(m,c)<3)continue;
+            int land=m.LandSize(c);
+            if(land<Math.Min(32,m.Habitable))continue;
+            var a=m.Point(c);
+            if(!GroundClear(map,a.X,a.Y,a.X,a.Y)&&m.Cells[c]!=(byte)Ground.Wood)continue;
+            int open=MountainGateSpace(m,c),access=0,exits=0;
+            if(open>=40){
+                exits=GateApproaches(map,c);
+                access=exits>=6&&open>=46?3:exits>=4?2:1;
+                foreach(var point in MineCandidates(map,c%m.Width,c/m.Width,18))
+                    if(m.DistanceSquared(c,Cell(point.Ore.Mouth))<=16*16){access=1;break;}
+            }
+            int quality=exits*64+open*8+(m.NearMountainPeak(c,10)?90:0)+(int)(IdentityRoll(Seed,map,c)%41);
+            choices.Add((c,land,access,quality));
+        }
         var selected=new List<int>(target);
+        int span=Math.Min(m.Width,m.Height),largest=choices.Count==0?0:choices.Max(q=>q.Land);
         for(int i=0;i<target;i++){
-            long best=long.MinValue;int landing=-1,bestAccess=-1,bestLand=0;
-            for(int c=start;c<m.Cells.Length;c+=sample){
-                if(!m.Land(c)||EdgeDistance(m,c)<3||
-                    selected.Any(prior=>m.DistanceSquared(c,prior)<Math.Min(m.Width,m.Height)*Math.Min(m.Width,m.Height)/144))continue;
-                int land=m.LandSize(c);
-                if(land<Math.Min(32,m.Habitable)||i==0&&land<bestLand)continue;
-                int x=c%m.Width,y=c/m.Width,peaks=0;
-                for(int dy=-3;dy<=3;dy+=3)for(int dx=-3;dx<=3;dx+=3)
-                    if(m.Cells[(y+dy)*m.Width+x+dx]==3)peaks++;
-                if(i>0&&peaks==0)continue;
-                // Keep a mountain backdrop, but give both directions room to
-                // pass. A connected valley can still be only one tile wide.
-                int open=MountainGateSpace(m,c),access=0;
-                if(open>=40){
-                    access=1;
-                    int clear=0;
-                    for(int side=0;side<8;side++){
-                        int k=c;
-                        for(int n=0;n<8;n++){
-                            k=m.Step(k,side);
-                            if(!m.OpenGround(k))break;
-                            if(n==7)clear++;
-                        }
-                    }
-                    if(clear>=6)access++;
-                    // A mine already draws a crowd and needs both shoulders.
-                    bool mine=false;
-                    foreach(var point in MineCandidates(map,x,y,18))
-                        if(m.DistanceSquared(c,Cell(point.Ore.Mouth))<=16*16){mine=true;break;}
-                    if(!mine)access+=2;
+            int landing=-1;
+            long best=long.MinValue;
+            foreach(var q in choices){
+                if(i==0&&q.Land!=largest)continue;
+                int nearest=int.MaxValue,same=0;
+                foreach(int prior in selected){
+                    nearest=Math.Min(nearest,m.DistanceSquared(q.Cell,prior));
+                    if(m.Connected(prior,q.Cell))same++;
                 }
-                bool larger=i==0&&land>bestLand;
-                if(!larger&&access<bestAccess)continue;
-                long score=Math.Min(land,1000000)*(i==0?18L:3L)+Math.Min(2,peaks)*240L+open*32L;
-                if(selected.Count>0)score+=selected.Min(prior=>m.DistanceSquared(c,prior))/4L;
-                score+=(long)(IdentityRoll(Seed,map,c)%91);
-                if(!larger&&access==bestAccess&&score<=best)continue;
-                var (px,py)=m.Point(c);
-                if(!GroundClear(map,px,py,px,py)&&m.Cells[c]!=(byte)Ground.Wood)continue;
-                bestLand=land;bestAccess=access;best=score;landing=c;
+                if(nearest<span*span/144)continue;
+                // Cover substantial islands first. On a single continent put
+                // the first gate inland and distribute the rest around it.
+                long coverage=1000L*q.Land/Math.Max(1,largest)/(1+same);
+                int spread=i==0?Math.Min(250,1000*EdgeDistance(m,q.Cell)/span):
+                    (int)Math.Min(1400,2400L*nearest/(span*span));
+                long score=coverage*3+q.Access*1800+q.Quality+spread;
+                if(score<=best)continue;
+                best=score;landing=q.Cell;
             }
             if(landing<0){
                 if(i!=0)break;

@@ -43,7 +43,7 @@ public sealed partial class World {
         foreach(var sim in new[]{w,copy}){
             sim.Tick=40*Year;sim.Shape(sim.Get(a.Id)!,Experience.Discovery,"执着","又一次坚持到破境",2);
         }
-        check(HasNature(a,"执着")&&a.History[^1].Change?.Trace is {Events:2,Total:400,Need:400}&&
+        check(HasNature(a,"执着")&&a.History.Last(f=>f.Tick==w.Tick&&f.Type==Deed.Tempered).Change?.Trace is {Events:2,Total:400,Need:400}&&
             Storage.Hash(copy)==Storage.Hash(w),"major memory inclusive at forty years, no expired cause on reload");
         w.Shape(a,Experience.Contest,"刚烈","遇袭断交",2);w.Tick+=40*Year+1;
         check(!w.PendingHearts(a).Any(),"no promotion on passive expiry");

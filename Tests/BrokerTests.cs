@@ -2,6 +2,7 @@ using WenXian.Sim;
 using static WenXian.Sim.World;
 static class BrokerTests {
  public static void Run(Rules r,Action<bool,string> check){
+    CheckWorldExchange(r,check);
     World New()=>new(418,0,r,new(r.Default){["visitors"]=0,["shopChance"]=0,["sectChance"]=0,["artisanRate"]=0,["insight"]=0,["copyTurns"]=0});
     Actor Add(World w,int site=0){
         var p=w.SpawnOnLand(site,new BirthPlan{Roots=1});
@@ -17,11 +18,10 @@ static class BrokerTests {
     World Load(World w)=>Storage.Decode(Storage.Encode(w),r);
     bool Bad(World w){try{Load(w);return false;}catch(InvalidDataException){return true;}}
     if(!FairsEnabled){
-        const int width=96,cell=48*width+48;
-        byte[] land=Enumerable.Repeat((byte)1,width*width).ToArray();
+        const int width=96;
         var field=new World(418,0,r,new(New().Config){["fairVisit"]=100},
-            [Region.Generate(418,0,width,width,pixels:land)]);
-        int site=field.Locate(0,cell);
+            [Region.Generate(418,0,width,width)]);
+        int site=field.LandSpot();
         var vendor=Add(field);field.Promote(vendor,true);
         var customers=Enumerable.Range(0,4).Select(_=>Add(field)).ToArray();
         foreach(var customer in customers){
@@ -55,7 +55,7 @@ static class BrokerTests {
             customers.Skip(1).Any(p=>resumed.Get(p.Id)!.Shop.Bought>0)&&Storage.Hash(Load(resumed))==Storage.Hash(resumed),
             "automatic exchange trades continue without fairs after loading");
     }
-    var w=New();var seller=Vendor(w);var buyer=Add(w);var far=Add(w,1);
+    var w=New();var seller=Vendor(w);var buyer=Add(w,1);
     seller.Bag.Pills=1;w.RefreshOffers(seller);w.Advance(2*Month+7);
     check(seller.Asks is {Count:1}&&seller.Asks[0].Since==0&&seller.Bag.Pills==1,"consignment persists across months without removing the item");
     var saved=Load(w);
@@ -65,8 +65,8 @@ static class BrokerTests {
     int oldSlot=seller.Asks[0].Slot;seller.Asks[0].Slot=2;check(Bad(w),"reject damaged shelf index");seller.Asks[0].Slot=oldSlot;
     var forecast=seller.TravelPreview(new Mind());w.RefreshOffers(forecast);
     check(forecast.Asks==null&&seller.Asks.Count==1,"route preview cannot cancel live stock");
-    buyer.Stones=far.Stones=1000;
-    check(!w.SeekGoods(far,Exchange.Pill)&&!w.BuyLocal(buyer,-1,99999),"reject remote and obsolete quotes");
+    buyer.Stones=1000;
+    check(seller.Site!=buyer.Site&&!w.BuyLocal(buyer,-1,99999),"reject obsolete quotes for a same-world remote buyer");
     w.SetConsignment(seller,false);w.Advance(Month);
     check(!w.SeekGoods(buyer,Exchange.Pill)&&seller.Asks==null&&seller.Withhold&&Load(w).Get(seller.Id)!.Withhold,"withdrawal persists through the next market cycle and save");
     w.SetConsignment(seller,true);
@@ -84,7 +84,10 @@ static class BrokerTests {
     seller.Bag.Pills=1;w.RefreshOffers(seller);seller.Bag.Pills=0;
     check(!w.SeekGoods(buyer,Exchange.Pill)&&seller.Asks==null&&buyer.Stones==5000,"consumed stock blocked at settlement");
     seller.Bag.Pills=1;w.RefreshOffers(seller);
-    check(w.Send(seller,w.Locate(0,w.Maps[0].FindLand(w.Cell(seller.Site)+1)),false)&&seller.Asks==null&&!w.SeekGoods(buyer,Exchange.Pill),"going away withdraws orders immediately");
+    var posting=seller.Asks!.Single();
+    check(w.Send(seller,w.Locate(0,w.Maps[0].FindLand(w.Cell(seller.Site)+1)),false)&&seller.Moving&&
+        seller.Asks?.Single()==posting&&w.SeekGoods(buyer,Exchange.Pill)&&seller.Asks==null&&buyer.Bag.Pills==1,
+        "leaving on foot preserves the posted lot until a single sale");
     w=New();seller=Vendor(w);buyer=Add(w);buyer.Stones=5000;seller.Bag.Pills=1;w.RefreshOffers(seller);
     w.Die(seller,"测试");
     check(seller.Asks==null&&!w.SeekGoods(buyer,Exchange.Pill)&&w.FindEstate(buyer)?.Bag.Pills==1,"death leaves exactly one estate and no sale");
@@ -115,7 +118,7 @@ static class BrokerTests {
     // On-hand items, grouped lots and their registration dates are the independent ledger.
     bool TotalsMatch(World z,Actor view){
         var snapshot=z.ReadMarket(view,rows);
-        var asks=z.People.Where(p=>p.TradingAt==view.Site&&p.Asks!=null)
+        var asks=z.People.Where(p=>p.TradingAt==z.MarketOf(view)&&p.Asks!=null)
             .SelectMany(p=>p.Asks!).ToArray();
         return snapshot.asks==asks.Length&&snapshot.old==asks.Count(l=>l.Since<=z.Tick-Month)
             &&rows.Count==asks.Select(l=>l.Product).Distinct().Count()
@@ -241,10 +244,10 @@ static class BrokerTests {
     bool valid=true;
     for(int step=0;step<450;step++){
         w.Advance(1);
-        if(step%13==0)foreach(var v in w.People.GroupBy(x=>x.Site).Select(g=>g.First()))valid&=TotalsMatch(w,v);
+        if(step%13==0)foreach(var v in w.People.GroupBy(w.MarketOf).Select(g=>g.First()))valid&=TotalsMatch(w,v);
         if(step==208)w=Load(w);
     }
-    check(valid,"all sites: compare maintained totals with independent inventory scan through save and travel");
+    check(valid,"all maps: compare maintained totals with independent inventory scan through save and travel");
     w=new World(413,500,r);w.Advance(347);
     var second=Load(w);w.Advance(1850);for(int j=0;j<1850;j++)second.Advance(1);
     check(Storage.Hash(w)==Storage.Hash(second),"500 agents with staggered listings, round trip and step-size invariance");

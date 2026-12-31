@@ -11,7 +11,7 @@ public partial class Main
     bool showQi,showResources,density;
 
     Region? fieldRegion;
-    ImageTexture? fieldTexture;
+    Texture2DArray? fieldTexture;
     int fieldRoads;
     readonly HashSet<int> roadCells=new();
     Region? textured;
@@ -82,7 +82,7 @@ public partial class Main
         return ImageTexture.CreateFromImage(image);
     }
     enum CoverKind:byte { None,Tree,Rock }
-    readonly record struct Prop(PixelArt.Sprite Sprite,V Foot,float Scale,float Shadow,bool Light=false,int Site=-1,Building? House=null,Mine? Ore=null,bool Entrance=false,int Retreat=-1,int PeakType=-1,int Market=-1,bool Gate=false,DynastyMark? Mark=null,bool FixedNature=false,int TrunkCell=-1,int MountainGate=-1,int FlagCourt=-1,CoverKind Cover=CoverKind.None,sbyte MeetProp=0){
+    readonly record struct Prop(PixelArt.Sprite Sprite,V Foot,float Scale,float Shadow,bool Light=false,int Site=-1,Building? House=null,Mine? Ore=null,bool Entrance=false,int Retreat=-1,int PeakType=-1,int Market=-1,bool Gate=false,DynastyMark? Mark=null,bool FixedNature=false,int TrunkCell=-1,int MountainGate=-1,int FlagCourt=-1,CoverKind Cover=CoverKind.None,sbyte MeetProp=0,int AssemblySite=-1){
         public bool Canopy=>Cover!=CoverKind.None;
     }
     readonly List<Prop> scenery=new(8000);
@@ -161,15 +161,22 @@ public partial class Main
                 if(shore)LocateLandings(m);else landings.Clear();
                 // Access paths and bridges do not change the terrain texture.
                 foreach(var pier in landings)foreach(int k in pier.Path)roadCells.Add(k);
-                if(fieldRegion!=m){
+                if(terrainBrush!=null&&fieldRegion==world.Maps[current])fieldRegion=m;
+                if(fieldRegion!=m||fieldRoads!=footprint){
                     ReleaseMapField();
-                    fieldTexture=Field(m);fieldRegion=m;
+                    using var image=PrepareField(CaptureField(m));
+                    fieldTexture=UploadField(image);fieldRegion=m;
                 }
-                else if(brushDirty||fieldRoads!=footprint)Field(m,fieldTexture);
+                else if(brushDirty)UpdateFieldPages(m,pendingPages);
+                if(brushDirty){editedPages.UnionWith(pendingPages);pendingPages.Clear();}
                 fieldRoads=footprint;
                 brushDirty=false;rebuild=true;
-                surface.BindTexture(MapUniforms.Field,fieldTexture!);
-                mapWardrobe!.Material.BindTexture(MapUniforms.Field,fieldTexture!);
+                using Variant field=fieldTexture!;
+                var dim=new V(m.Width+2*FieldPadding,m.Height+2*FieldPadding);
+                surface.SetShaderParameter(MapUniforms.Field,field);
+                mapWardrobe!.Material.SetShaderParameter(MapUniforms.Field,field);
+                surface.SetShaderParameter("field_dim",dim);
+                mapWardrobe.Material.SetShaderParameter("field_dim",dim);
 
             }
             if(rebuild){
@@ -197,6 +204,14 @@ public partial class Main
             meetSpan=meetSite.Announced?meetSite.OuterRadius+55:202;
             if(world.Maps[current].MeetReserve is {} ground)clearedYards.UnionWith(ground);
         }
+        foreach(var f in world.Funds)if(f.Assembly is {Open:true} a&&world.Area[a.Site]==current){
+            int cell=world.Cell(a.Site);
+            for(int dx=-3;dx<=3;dx++)for(int dy=-3;dy<=3;dy++){
+                int x=cell%m.Width+dx,y=cell/m.Width+dy;
+                if((uint)x<m.Width&&(uint)y<m.Height&&Math.Abs(dx-dy)<=3&&dx+dy is >=-4 and <=2)
+                    clearedYards.Add(y*m.Width+x);
+            }
+        }
         PaveRoads(m);
         foreach(var s in world.Sects.Values)if(world.Area[s.Site]==current)Compound(m,s);
         FieldProps(m);
@@ -205,6 +220,7 @@ public partial class Main
         if(zoom>=.075f)Foliage(m);
         AddMountainGateProps();
         AddMeetProps();
+        AddFoundingProps();
         SortScenery();
     }
     void GroundRing(V v,float radius,Color color,float width){

@@ -57,7 +57,7 @@ func _initialize():
     var yun: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(song+"Yun.json"))
     for page in range(int(yun["pages"])):
         layers.append("YunSet"+str(page))
-    layers.append_array(["MeetCourt","MeetStele","MeetScarlet","MeetTeal","MeetDeck"])
+    layers.append_array(["FoundingTent","FoundingMat","MeetCourt","MeetStele","MeetScarlet","MeetTeal","MeetDeck"])
     for sector in range(6):
         layers.append("MeetFan%d" % sector)
     for name in layers:

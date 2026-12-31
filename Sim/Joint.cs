@@ -216,7 +216,10 @@ public sealed partial class World {
     // return order. They do not reserve the teacher or receive a second lesson.
     void CallOthers(Actor a,Actor main,Invitation first){
         foreach(int id in a.Pupils){
-            if(id==main.Id||Get(id) is not {} p||p.Plan!=null||p.Party!=null||!CanCall(a,p)||!WillJoin(a,p,first))continue;
+            // An extra summons only owns a real journey. Different rooms at
+            // the same address are not an outbound leg and cannot land later.
+            if(id==main.Id||Get(id) is not {} p||p.Teacher!=a.Id||p.Site==first.Site||
+                p.Plan!=null||p.Party!=null||!CanCall(a,p)||!WillJoin(a,p,first))continue;
             long eta=EstimateArrival(p,a.Site,a.End);
             if(eta<0||eta>=a.End)continue;
             var order=first with{Guest=p.Id,Host=a.Id,Meet=eta,Expires=a.End-1,Extra=true};

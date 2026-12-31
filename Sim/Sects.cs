@@ -33,15 +33,16 @@ public sealed partial class World {
         entry.sect.Leader==p.Id?"宗主":entry.sect.Elders.Contains(p.Id)||entry.room?.Kind==Hall.Elder?"长老":entry.sect.Direct.ContainsKey(p.Id)?"亲传弟子":"弟子":"";
     bool Exists(Sect s)=>Sects.GetValueOrDefault(s.Site)==s;
     public bool CanFound(Actor a)=>Get(a.Id)==a&&!IsGreatWild(Area[a.Site])&&a.Rank>=1&&Free(a)&&a.Plan==null&&a.End>Tick&&
-        !members.ContainsKey(a.Id)&&!Sects.ContainsKey(a.Site)&&(!Wild||a.Available>=1000&&!Funds.Any(f=>f.Founders.Contains(a.Id))&&CanBuild(a,a.Site));
+        !members.ContainsKey(a.Id)&&!Sects.ContainsKey(a.Site)&&(!Wild||a.Available>=FoundingCost&&!HasFoundingCommitment(a)&&CanBuild(a,a.Site));
     void Register(Sect s,Actor p,Building? room,bool founding=false){
         members.Add(p.Id,(s,room));room?.Residents.Add(p.Id);
         if(Wild){
-            foreach(var f in Funds.Where(f=>f.Founders.Contains(p.Id)).ToArray())Withdraw(f,p);
+            foreach(var f in Funds.Where(f=>f.Founders.Contains(p.Id)||PublicPartnerOf(f,p)).ToArray())Withdraw(f,p);
             if(s.Roster.Add(p.Id)){s.Joined.Add(p.Id,Tick);p.Belonging=I(founding?"foundLoyalty":"joinLoyalty");}
             if(room?.Kind==Hall.Elder)s.Elders.Add(p.Id);
             p.CaveHome=room==null&&(p.Id!=s.Leader||s.Declining)&&p.Cave>=0;
             if(!p.Moving&&p.Site==s.Site)foreach(var n in s.Intel.Values)LearnMine(p,n);
+            ConsultSurveyBook(s,p);
             SyncHome(p);return;
         }
         p.Home=s.Site;if(!p.Moving&&p.Site==s.Site)p.Journey=0;

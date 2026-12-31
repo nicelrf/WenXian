@@ -14,7 +14,8 @@ public sealed partial class World {
             check(reached(),step);
         }
         (World World,Actor Keeper,Actor Enemy,Duel Duel) Solo(bool staff=true,bool practice=false){
-            var w=new World(418,0,rules,new(rules.Default){["duelForce"]=1,["evadeWill"]=0,["visitors"]=0});
+            var w=new World(418,0,rules,new(rules.Default){["duelForce"]=1,["evadeWill"]=0,["visitors"]=0},
+                [Region.Generate(418,0,129,129,pixels:Enumerable.Repeat((byte)Ground.Grass,129*129).ToArray())]);
             var p=w.SpawnOnLand();var e=w.SpawnOnLand();
             p.Stones=e.Stones=5000;p.Until=e.Until=Year;
             w.PlanPath(p,Discipline.Spirit);w.Promote(p,true);
@@ -22,7 +23,7 @@ public sealed partial class World {
             e.Bag.Gear.Clear();e.Bag.Papers.Clear();e.Spirit=0;w.RefreshOffers(e);
             p.Xp=w.Need(p)*.375;p.Wolves!.Add(new(){Number=++p.WolfSerial,Born=w.Tick});
             if(staff)w.AcquireWear(p,Armory.Weapon(1,Armory.Staff),true);
-            var at=w.Sites[0];p.X=at.X-60;e.X=at.X+60;p.Y=e.Y=at.Y;
+            var at=w.Sites[p.Site];p.X=at.X-60;e.X=at.X+60;p.Y=e.Y=at.Y;
             if(practice)e.Bag.AddPaper(Design.Fire,0,0);
             var d=w.Challenge(p,e,practice?DuelMotive.Spar:DuelMotive.Wealth)!;
             d.Live!.A.Ready=1;d.Live.B.Ready=d.Live.Deadline;
@@ -112,11 +113,11 @@ public sealed partial class World {
                 "岩石挡住直线时，狼逐步绕过，只有实际贴身才扑咬");
         }
         {
-            var w=new World(418,0,rules);
+            var w=new World(418,0,rules,maps:[Region.Generate(418,0,129,129,pixels:Enumerable.Repeat((byte)Ground.Grass,129*129).ToArray())]);
             var keeper=w.SpawnOnLand();var other=w.SpawnOnLand();
             w.PlanPath(keeper,Discipline.Spirit);w.Promote(keeper,true);
             var wolves=keeper.Wolves!;wolves[1].Health=.35;
-            check(w.StartMeetFight(keeper,other,0,keeper.Id),"大会擂台开战");
+            check(w.StartMeetFight(keeper,other,keeper.Site,keeper.Id),"大会擂台开战");
             var d=keeper.Encounter!;var b=d.Live!.A;
             d.Live.B.Ready=90;
             Until(w,()=>b.Pack is {Deployed:true},18,"擂台的临时灵狼出战");

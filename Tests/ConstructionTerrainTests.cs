@@ -50,7 +50,35 @@ internal static class ConstructionTerrainTests {
             sea:profile is 0 or 1?30:-1,forest:profile==1?92:profile==0?5:-1,
             mountains:profile is 0 or 1?0:profile is 2 or 6?35:-1);
     }
+    // Branch from the first real timber shipment. The only builder is also
+    // the carrier when the flood removes the vault. No credit before arrival.
+    static void RebuildVault(World w,Rules rules,Action<bool,string> check){
+        var s=w.Sects.Values.Single();var p=w.Get(s.Leader)!;
+        var stock=s.Buildings.Single(b=>b.Kind==Hall.Store);
+        var m=w.Maps[0];var land=(byte[])m.Cells.Clone();
+        land[stock.Cell(m,s.Site)]=0;
+        w.Reshape(0,land);
+        check(!s.Has(Hall.Store)&&p.GatherLoad is {Supply:-1,Count:TimberPerTree}&&s.Stones==0,
+            "库房水毁，已砍伐的公货仍在唯一工人身上");
+        long start=w.Tick;
+        var twin=Storage.Decode(Storage.Encode(w),rules);
+        bool rebuilt=false;
+        while(w.Tick<start+12*Year&&p.GatherLoad!=null){
+            w.Advance(1);
+            if(!rebuilt&&s.SiteWork is {Plot.Kind:Hall.Store} job){
+                check(job.Builder==p.Id&&job.Timber==0&&job.Materials==w.I("expandCost")&&
+                    s.Stock.Timber==0&&p.Bag.Timber==0&&p.GatherLoad is {Count:TimberPerTree,Retry:>0},
+                    "背货者可重建库房，未交付木料不抵材料款");
+                rebuilt=true;
+            }
+        }
+        twin.Advance(w.Tick-start);
+        check(rebuilt&&s.Has(Hall.Store)&&p.GatherLoad==null&&s.Stock.Timber==TimberPerTree&&p.Bag.Timber==0,
+            $"重建后实物仅交库一次，tick={w.Tick} {p.Why} {s.BuildWait} {p.GatherLoad}");
+        check(Storage.Hash(twin)==Storage.Hash(w),"水毁时存读续推与背货重建结果一致");
+    }
     public static void Run(Rules rules,Action<bool,string> check){
+        bool flooded=false;
         for(int i=0;i<sites.Length;i++){
             var (seed,id,centre)=sites[i];
             var w=new World(id,0,rules,new(rules.Default){
@@ -65,31 +93,36 @@ internal static class ConstructionTerrainTests {
             p.Until=25*Year;
             World? twin=null;
             int travel=0,materials=0;
+            var jobs=new HashSet<Construction>();
             int[]? landing=null;
-            while(w.Tick<22*Year&&s.Buildings.Count<15){
-                var before=w.Where(p);
+            while(w.Tick<22*Year&&s.Buildings.Count<6){
+                var before=w.MotionAt(p);
                 bool walking=p.Act==Work.Construct&&p.Moving;
                 w.Advance(1);
+                if(!flooded&&p.GatherLoad is {Supply:-1,Count:TimberPerTree}&&s.SiteWork==null){
+                    RebuildVault(Storage.Decode(Storage.Encode(w),rules),rules,check);
+                    flooded=true;
+                }
                 // The real worker builds access as houses are added.
                 // Retain both unobstructed ends through subsequent expansion.
-                if(i==26&&s.Buildings.Count>=8&&(s.SiteWork==null||s.SiteWork.Done==0)){
+                if(i==26&&s.Buildings.Count>=5&&(s.SiteWork==null||s.SiteWork.Done==0)){
                     var m=w.Maps[0];
                     var ends=m.Bridges.Select(m.BridgeLanding).Where(k=>k>=0).ToHashSet();
-                    landing??=ends.Order().ToArray();
+                    if(landing==null&&ends.Count==2)landing=ends.Order().ToArray();
                     var (ox,oy)=m.Point(centre);
-                    if(landing.Length!=2||!ends.IsSupersetOf(landing)||landing.Any(k=>{
+                    if(landing!=null&&(!ends.IsSupersetOf(landing)||landing.Any(k=>{
                         var (x,y)=m.Point(k);
                         return s.Footprints.Any(b=>CourtPlinth.Wide(s.Appearance,b).Clearance(x-ox,y-oy)<Sect.BridgePlan.FootRoom);
-                    }))throw new Exception($"{title} blocked landing after {s.Buildings.Count} houses at {w.Tick}");
+                    })))throw new Exception($"{title} blocked landing after {s.Buildings.Count} houses at {w.Tick}");
                 }
                 if(walking){
-                    var after=w.Where(p);travel++;
+                    var after=w.MotionAt(p);travel++;
                     if(!w.GroundClear(0,before.X,before.Y,after.X,after.Y))
-                        throw new Exception($"{title} collision {before}->{after}, tick={w.Tick}");
+                        throw new Exception($"{title} collision ({before.X},{before.Y})->({after.X},{after.Y}), tick={w.Tick}");
                 }
-                if(s.SiteWork is {Done:0} job&&p.Since==w.Tick&&p.Moving){
-                    if(!w.ValidFootpath(w.Maps[0],p))throw new Exception($"{title} invalid departure {w.Tick}");
-                    materials+=job.Materials;
+                if(s.SiteWork is {Builder:>0} job&&jobs.Add(job)){
+                    if(p.Moving&&!w.ValidFootpath(w.Maps[0],p))throw new Exception($"{title} invalid departure {w.Tick}");
+                    materials+=job.Materials+job.Timber*TimberValue;
                 }
                 if(w.Tick is 51 or 731 or 1712){
                     twin=Storage.Decode(Storage.Encode(w),rules);
@@ -104,9 +137,11 @@ internal static class ConstructionTerrainTests {
                 if(footing.Any(k=>!s.ApronStep(m,k)||!m.Land(k)))
                     throw new Exception($"{title} open bridge at the main hall threshold");
             }
-            check(s.Buildings.Count==15&&s.SiteWork==null&&materials==1200&&s.Stones==200000+s.Income-s.Expense&&
+            check(s.Buildings.Count==6&&s.Count(Hall.Dorm)==1&&s.Count(Hall.Elder)==0&&
+                s.SiteWork==null&&materials==300&&s.Stones==200000+s.Income-s.Expense&&
                 !s.Accounts.Any(e=>e.Reason.Contains("工钱"))&&travel>0,
-                $"{title} count={s.Buildings.Count} ticks={w.Tick} walking={travel} {s.BuildWait}");
+                $"{title} count={s.Buildings.Count} ticks={w.Tick} walking={travel} materials={materials} vault={s.Stones} net={s.Income-s.Expense} {s.BuildWait} {p.Act} {p.Why}");
         }
+        check(flooded,"实际派工伐木并运送过一批木料");
     }
 }

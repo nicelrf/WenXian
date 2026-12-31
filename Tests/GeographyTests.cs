@@ -51,8 +51,10 @@ static class GeographyTests
         var w=new World(381907,0,rules,new(rules.Default){["visitors"]=0},[map]);
         var brush=new TerrainBrush(w,0);
         int center=Enumerable.Range(map.Width*10,map.Cells.Length-20*map.Width)
-            .First(k=>k%map.Width>10&&k%map.Width<map.Width-10&&map.OpenGround(k)&&
+            .First(k=>k%map.Width>10&&k%map.Width<map.Width-29&&map.OpenGround(k)&&
                 !map.OccupiedPlots.Contains(k));
+        // Ensure that the exit joins the mainland so the island rescue action does not interrupt the walk.
+        brush.Stroke(center+18,11,Ground.Grass);brush.End();
         brush.Stroke(center,5,Ground.Peak);brush.End();
         brush.Stroke(center,0,Ground.Valley);brush.End();
         int end=center+8;

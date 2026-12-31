@@ -56,11 +56,12 @@ public sealed partial class World {
             new(BoatKey,"飞行法器","渡云舟",I("boatPrice"),$"乘舟飞行，单程 {I("boatRange")} 格，仅限本界。")
         };
         AddSupplies(items);
+        AddMountainGoods(items);
         AddGearListings(items);
         foreach(var book in Manuscripts)items.Add(new(book.Key,"秘籍",book.Name,0,book.Text,GiftOnly:true));
         foreach(var law in Laws)if(!law.PrivateTeaching)items.Add(Scroll(law));
         for(int n=1;n<=100;n++)
-            items.Add(new(RobeKey(n),"霓裳",RobeTitle(n),RobePrice,"按体型裁制，入衣橱后可免费换穿、换色。未穿的霓裳可在当地寄售。"));
+            items.Add(new(RobeKey(n),"霓裳",RobeTitle(n),RobePrice,"按体型裁制，入衣橱后可免费换穿、换色。未穿的霓裳可在本界寄售。"));
         catalogue=items.ToDictionary(t=>t.Key);knownLaws=Laws.Count;
         return catalogue;
     }
@@ -96,6 +97,7 @@ public sealed partial class World {
         if(RobeNumber(key) is >0 and var robe)return p.OwnsRobe(robe)?1:0;
         if(SecretKey(key,out var art))return bag.CopiesOf(art);
         if(key==PillKey)return bag.Pills;
+        if(mountainKeys.TryGetValue(key,out int rare))return bag.Doses(rare);
         if(key==SwordKey)return bag.Swords.Count+(p.Sword==0?0L:1L);
         if(key==BoatKey)return bag.Boats.Count+(p.Boat==0?0L:1L);
         if(key.StartsWith("supply.")){
@@ -125,6 +127,7 @@ public sealed partial class World {
         long available=key switch{
             SwordKey=>Math.Min(int.MaxValue-SwordSeq,Array.MaxLength-p.Bag.Swords.Count),
             BoatKey=>Math.Min(int.MaxValue-BoatSeq,Array.MaxLength-p.Bag.Boats.Count),
+            _ when mountainKeys.ContainsKey(key)=>Math.Min(long.MaxValue-10000-DrugSeq,Array.MaxLength-(p.Bag.Medicines?.Count??0)),
             _ when ScrollLaw(key) is {} law=>Math.Min(law.CopiesLeft,Array.MaxLength-p.Bag.Copies.Count),
             _ when gearKeys.ContainsKey(key)=>Math.Min(long.MaxValue-GearSeq,Array.MaxLength-p.Bag.Gear.Count),
             _=>0
@@ -159,6 +162,8 @@ public sealed partial class World {
             law.RecordCopies(count);
         }else if(key.StartsWith("supply.")){
             Supply(bag,SupplyIndex(key))+=count;AuditSupply(SupplyIndex(key),count,"天赐");
+        }else if(mountainKeys.TryGetValue(key,out int rare)){
+            DeliverMountainGoods(p,rare,count,true);
         }else if(gearKeys.TryGetValue(key,out var product)){
             PutGear(p,product,count,!p.Child&&p.Encounter==null);
         }else return false;
@@ -178,6 +183,7 @@ public sealed partial class World {
         if(!offer.Available(1))return "已售罄";
         if(p==null||Get(p.Id)!=p)return "选中一位修士后，可用其灵石购买";
         if(p.Child)return "成年后方可购买";
+        if(mountainKeys.ContainsKey(key)&&GiftLimit(p,key)==0)return "行囊已满";
         if(RobeNumber(key) is >0 and var robe){
             if(p.OwnsRobe(robe))return "衣橱已有此款";
             if(!CanFitRobe(p,robe,0))return "此款不合身";
@@ -213,6 +219,7 @@ public sealed partial class World {
                     ReceiveArt(p,law,Succession.Treasury,law.Author);
                     law.RecordCopies(1);
                 }else if(key.StartsWith("supply.")){Supply(p.Bag,SupplyIndex(key))++;AuditSupply(SupplyIndex(key),1,"宝阁");}
+                else if(mountainKeys.TryGetValue(key,out int rare))DeliverMountainGoods(p,rare,1,false);
                 else DeliverGear(p,key);
                 break;
         }
@@ -221,6 +228,7 @@ public sealed partial class World {
     }
     void ConsiderTreasure(Actor p){
         if(!Free(p)||p.Plan!=null||p.Child||C("shopChance")==0)return;
+        if(p.CrossingGoal is {Price:>0})return;
         uint roll=IdentityRoll(Seed,p.Id,unchecked(71931+(int)(Tick/Year)));
         if(roll%10000>=C("shopChance")*100)return;
         // Reserve a full course once affordable. An unaffordable course must

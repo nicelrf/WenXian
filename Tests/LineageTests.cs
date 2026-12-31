@@ -5,7 +5,8 @@ using static WenXian.Sim.World;
 static class LineageTests {
     public static void Run(Rules schema,Action<bool,string> check,string output){
         World Round(World sim)=>Storage.Decode(Storage.Encode(sim),schema);
-        World New()=>new(710,0,schema,new(schema.Default){["risk"]=0,["insight"]=0,["take"]=100});
+        World New()=>new(710,0,schema,new(schema.Default){["risk"]=0,["insight"]=0,["take"]=100},
+            [Region.Generate(710,0,128,128,pixels:Enumerable.Repeat((byte)Ground.Grass,128*128).ToArray())]);
         void Reject(Action act,string label){
             try{act();throw new Exception("accepted "+label);}catch(InvalidDataException){check(true,label);}
         }
@@ -77,7 +78,8 @@ static class LineageTests {
         check(p.Act==Calm&&p.Xp==w.Need(p)&&p.Rank==0&&p.History.Count(e=>e.Type==Deed.Fail)==1,
             "crisis interrupts retreat without consuming accumulated cultivation");
         w=New();var mentor=w.SpawnOnLand();var novice=w.SpawnOnLand();
-        w.SeedHistoricalArt(mentor);w.Apprentice(mentor,novice,true);w.BeginLesson(mentor,novice,0);
+        w.SeedHistoricalArt(mentor);
+        check(w.Apprentice(mentor,novice,true)&&w.BeginLesson(mentor,novice,0),"心魔前师徒已开始实际授业");
         mentor.Values[w.Laws[0].Down]=100;w.Laws[0].Cost=100;mentor.Stress=99.9;
         w.Advance(Month);
         check(mentor.Act==Calm&&novice.Act==Rest&&novice.Pending<0&&mentor.Pending<0&&novice.Arts.Count==0&&
@@ -95,7 +97,9 @@ static class LineageTests {
         w.Advance(1);
         check(w.Laws[0].Lineage.Count(t=>t.Kind==Succession.Lost)==1&&w.Laws[0].Holders==0&&w.Laws[0].Shrine==junior.Site,
             "simultaneous extinction leaves exactly one relic");
-        var heir=w.SpawnOnLand();var peer=w.SpawnOnLand();copy=Round(w);w.Advance(Month);copy.Advance(Month);
+        var heir=w.SpawnOnLand();var peer=w.SpawnOnLand();
+        w.Attune(heir,Meditate,1);w.Attune(peer,Meditate,1);
+        heir.ReconsiderRoad=peer.ReconsiderRoad=true;copy=Round(w);w.Advance(Month);copy.Advance(Month);
         var law=w.Laws[0];
         check(law.Holders==1&&law.Lineage[^1] is {Kind:Succession.Ruin,Source:1,Generation:2}&&
             w.Natural==0&&heir.Arts.Single()==0&&peer.Arts.Count==0&&law.Shrine<0&&Storage.Hash(w)==Storage.Hash(copy),

@@ -40,8 +40,10 @@ public sealed partial class World {
     // touched by a door, then test the continuous foot, including the rim.
     readonly record struct PassageVersion(Region Map,int Land,int Terrain,int Built,int Courts,int Homes,
         int Mines,int Gates,int Mountain,int Human,int Steps,int Realm,int Radius);
-    sealed class PassageGrid(PassageVersion version) {
+    sealed class PassageGrid(World world,int map,PassageVersion version) {
         public readonly PassageVersion Version=version;
+        public readonly HashSet<int> NoRefuge=[];
+        public int? LastResort;
         public readonly (HashSet<int> Spans,HashSet<int> Ends) Narrow=version.Map.NarrowGround();
         readonly Dictionary<(int,int),List<(int X,int Y,int Court)>> bins=[];
         readonly double range2=2048d*version.Radius*version.Radius;
@@ -54,12 +56,59 @@ public sealed partial class World {
                 list.Add((x,y,court));
             }
         }
+        // A bank, mine or gate on the far side of an impassable gap cannot
+        // require somebody on this island to move out of its way.
+        bool SameGround(double x,double y,int tx,int ty){
+            var m=Version.Map;
+            int a=m.CellAt(x,y),b=m.CellAt(tx,ty);
+            return a==b||!m.Land(a)||!m.Land(b)||m.Connected(a,b);
+        }
+        // On a small island entirely inside the buffer, reserve the most
+        // distant piece of open ground for local life. Never use a threshold,
+        // bridge, stair or narrow lane. The index expires with the terrain.
+        readonly Dictionary<int,int> islandRest=[];
+        bool IsIslandRest(int start){
+            var m=Version.Map;
+            if(!m.OpenGround(start)||m.LandSize(start)>256)return false;
+            if(islandRest.TryGetValue(start,out int known))return start==known;
+            List<int> cells=[start];
+            HashSet<int> seen=[start];
+            int best=-1;
+            double distance=0;
+            for(int i=0;i<cells.Count;i++){
+                int cell=cells[i];
+                var pt=m.Point(cell);
+                for(int d=0;d<8;d++){
+                    int next=m.Step(cell,d);
+                    if(!m.Land(next)||seen.Contains(next))continue;
+                    var to=m.Point(next);
+                    if(!m.LandSegment(pt.X,pt.Y,to.X,to.Y)||!world.GroundClear(map,pt.X,pt.Y,to.X,to.Y))continue;
+                    seen.Add(next);cells.Add(next);
+                }
+                if(!m.OpenGround(cell)||m.Steps.Contains(cell)||Narrow.Spans.Contains(cell)||
+                    Narrow.Ends.Contains(cell)||m.OccupiedPlots.Contains(cell)||
+                    !world.GroundClear(map,pt.X,pt.Y,pt.X,pt.Y))continue;
+                double nearest=double.MaxValue;
+                if(bins.TryGetValue((Bin(pt.X),Bin(2*pt.Y)),out var entries))
+                    foreach(var at in entries){
+                        double dx=pt.X-at.X,dy=2d*(pt.Y-at.Y);
+                        if(SameGround(pt.X,pt.Y,at.X,at.Y))nearest=Math.Min(nearest,dx*dx+dy*dy);
+                    }
+                if(nearest>=2048&&(nearest>distance||nearest==distance&&cell<best)){
+                    best=cell;distance=nearest;
+                }
+            }
+            if(distance>range2+1e-7)best=-1;
+            foreach(int cell in cells)islandRest[cell]=best;
+            return best==start;
+        }
         public bool Contains(double x,double y,int extra=0){
             double reach2=extra==0?range2:2048d*(Version.Radius+extra)*(Version.Radius+extra);
             if(bins.TryGetValue((Bin(x),Bin(2*y)),out var list))
                 foreach(var at in list){
                     double dx=x-at.X,dy=2*(y-at.Y);
-                    if(dx*dx+dy*dy<=reach2+1e-7)return true;
+                    if(dx*dx+dy*dy<=reach2+1e-7&&SameGround(x,y,at.X,at.Y))
+                        return !IsIslandRest(Version.Map.CellAt(x,y));
                 }
             var m=Version.Map;
             if(m.Steps.Count==0&&Narrow.Spans.Count==0)return false;
@@ -68,12 +117,15 @@ public sealed partial class World {
         }
         // The threshold is shared, unlike an ordinary bridge or a narrow
         // outdoor trail. The larger no-camping zone remains independent.
-        public bool SharedEntry(double x,double y){
+        // A worker can reject distant entries by radius alone. The owner
+        // resolves the remaining island tests because Connected builds a
+        // component lazily after terrain edits or a first visit.
+        public bool SharedEntry(double x,double y,bool proximityOnly=false){
             if(!bins.TryGetValue((Bin(x),Bin(2*y)),out var list))return false;
             foreach(var at in list){
                 if(at.Court==-2)continue;
                 double dx=x-at.X,dy=2*(y-at.Y);
-                if(dx*dx+dy*dy<=range2+1e-7)return true;
+                if(dx*dx+dy*dy<=range2+1e-7&&(proximityOnly||SameGround(x,y,at.X,at.Y)))return true;
             }
             return false;
         }
@@ -87,7 +139,7 @@ public sealed partial class World {
             foreach(var at in list){
                 double dx=x-at.X,dy=2*(y-at.Y);
                 double d=dx*dx+dy*dy;
-                if(d>range2+1e-7)continue;
+                if(d>range2+1e-7||!SameGround(x,y,at.X,at.Y))continue;
                 if(at.Court!=s.Site||d<=4*2048||Math.Abs(dx)<CellSpan&&dy>0&&dy<=4*CellSpan)return false;
                 own=true;
             }
@@ -105,7 +157,7 @@ public sealed partial class World {
     }
     PassageGrid IndexPassages(int map,PassageVersion version){
         var m=version.Map;
-        var grid=new PassageGrid(version);
+        var grid=new PassageGrid(this,map,version);
         void Site(int site){
             if(site<0||Area[site]!=map)return;
             var at=Sites[site];grid.Add(at.X,at.Y);

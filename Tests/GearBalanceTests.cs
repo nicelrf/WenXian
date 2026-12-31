@@ -2,7 +2,8 @@ namespace WenXian.Sim;
 public sealed partial class World {
     static void CheckGearBalance(Rules rules,Action<bool,string> check){
         World Fresh(bool wild=false)=>new(418,0,rules,new(rules.Default){
-            ["visitors"]=0,["shopChance"]=0,["sectChance"]=0,["artisanRate"]=0,["findWear"]=0,
+            // Keep the housing reserve out of the equipment-only budget.
+            ["settle"]=0,["visitors"]=0,["shopChance"]=0,["sectChance"]=0,["artisanRate"]=0,["findWear"]=0,
             ["wearTry"]=100,["wearRisk"]=0,["wearMend"]=8,["wearRepairAt"]=30,
             ["insight"]=0,["caveBuildMonths"]=1
         },maps:wild?[Region.Generate(418,0,96,96,pixels:Enumerable.Repeat((byte)1,96*96).ToArray())]:null);

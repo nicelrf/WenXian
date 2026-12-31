@@ -1,7 +1,7 @@
 namespace WenXian.Sim;
 
 // A quotation has no custody. Everything offered stays on the seller until settlement.
-// A read-only snapshot for inspection and explicit local purchases.
+// A read-only snapshot for inspection and explicit small-world purchases.
 public sealed class Exchange {
     const int Count=(int)Design.ThunderFlags+1;
     public const int Sword=Count*2, Boat=Sword+1, FirstMedicine=Boat+1, FirstWeapon=FirstMedicine+Medicine.Count,Pill=FirstWeapon+4*4*Armory.WeaponCount;
@@ -37,6 +37,8 @@ public sealed class Exchange {
     // Only damp the markup above the base price. Surplus discounts are unchanged.
     public int Quote(int i,int basis){
         if(IsSupply(i))return Price(Supplies[i-FirstSupply],basis);
+        if(i is >=FirstMedicine and <FirstWeapon&&Medicine.Mountain(i-FirstMedicine))
+            return Math.Clamp(Price(Stock[i],basis),Math.Max(1,basis*3/4),basis*5/4);
         int rate=i>=(int)Design.Fire&&i<=(int)Design.Escape&&basis<=2?StaplePremium:
             i>=Count&&i<Sword&&Formula.All[i-Count].Difficulty<=2?DiagramPremium:100;
         return Price(Stock[i],basis,rate);
@@ -97,7 +99,9 @@ public sealed class Exchange {
 public sealed partial class World {
     public Exchange MarketAt(int site){
         var e=new Exchange();e.ReadRates(this);
-        foreach(var p in People)if(p.Site==site&&OpenShop(p)){
+        if(!ValidSite(site))return e;
+        int map=Area[site];
+        foreach(var p in People)if(MarketOf(p)==map&&MarketParticipant(p)&&HasKit(p)){
             if(p.Withhold)e.Traders++;else e.List(p,this);
         }
         return e;

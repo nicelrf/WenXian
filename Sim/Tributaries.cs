@@ -76,7 +76,8 @@ public sealed partial class World {
             FactOf(head,Deed.Membership,text,other.Leader,personal:true);
         }
     }
-    long Surplus(Sect s)=>Math.Max(0,Spendable(s)-I("courtFloor")-FixedCost(s)-s.Due.Values.Sum());
+    long CourtObligations(Sect s)=>I("courtFloor")+FixedCost(s)+s.Due.Values.Sum();
+    long Surplus(Sect s)=>Math.Max(0,Spendable(s)-CourtObligations(s));
     public long TributeDue(Sect s)=>s.Charter is not {} oath||PatronOf(s) is not {} patron||
         !s.Has(Hall.Store)||!patron.Has(Hall.Store)||s.Leader==0||patron.Leader==0||s.Declining||patron.Declining||
         WarOf(s)!=null||WarOf(patron)!=null?0:Math.Min(Math.Max(0,(1L<<50)-patron.Stones),Surplus(s)*oath.Rate/100);

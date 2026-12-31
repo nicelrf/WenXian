@@ -2,12 +2,13 @@ using System.Text.Json.Serialization;
 namespace WenXian.Sim;
 
 public sealed class SectArray {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool Rooted;
     // Positions are local map cells, not addresses. Only an actual order registers a site.
     public int Grade,MaxHp,Months,Project,BuildingMask;
     public int[] Hp=new int[4],Nodes=[],Outer=[];
     public long[] HitAt=[-100,-100,-100,-100];
     [JsonIgnore] public int Alive=>(Hp[0]>0?1:0)+(Hp[1]>0?1:0)+(Hp[2]>0?1:0)+(Hp[3]>0?1:0);
-    [JsonIgnore] public double Yield=>Alive==0?1:Grade==10?1.15:1.04+Grade*.01;
+    [JsonIgnore] public double Yield=>Alive==0?1:(Grade==10?1.15:1.04+Grade*.01)+(Rooted?.05:0);
 }
 public sealed partial class Sect {
     public int SquareRadius;
@@ -130,6 +131,13 @@ public sealed partial class World {
             if(--f.Months>0)return;
             if(!SiteArray(s,s.SquareRadius,f)){f.Months=1;return;}
             int previous=f.Grade;
+            if(!f.Rooted&&Get(s.Leader) is {} leader){
+                bool fromStock=SpendMountainGood(s.Stock,Medicine.WoodHeart,"宗门布阵");
+                if(fromStock||AtSect(leader,s)&&SpendMountainGood(leader.Bag,Medicine.WoodHeart,"宗门布阵")){
+                    f.Rooted=true;RefreshOffers(leader);
+                    CourtEvent(s,s.Name+(fromStock?"取库中":"由宗主捐出")+"万年青木心培育阵心，聚灵增益提高五个百分点",s.Leader);
+                }
+            }
             if(f.Project!=f.Grade){f.Grade=f.Project;f.MaxHp=f.Grade*I("arrayLife");}
             for(int i=0;i<4;i++)if((f.BuildingMask&(1<<i))!=0)f.Hp[i]=f.MaxHp;
             f.Project=f.BuildingMask=0;

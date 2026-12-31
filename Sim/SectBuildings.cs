@@ -5,9 +5,10 @@ namespace WenXian.Sim;
 public enum Hall { Main, Store, Forge, Alchemy, Library, Elder, Dorm }
 
 public sealed record Building(Hall Kind,int Number,int X,int Y){
+    public const int DormBeds=20;
     public List<int> Residents=new();
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int WarDamage;
-    [JsonIgnore] public int Beds=>Kind switch{Hall.Dorm=>20,Hall.Elder=>1,_=>0};
+    [JsonIgnore] public int Beds=>Kind switch{Hall.Dorm=>DormBeds,Hall.Elder=>1,_=>0};
     [JsonIgnore] public string Title=>Sect.Title(Kind)+(Beds>0?" · "+Lore.CN(Number):"");
     // The same land cell anchors the picture, the door, and the housing simulation.
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool Shallow {get;init;}
@@ -45,7 +46,7 @@ public sealed partial class Sect {
     static readonly Hall[] plan=[Hall.Main,Hall.Store,Hall.Dorm,Hall.Alchemy,Hall.Forge,Hall.Library,
         Hall.Elder,Hall.Dorm,Hall.Elder,Hall.Dorm,Hall.Elder,Hall.Dorm,Hall.Elder,Hall.Dorm,Hall.Dorm];
     public static Hall NextKind(int i)=>i<plan.Length?plan[i]:Hall.Dorm;
-    [JsonIgnore] public Hall? Next=>WildCourt?SiteWork?.Plot.Kind??NextBuilding():Buildings.Count<plan.Length||Vacancy(Hall.Dorm)==null?NextKind(Buildings.Count):null;
+    [JsonIgnore] internal Hall? NextLegacyBuilding=>Buildings.Count<plan.Length||Vacancy(Hall.Dorm)==null?NextKind(Buildings.Count):null;
 
     // Screen-plane coordinates before zoom. Extra dorms extend the two outer wings.
     public static (int x,int y) Layout(Hall kind,int number){
@@ -92,6 +93,7 @@ public sealed partial class Sect {
         if(kind==Hall.Main&&!m.Wild)return new(kind,n,u,v);
         int c=m.Center(Site);
         int radius=Math.Max(10,3+(int)Math.Ceiling(Math.Sqrt(Buildings.Count)*2));
+        if(kind is Hall.Dorm or Hall.Elder)radius=Math.Max(radius,SquareRadius);
         int extent=Math.Max(radius,Math.Max(Math.Abs(u),Math.Abs(v)));
         var banks=kind==Hall.Main?null:PlanBanks(m,extent);
         bool BlocksLanding(Building b)=>banks?.Blocks(b.Cell(m,Site),CourtPlinth.Wide(Appearance,b))==true;
@@ -180,9 +182,11 @@ public sealed partial class World {
         foreach(var s in Sects.Values){
             if(s.WildCourt){
                 if(s.Leader==0)ElectSuccessor(s);
-                ExpandHouse(s);FillDirect(s);continue;
+                ExpandHouse(s);FillDirect(s);
+                CourtAlchemy(s);AssignCourtGathering(s);
+                continue;
             }
-            if(s.Leader==0||s.Next is not {} kind||Tick-s.Started<Month)continue;
+            if(s.Leader==0||s.NextLegacyBuilding is not {} kind||Tick-s.Started<Month)continue;
             if(++s.Progress<I("buildMonths"))continue;
             var m=Maps[Area[s.Site]];
             if(s.Survey(m,kind) is not {} b){s.Progress=I("buildMonths");continue;}

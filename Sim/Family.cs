@@ -191,6 +191,8 @@ public sealed partial class World {
         }
         Parent(a,b);Parent(b,a);
         Assign(child,a);
+        TeachSurveys(father,child,"在家听父亲");
+        TeachSurveys(mother,child,"在家听母亲");
         return child;
     }
 }

@@ -15,7 +15,7 @@ internal static class HouseWarTests {
         var founder=w.SpawnAt(0,Mid,new BirthPlan{Roots=1});
         w.PlanPath(founder,Discipline.Body);w.Promote(founder,true);
         founder.Stones=5000;founder.Until=Year*3;
-        if(!w.FoundSect(founder)||!w.MoveMaterial(w.Leads(founder)!,founder,5,true,2000))
+        if(!w.FoundSect(founder)||!w.MoveMaterial(w.Leads(founder)!,founder,5,true,w.I("courtFloor")+w.I("expandCost")))
             throw new Exception("founding a test court failed");
         return w;
     }
@@ -325,13 +325,14 @@ internal static class HouseWarTests {
         during.Advance(Month-10);
         check(during.Send(passing,goal,true)&&passing.Moving,"a route can begin before construction");
         var moving=new Watch();
-        long due=passing.Until;
+        // Avoiding the new walls can extend the original estimate. Bound the detour.
+        long due=passing.Until+Month;
         for(int i=0;during.Tick<due&&passing.Moving;i++){
             if(i==12)Replay(Copy(during),60,"a route interrupted by construction");
             moving.Tick(during,passing);
         }
         moving.Scan(during,0,passing);
-        check(moving.Hits==0&&!passing.Moving&&passing.Site==goal,
+        check(growing.Has(Hall.Alchemy)&&moving.Hits==0&&!passing.Moving&&passing.Site==goal,
             "construction on a future path preserves the trip without crossing the walls "+moving.Error);
 
         // Two detachments within contact range but separated by a third
@@ -378,8 +379,9 @@ internal static class HouseWarTests {
         var frames=new Watch();var twin=Copy(preview);
         int max=preview.Sects.Values.Sum(s=>s.Buildings.Count),initial=max;
         int turns=0;
-        // A project begun during the battle now normally outlasts it.
-        long until=start+550+preview.I("buildMonths")*Month;
+        // The victors may only afford a new hall after the campaign. Allow a year
+        // for the returning workforce to gather timber and reach the site.
+        long until=battle.End+Year+preview.I("buildMonths")*Month;
         while(preview.Tick<until&&(preview.Campaigns.Count>0||turns<20||max<=initial)){
             if(preview.Campaigns.Count==0)turns++;
             frames.Tick(preview);

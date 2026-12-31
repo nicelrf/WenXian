@@ -20,7 +20,7 @@ public sealed partial class World {
         helper!=leader&&!Solitary(leader)&&!Solitary(helper)&&!ProtectedFrom(helper,target)&&!HasBehaviorNature(helper,"善良")&&!HasBehaviorNature(helper,"仁慈")&&
         helper!=target&&helper.DuelReady<=Tick&&!InCampaign(helper)&&Armed(helper)&&prize.Owner==target.Id;
     bool WillJoinRaid(Actor leader,Actor helper,Actor target,RaidPrize prize){
-        if(IsPossessed(helper)||C("plunder")<=0||!RaidAlly(leader,helper,target,prize))return false;
+        if(IsPossessed(helper)||!CanReceiveRaidShare(helper)||C("plunder")<=0||!RaidAlly(leader,helper,target,prize))return false;
         if(helper.Mind.Bias[(int)Keep]==1)return true;
         var t=helper.Temper;
         double baseRate=24+.23*helper.Affinity(leader.Id)+.2*(helper.Links.GetValueOrDefault(leader.Id)?.Trust??0)
@@ -106,7 +106,7 @@ public sealed partial class World {
             Fail("未能截住"+mark.Name+"，夺宝作罢");return;
         }
         if(!StillHasPrize(mark,o.Prize!)){Fail(mark.Name+"已无"+o.Prize!.Title+"，未能夺宝");return;}
-        if(people.Sum(RaidStrength)<RaidStrength(mark)||
+        if(people.Any(q=>q!=a&&!WorthJoiningRaid(a,q,mark,o.Prize!))||people.Sum(RaidStrength)<RaidStrength(mark)||
            (long)Math.Min(I("ransom"),mark.Available)+a.Available<people.Count-1){
             Fail("人手或酬劳不足，放弃围攻"+mark.Name);return;
         }

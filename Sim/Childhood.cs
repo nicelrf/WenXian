@@ -105,13 +105,16 @@ public sealed partial class World {
         if(Get(p.Guardian) is not {} g||!CanTutor(p,g))return;
         double lesson=Rate(p)*C("tutorRate")/1200;
         if(lesson<=0)return;
-        if(p.Xp==0){
+        bool firstLesson=p.Xp==0;
+        if(firstLesson){
             FactOf(p,Deed.Tutor,"随"+g.Name+"初学吐纳",g.Id);
             Think(p,"闭上眼睛，慢慢吐气，原来山风也有声音。");
         }
         p.Why="随"+g.Name+"学习吐纳";
         p.Xp=Math.Min(Need(p),p.Xp+lesson);
-        if(!p.KnowsPerson(g.Id)&&Converse(p,g))
+        // The first lesson may also be the first conversation. Record it only once.
+        bool introduced=!p.KnowsPerson(g.Id)&&Converse(p,g);
+        if(introduced&&!firstLesson)
             FactOf(p,Deed.Tutor,"当面向"+g.Name+"请教吐纳之法",g.Id);
         var affection=Link(p,g);var care=Link(g,p);
         if(Tick>=p.NextYear){
@@ -171,6 +174,7 @@ public sealed partial class World {
         }
         string where=p.Passenger?"随"+escort!.Name+"出行途中":"在"+Place(p.Site);
         FactOf(p,Deed.ComingOfAge,"年"+CN(p.Age(Tick))+"，"+where+"自立，志在"+Goals[p.Goal]);
+        if(escort!=null)TeachSurveys(escort,p,"自立时听");
         Think(p,VoiceTopic.Grown);
         // The escort handles arrival (including a stroll's return leg) or death.
         if(p.Passenger)Set(p,Rest,escort!.Until-Tick,"已成年，随行至下一处落脚");

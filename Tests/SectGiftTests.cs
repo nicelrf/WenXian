@@ -62,6 +62,10 @@ public sealed partial class World {
             var w=Storage.Decode(start,rules);
             return (w,w.CourtById(1)!,w.CourtById(2)!);
         }
+        void SetOpinion(World w,Actor voter,Actor peer,DivineBond bond){
+            voter.PreviouslyMet(peer);
+            check(w.EditBond(voter,peer,bond)=="","gift council members have the intended opinion");
+        }
         void Reject(World w,string label){
             try{Round(w);}catch(InvalidDataException){check(true,"reject "+label);return;}
             check(false,"reject "+label);
@@ -187,13 +191,14 @@ public sealed partial class World {
         {
             var (w,a,b)=Setup();var chief=w.Get(a.Leader)!;
             w.Pact(a,b,true);w.EditDiplomacy(a,b,38,0,null);b.Stones=1600;
-            w.EditBond(chief,w.Get(b.Leader)!,new(85,80,80,85));
+            SetOpinion(w,chief,w.Get(b.Leader)!,new(85,80,80,85));
             a.Stones=9000;w.Config["sectGiftChance"]=100;
             w.Advance(Year+1);
             check(a.Gift!=null,"crowded departure still in transit");
             var parcel=a.Gift!;var envoy=w.Get(parcel.Envoy)!;
             // Put the committed foot at the street-wait threshold. The
             // presence of passers-by varies as the surrounding town changes.
+            while(w.Tick<Year+70&&envoy.Step is {} approach&&w.Passages(0).SharedEntry(approach.X,approach.Y))w.Advance(1);
             var held=envoy.Step!;
             held.Wait=w.walking.MayWait=true;held.NextX=held.X;held.NextY=held.Y;
             held.Delayed=Month;held.Missed=32;
@@ -241,9 +246,9 @@ public sealed partial class World {
             chief.Type=1;var shy=w.GiftCouncil(a,b,receipt,false);
             chief.Type=6;var sociable=w.GiftCouncil(a,b,receipt,false);
             check(shy.Head<sociable.Head,"same treasury and ties, different leadership preference");
-            foreach(int id in a.Elders)w.EditBond(w.Get(id)!,w.Get(b.Leader)!,new(-100,-100,0,0));
+            foreach(int id in a.Elders)SetOpinion(w,w.Get(id)!,w.Get(b.Leader)!,new(-100,-100,0,0));
             var opposed=w.GiftCouncil(a,b,receipt,false);
-            foreach(int id in a.Elders)w.EditBond(w.Get(id)!,w.Get(b.Leader)!,new(100,100,0,0));
+            foreach(int id in a.Elders)SetOpinion(w,w.Get(id)!,w.Get(b.Leader)!,new(100,100,0,0));
             var backed=w.GiftCouncil(a,b,receipt,false);
             check(opposed.No==2&&backed.Yes==2&&opposed.Head==backed.Head&&
                 !(opposed with{Head=4}).Agrees&&(backed with{Head=4}).Agrees,"elders influence a hesitant leader");
@@ -260,7 +265,7 @@ public sealed partial class World {
             var (w,a,b)=Setup();w.Config["sectGiftChance"]=100;
             w.Pact(a,b,true);w.EditDiplomacy(a,b,38,0,null);b.Stones=1600;
             var leader=w.Get(a.Leader)!;leader.Type=6;
-            w.EditBond(leader,w.Get(b.Leader)!,new(85,80,80,85));
+            SetOpinion(w,leader,w.Get(b.Leader)!,new(85,80,80,85));
             // Leave a disciple free on the eastern edge of the court. The two
             // elders in the league fixture share a single departure tile.
             var pupil=w.SpawnAt(0,w.Cell(a.Site)+7,new BirthPlan{Type=6,Roots=1});

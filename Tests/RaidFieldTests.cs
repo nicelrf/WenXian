@@ -33,6 +33,15 @@ public sealed partial class World {
             while(w.Tick<end&&!done())w.Advance(1);
             if(!done())throw new Exception("合抢超时 "+w.Tick+" "+string.Join(" | ",w.People.Select(p=>p.Name+p.Why)));
         }
+        {
+            var offer=Sample();var host=Lead(offer);var mark=Mark(offer);
+            var loot=offer.CovetedPrize(host,mark)!;
+            var candidate=offer.People.First(p=>offer.WillJoinRaid(host,p,mark,loot));
+            candidate.Stones=int.MaxValue;
+            string beforeOffer=Storage.Hash(offer);
+            check(!offer.WillJoinRaid(host,candidate,mark,loot)&&Storage.Hash(offer)==beforeOffer,
+                "原本愿意赴约的帮手钱袋满后拒绝邀请，未消耗随机数或转移财物");
+        }
         CheckRaidRetreat(Sample,rules,check);
         // The owner is two qi layers higher. Keep the original 64 cases
         // and add a live defeat that exercises both pursuit outcomes.

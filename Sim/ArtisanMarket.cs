@@ -1,16 +1,16 @@
 namespace WenXian.Sim;
 
 public sealed partial class World {
-    bool TradeGoods(Actor seller,Actor buyer,Exchange prices,int exact){
-        if(seller.Withhold||seller==buyer||seller.Site!=buyer.Site||!OpenShop(seller)||!OpenShop(buyer)||
-            !HasKit(seller)||!HasKit(buyer)||buyer.Shop.LastPurchase==Tick)return false;
+    bool TradeGoods(Actor seller,Actor buyer,Exchange prices,int exact,bool travel=false){
+        if(seller==buyer||seller.TradingAt!=MarketOf(buyer)||!OpenShop(buyer)||!HasKit(buyer)||
+            buyer.Shop.LastPurchase==Tick)return false;
         int code=exact/32;
         if(DirectOrder(code))return TradePersonal(seller,buyer,prices,exact,true);
         if(buyer.Available<=0)return false;
         var demand=Appraise(buyer);
         // A posted order from the controlled owner replaces the AI's wish list.
         // Seller eligibility, quantity, posting price and reserved funds still apply.
-        bool manual=IsPossessed(buyer);
+        bool manual=IsPossessed(buyer)||travel&&code is Exchange.Sword or Exchange.Boat;
         int coins=Math.Min(int.MaxValue-seller.Stones,manual?buyer.Available:demand.FundsForGoods());
         if(coins<=0)return false;
         if(IsManualCode(code))return TradeManual(seller,buyer,prices,ManualArt(code),coins);

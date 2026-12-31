@@ -14,7 +14,12 @@ public sealed partial class World {
     int DesiredRecipe(Actor p){
         if(p.SavedRecipe>0)return p.SavedRecipe-1;
         var b=p.Bag;
+        if(b.Doses(BloodRoot)>0&&NeedsRestoring(p)&&b.Doses(Restore)==0)return RootRecipe;
         if(NeedsRestoring(p)&&b.Doses(Restore)==0)return HasIngredients(p,6)?6:3;
+        if(b.Medicines is {Count:>0}&&b.Medicines.Exists(static m=>m.Kind is Lingzhi or SunFruit)){
+            if(b.Doses(Lingzhi)>0&&ReserveMountainDose(p,Lingzhi))return WantsLingzhiHealing(p)?HealRecipe:DewRecipe;
+            if(b.Doses(SunFruit)>0&&ReserveMountainDose(p,SunFruit))return FruitRecipe;
+        }
         if(b.Doses(Restore)==0&&HasIngredients(p,6))return 6;
         if(b.Doses(Marrow)==0&&b.Doses(Bone)>0&&b.Doses(Blood)>0)return 5;
         if(p.Stress>=30&&b.Doses(CalmDraught)==0)return 4;
@@ -34,6 +39,7 @@ public sealed partial class World {
         if(item>=Spring){
             if(p.Bag.Doses(item)>0)return false;
             return item switch{
+                GrowthPill=>CanBrewGrowth(p)&&p.Bag.Doses(SunFruit)==0&&p.Available>=I("stoneFloor")+Price[item],
                 Restore=>NeedsRestoring(p),
                 Evergreen=>!p.FaceKept&&p.LifeShare(Tick)>=.5,
                 CalmDraught=>p.Stress>=20,
@@ -41,14 +47,21 @@ public sealed partial class World {
                 _=>p.Bag.Doses(Spring)+p.Bag.Doses(Marrow)==0
             };
         }
+        // The desk already protects flight, repair, housing and cultivation
+        // funds. Requiring a complete breakthrough budget again would bar
+        // every early cultivator from buying even a single healing ingredient.
+        if(Mountain(item)&&p.Bag.Doses(item)==0&&!IsGreatWild(Area[p.Site])&&
+            p.Available>=I("stoneFloor")+Price[item]*5/4&&WantsMountainGood(p,item))return true;
         int plan=DesiredRecipe(p);
         return p.Bag.Doses(item)<Math.Max(plan>=0?Recipes[plan].Needs(item):0,ForgeNeed(p,item)+SavedForDose(p,item));
     }
     public Holding MedicineStock(Actor p,int item){
         int count=p.Bag.Doses(item);if(count==0)return default;
         if(p.Child)return new(count,count,"留待成年");
+        if(Mountain(item)&&IsGreatWild(Area[p.Site]))return new(count,count,"山中所获，待还界再售");
         int plan=DesiredRecipe(p);
         int keep=item<Spring?(plan>=0?Recipes[plan].Needs(item):0):item switch{
+            GrowthPill=>CanGrow(p)?1:0,
             Restore=>NeedsRestoring(p)?1:0,
             Evergreen=>p.FaceKept?0:1,
             SpiritDraught=>p.Rank==0?0:1,
@@ -59,6 +72,11 @@ public sealed partial class World {
         if(item<Spring&&ForgeNeed(p,item) is >0 and var need)
             return DivideSurplus(p,count,Math.Min(count,Math.Max(keep,need+SavedForDose(p,item))),"为锻造法预留",
                 medicine:true,scarce:item>=Stone);
+        if(Mountain(item)&&keep==0){
+            if(p.Available<StoneTarget(p)&&!AcquiredFromOthers(p,item))
+                return new(count,0,"带回山中珍材，筹措灵石");
+            if(WantsMountainGood(p,item))return new(count,1,Notes[item]);
+        }
         return DivideSurplus(p,count,Math.Min(keep,count),keep==0?"暂时用不上，愿意出让":
             item<Spring?"为"+Recipes[plan].Name+"留料":"留药自用",
             medicine:true,scarce:item is >=Stone and <Spring or Restore or Marrow);
@@ -97,7 +115,8 @@ public sealed partial class World {
             b.Doses(Restore)>0&&NeedsRestoring(p)?Restore:
             !p.FaceKept&&b.Doses(Evergreen)>0?Evergreen:
             p.Stress>=25&&b.Doses(CalmDraught)>0?CalmDraught:
-            p.Rank>0&&b.Doses(SpiritDraught)>0&&p.Spirit<Stats(p).Spirit*.5?SpiritDraught:-1;
+            p.Rank>0&&b.Doses(SpiritDraught)>0&&p.Spirit<Stats(p).Spirit*.5?SpiritDraught:
+            b.Doses(GrowthPill)>0&&Tick>=p.NextGrowthPill&&CanGrow(p)?GrowthPill:-1;
         if(item>=0)UseMedicine(p,item);
     }
     bool ConsiderHerbs(Actor p){
@@ -109,7 +128,7 @@ public sealed partial class World {
         int plan=DesiredRecipe(p);
         if(plan<0||C("medicineEffort")==0)return false;
         // No draw on the shared stream merely to inspect a patch.
-        double priority=p.SavedRecipe>0||NeedsRestoring(p)?100:healer?64:p.InjuryUntil>Tick||p.Stress>=30?48:13;
+        double priority=p.SavedRecipe>0||NeedsRestoring(p)||plan>=DewRecipe?100:healer?64:p.InjuryUntil>Tick||p.Stress>=30?48:13;
         if(IdentityRoll(Seed,p.Id,unchecked(76531+(int)(Tick/Month)))%100>=priority*C("medicineEffort")/100)return false;
         if(HasIngredients(p,plan))return BrewMedicine(p,plan)=="";
         if(p.Available>0)foreach(var k in Recipes[plan].Inputs)

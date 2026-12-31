@@ -48,6 +48,11 @@ public sealed partial class World {
                 var s=new Snapshot(w);
                 foreach(var p in w.People){
                     Add(p.Bag,s.Bags);
+                    if(p.GatherLoad is {} load){
+                        if(load.Herbs is {} herbs){
+                            foreach(var herb in herbs)if(herb.Kind<Medicine.Spring)s.Sects[Exchange.SupplyCount+herb.Kind]++;
+                        }else if((uint)load.Supply<Exchange.SupplyCount)s.Sects[load.Supply]+=load.Count;
+                    }
                     if(p.Asks==null)continue;
                     foreach(var lot in p.Asks){
                         int c=lot.Product/32;
@@ -261,6 +266,7 @@ public sealed partial class World {
             people=w.People.Count,deaths=before.Dead-start.Dead,great=w.Mountains!=null,closed=w.TreasuryClosed,treasurySales=periodSales-sales,
             maps=w.Maps.Select(r=>new{r.Name,r.Width,r.Height,grass=r.Cells.Count(c=>c==1),wood=r.Cells.Count(c=>c==2),rock=r.Cells.Count(c=>c==3),water=r.Cells.Count(c=>c==0)}).ToArray(),
             wildReturns=w.Mountains?.Returned??0,wildSlain=w.Mountains?.Slain??0,wildForaged=w.Mountains?.Foraged??0,
+            rareHarvest=w.Mountains?.RaritiesGathered??0,rareHunt=w.Mountains?.RaritiesHunted??0,
             all.ActorMonths,all.HurtMonths,all.ForgeMonths,all.ScribeMonths,all.ForgeOK,all.ForgeFail,all.ScribeOK,all.ScribeFail,
             all.HealDue,all.HealCovered,all.RestoreDue,all.RestoreCovered,all.Heating,
             unmatched,seconds=watch.Elapsed.TotalSeconds,output=Path.GetFullPath(output)

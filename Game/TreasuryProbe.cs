@@ -14,7 +14,7 @@ public partial class Main {
             var p=world.Get(treasuryFounder==0?1:treasuryFounder)!;
             switch(++probeStep){
                 case 1:
-                    world=new World(418,0,rules,new(rules.Default){["buildMonths"]=1,["visitors"]=0,["sectChance"]=0,["settle"]=0},
+                    world=new World(418,0,rules,new(rules.Default){["buildMonths"]=1,["produceEffort"]=0,["visitors"]=0,["sectChance"]=0,["settle"]=0},
                         maps:[Region.Generate(418,0,96,96)]);
                     EnterWorld();Speed(0);toastLife=0;Press(Key.T);break;
                 case 2:
@@ -53,18 +53,36 @@ public partial class Main {
                     Expect(savedState==Storage.Hash(world)&&p.Rank==1,"read back sale and foundation");
                     // The shop customer keeps the balance from the purchase. A separate
                     // cultivator funds the three founding buildings and the alchemy hall.
-                    var founder=world.SpawnOnLand(1,new BirthPlan{Name="晏清和",Roots=1});
+                    var field=world.Maps[0];
+                    int clearing=Enumerable.Range(0,field.Cells.Length)
+                        .Where(c=>c%field.Width>10&&c%field.Width<field.Width-10&&c/field.Width>10&&c/field.Width<field.Height-10)
+                        .OrderByDescending(c=>field.DistanceSquared(c,world.Cell(p.Site)))
+                        .First(c=>Enumerable.Range(-3,7).All(x=>Enumerable.Range(-3,7).All(y=>field.Cells[c+x+field.Width*y]==(byte)Ground.Grass)));
+                    var founder=world.SpawnAt(0,clearing,new BirthPlan{Name="晏清和",Roots=1});
                     world.Promote(founder,true);founder.Stones=12000;founder.Until=world.Tick+2*World.Year;
                     treasuryFounder=founder.Id;Select(founder.Id);probeStep=300;break;
                 case 301:Click(234,844);probeStep=11;break;
                 case 12:
-                    Expect(view==Page.Sects&&world.CanFound(p),"sect entry from map");Click(920,118);break;
+                    Expect(view==Page.Sects&&world.CanArrangeFounding(p),"sect entry from map");Click(920,118);break;
                 case 13:
+                    Expect(view==Page.Field&&foundingDetail!=null,"founding now starts with a public meeting");
+                    var project=foundingDetail!;
+                    for(int i=0;p.Moving&&i<World.Year;i++)world.Advance(1);
+                    Expect(world.PackAssembly(project,p),"close fundraiser and cover personal balance");
+                    for(int i=0;world.Leads(p)==null&&i<2*World.Year;i++){
+                        if(p.Site==project.Site&&world.CompleteFund(project))break;
+                        world.Advance(1);
+                    }
+                    Expect(world.Leads(p)!=null,"finish the project at its actual site");
+                    p.Until=world.Tick+2*World.Year;
+                    OpenSect(world.Leads(p)!);probeStep=312;break;
+                case 313:
+                    probeStep=13;
                     Expect(view==Page.Compound&&world.Leads(p) is {Pills:0} s&&!world.ForgePill(s),"no alchemy before construction");
                     var court=world.Leads(p)!;
                     Expect(world.MoveMaterial(court,p,5,true,10000),"fund construction from the founder's purse");
                     for(int i=0;i<World.Year&&!court.Has(Hall.Alchemy);i++)world.Advance(1);
-                    Expect(court.Has(Hall.Alchemy),"alchemy hall built on the current map "+court.BuildWait);
+                    Expect(court.Has(Hall.Alchemy),$"alchemy hall built on the current map {court.BuildWait} {court.SiteWork?.Phase} {p.Why}");
                     Click(885,200);break;
                 case 14:
                     Expect(hallTab==4&&world.ForgeBlock(world.Leads(p)!)=="","alchemy room "+world.ForgeBlock(world.Leads(p)!));

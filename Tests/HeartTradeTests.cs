@@ -18,6 +18,7 @@ public sealed partial class World {
             var b=w.SpawnAt(0,center+distance,new BirthPlan{Type=8,Goal=2,Roots=1,NatureIds=[HeartId("质朴")]});
             a.Stones=100;b.Stones=0;
             a.Links[b.Id]=new(){Like=75,Trust=60};b.Links[a.Id]=new(){Like=75,Trust=60};
+            a.PreviouslyMet(b);
             w.Attune(b,Work.Keep,1);
             a.Bag.Hide=6;b.Bag.Hide=0;
             w.Commission(b,Design.Needle);
@@ -72,7 +73,7 @@ public sealed partial class World {
         }
         {
             var (w,a,_)=Pair();
-            // Check all nineteen stock classes, including finished medicines.
+            // Check all stock classes, including finished medicines.
             for(int i=0;i<Exchange.SupplyCount;i++)Supply(a.Bag,i)=12;
             for(int k=0;k<Medicine.Count;k++)Add(w,a,k,6);
             bool valid=true;
@@ -87,7 +88,7 @@ public sealed partial class World {
                     valid&=Sound(h,6)&&Listed(a,Exchange.FirstMedicine+i)==h.Offered;
                 }
             }
-            check(valid,$"{Natures.Length} 种心性逐一核验五类百工和十四类药材成丹，无重复支配");
+            check(valid,$"{Natures.Length} 种心性逐一核验五类百工和{Medicine.Count}类药材成丹，无重复支配");
         }
         {
             var (w,a,b)=Pair();
@@ -140,6 +141,7 @@ public sealed partial class World {
             long old=Listed(a,hide);
             check(!w.TryMeetingGift(a,b)&&a.Bag.Hide==6&&b.Bag.Hide==0&&Listed(a,hide)==old,
                 "拒收不扣取材料，不变挂单");
+            a.PreviouslyMet(b);
             w.Attune(b,Work.Keep,1);
             check(w.SetConsignment(a,false)&&!w.TryMeetingGift(a,b)&&Listed(a,hide)==0&&a.Bag.Hide==6,
                 "禁售时不代替修士主动赠出");
@@ -154,7 +156,7 @@ public sealed partial class World {
             var offer=lines.Single(x=>x.Product/32==hide);
             check(w.BuyPosted(b,offer.Product,offer.Price)&&a.Bag.Hide==5&&b.Bag.Hide==1&&
                 a.Stones==100+offer.Price&&b.Stones==100-offer.Price&&Listed(a,hide)==w.SupplyStock(a,1).Offered,
-                "愿售份额仍按同地实价成交，灵石守恒，留赠不挂单");
+                "愿售份额仍按同界实价成交，灵石守恒，留赠不挂单");
             (w,a,b)=Pair();b.Stones=100;
             a.Bag.Hide=2;w.RefreshOffers(a);w.ReadMarket(b,lines);
             check(w.SupplyStock(a,1) is {Kept:1,ForGift:1,Offered:0}&&Listed(a,hide)==0&&

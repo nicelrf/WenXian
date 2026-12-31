@@ -12,7 +12,7 @@ public sealed partial class World {
             c<Formula.All.Length?Formula.Title((Design)c,key%32/4,key%4):Exchange.Label(c);
     }
     public string StallSummary(Actor seller){
-        if(!SellerPresent(seller)||!desks.TryGetValue(seller.Site,out var desk))return "正在收摊";
+        if(!SellerPresent(seller)||!desks.TryGetValue(seller.TradingAt,out var desk))return "正在收摊";
         Consignment? main=null;int kinds=0;
         foreach(var lot in seller.Asks!){
             if(!Backed(seller,lot))continue;
@@ -27,7 +27,7 @@ public sealed partial class World {
     public (int traders,int asks,int old) ReadMarket(Actor viewer,List<MarketLine> lines){
         lines.Clear();
         int volumes=ArrayOffers(viewer,lines);
-        if(!desks.TryGetValue(viewer.Site,out var d))return (0,volumes,0);
+        if(!desks.TryGetValue(MarketOf(viewer),out var d))return (0,volumes,0);
         var demand=Appraise(viewer);
         bool eligible=OpenShop(viewer);
         bool manual=IsPossessed(viewer);
@@ -50,7 +50,7 @@ public sealed partial class World {
         }
         return (d.Prices.Traders,d.Orders+volumes,d.Mature(Tick));
     }
-    public (int Traders,int Orders,int Mature) LocalOrders(int site)=>desks.TryGetValue(site,out var d)
+    public (int Traders,int Orders,int Mature) LocalOrders(int site)=>ValidSite(site)&&desks.TryGetValue(Area[site],out var d)
         ?(d.Prices.Traders,d.Orders,d.Mature(Tick)):default;
     public const int AllMarkets=-2;
     // Public quotes do not impersonate a resident or change the buyer's decisions.
@@ -58,8 +58,14 @@ public sealed partial class World {
     // An aggregated quote is not a seller reservation. Name a person only
     // when every matching consignment other than the buyer's is theirs.
     public string PostedSource(int site,int product,Actor? buyer){
-        if(product<0||!desks.TryGetValue(site,out var desk)||!desk.ByProduct.TryGetValue(product,out var shelf))
-            return "当地寄售";
+        if(!ValidSite(site))return "本界寄售";
+        int map=Area[site];
+        if(product<0){
+            foreach(var seller in People)if(seller.Bag.Arrays?.Find(b=>b.ProductId==product) is {} book&&
+                MarketOf(seller)==map&&ArrayOffer(seller,book))return seller.Name;
+            return "本界寄售";
+        }
+        if(!desks.TryGetValue(map,out var desk)||!desk.ByProduct.TryGetValue(product,out var shelf))return "本界寄售";
         Actor? owner=null;
         foreach(var lot in shelf.Lots){
             if(lot.Owner==buyer)continue;
@@ -70,23 +76,22 @@ public sealed partial class World {
     }
     public void ReadExchange(Actor? buyer,bool local,List<PublicQuote> rows){
         rows.Clear();
-        if(local&&(buyer==null||buyer.Moving))return;
-        if(buyer is {Moving:false}){
+        int here=buyer==null?-1:MarketOf(buyer);
+        if(buyer!=null&&here>=0){
             List<MarketLine> own=[];
             ReadMarket(buyer,own);
             foreach(var item in own)rows.Add(new(buyer.Site,item));
         }
         if(local)return;
-        bool Here(int site)=>buyer is {Moving:false}&&buyer.Site==site;
-        string block=buyer==null?"选买家":"异地";
-        foreach(var (site,d) in desks){
-            if(Here(site))continue;
+        string block=buyer==null?"选买家":"异界";
+        foreach(var (map,d) in desks){
+            if(map==here)continue;
             foreach(var shelf in d.Active)
-                rows.Add(new(site,new(shelf.Product,ProductTitle(shelf.Product),shelf.Units,PostedPrice(d,shelf),0,false,block)));
+                rows.Add(new(shelf.Lots[0].Owner.Site,new(shelf.Product,ProductTitle(shelf.Product),shelf.Units,PostedPrice(d,shelf),0,false,block)));
         }
         if(ArraySeq==0)return;
         foreach(var seller in People){
-            if(Here(seller.Site)||seller.Bag.Arrays is not {Count:>0} books)continue;
+            if(seller.Bag.Arrays is not {Count:>0} books||MarketOf(seller)==here)continue;
             foreach(var book in books)if(ArrayOffer(seller,book))
                 rows.Add(new(seller.Site,new(book.ProductId,book.Label,1,book.Price,0,false,block)));
         }
@@ -100,7 +105,7 @@ public sealed partial class World {
             return BuyListed(buyer,code-FirstCopy,expected,false);
         }
         if(!HasKit(buyer)||!OpenShop(buyer)||buyer.Shop.LastPurchase==Tick||
-           !desks.TryGetValue(buyer.Site,out var d)||!d.ByProduct.TryGetValue(product,out var shelf)||
+           !desks.TryGetValue(MarketOf(buyer),out var d)||!d.ByProduct.TryGetValue(product,out var shelf)||
            expected!=PriceFor(d,product))return false;
         var demand=Appraise(buyer);
         bool manual=IsPossessed(buyer);

@@ -562,7 +562,7 @@ public sealed partial class World {
             if(b.Boss)ChiefSpoils(b,p?.Name??Past.GetValueOrDefault(hunter)?.Name??"已故修士",hunter);
             if(p==null)return;
             if(!b.Boss){
-                RecordHuntResult(p,b,$"猎杀{b.Name}，得{MinorSpoils(p,b)}");
+                RecordHuntResult(p,b,$"猎杀{b.Name}，得{MinorSpoils(p,b)}"+RareHunt(p,b));
                 LearnBeastTrack(p,b);
             }
             Practice(p,Rate(p)*(1+b.Grade)/12);
@@ -579,7 +579,7 @@ public sealed partial class World {
         bool core=w.Roll(100)<8+15*b.Grade;
         if(core)WildGift(p,2,1);
         if(p.Id==hunter)Practice(p,Rate(p)*(1+b.Grade)/12);
-        string supplies="、"+MinorSpoils(p,b);
+        string supplies="、"+MinorSpoils(p,b)+RareHunt(p,b);
         LearnBeastTrack(p,b);
         string outcome=MountainParty(p)?"，猎获由同队轮分":
             $"，得皮骨{count}份、精血一份"+(core?"、妖丹一枚":"")+supplies;

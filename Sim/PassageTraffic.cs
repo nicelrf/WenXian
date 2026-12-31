@@ -19,11 +19,13 @@ public sealed partial class World {
         int map=Area[p.Site];var m=Maps[map];
         int cell=m.CellAt(step.NextX,step.NextY);
         if(!m.Land(cell))return;
-        if(p.TradingAt>=0)LeaveDesk(p);
         // Keep the logical address for a gate rendezvous or a guard post.
         // Free walkers acquire the address of their actual stopping place.
         if(!InPassage(map,step.NextX,step.NextY)&&!BoundToPost(p)){
             p.Site=Locate(map,cell);
+            // A plea names the spot where the injured person stopped. Once
+            // they have moved away the old instruction can no longer be used.
+            if(p.Mind.Request is {} request&&request.Site!=p.Site)Dismiss(p,false);
             if(!p.Settled)p.Home=WildHome(p);
         }
         p.X=p.FromX=p.ToX=step.NextX;p.Y=p.FromY=p.ToY=step.NextY;
@@ -145,12 +147,17 @@ public sealed partial class World {
                 if(!inside&&(step.Passage is not {Extra:>0} prior||
                     prior.Turn<0&&prior.Remaining==0||prior.Stalled>=6||p.Act!=Work.Rest||
                     !passages[b.Map].Contains(b.X,b.Y,prior.Extra))){
-                    if(b.Resting)step.CheckedPassage=passages[b.Map];
+                    if(b.Resting){step.CheckedPassage=passages[b.Map];step.CheckedSharing=b.SharedEntry;}
                     step.CourtPauseUntil=0;
                     step.Passage=null;
                     continue;
                 }
                 step.ClearRoad=false;
+                if(p.Act==Work.Rest&&!p.BusyField&&w.HoldingObjective(p,b.Map,b.X,b.Y)){
+                    step.Passage=null;
+                    step.CourtPauseUntil=0;
+                    continue;
+                }
                 if(p.Act==Work.Rest&&!p.BusyField&&w.CanPauseAtCourt(p,checkNeighbours:b.SharedEntry)&&!NeedsRoom(i)){
                     if(step.CourtPauseUntil==0)step.CourtPauseUntil=w.Tick+Month;
                     continue;
@@ -165,7 +172,6 @@ public sealed partial class World {
                     else w.Halt(p,"让开通路，往外走");
                     p.Until=Math.Max(until,p.Until);
                 }
-                if(p.Act is Work.Heal or Work.Retreat or Work.Calm)p.Until++;
                 if(p.ProduceWork!=null)w.StopProduce(p,"通路内不可停留，停止采制");
                 if(p.Furnace!=null)w.AbandonFire(p);
                 if(step.Passage==null){
@@ -175,6 +181,7 @@ public sealed partial class World {
                     if(p.Wards!=null)foreach(var child in p.Wards)w.EndPastime(child);
                 }
                 var walk=step.Passage;
+                MayWait=true;
                 if(w.Tick<walk.Retry)continue;
                 var m=w.Maps[b.Map];
                 if(walk.Turn<0&&walk.Remaining>0)walk.Turn=walk.Path![--walk.Remaining];
@@ -211,6 +218,9 @@ public sealed partial class World {
                     step.NextX=b.X+b.DX;step.NextY=b.Y+b.DY;
                     step.Facing=Motion.Direction(b.DX,b.DY,b.Facing);
                     step.WalkedPixels??=0;
+                    // Only the physical step consumes care or seclusion time.
+                    // A failed exit search must not keep moving the end date.
+                    if(p.Act is Work.Heal or Work.Retreat or Work.Calm)p.Until++;
                     MayWait=moved=true;
                     if(turn==0&&pace==gap)walk.Turn=-1;
                     if(turn!=0)walk.Stalled++;

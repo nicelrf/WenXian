@@ -73,7 +73,7 @@ public sealed partial class World {
             b.X=step.NextX;b.Y=step.NextY;b.Key=1;b.Line=0;
             // This is a held claim. BeginHeld owns the clock update, even
             // when the prior stride came from the batched route sampler.
-            b.DX=b.DY=0;b.QueuedWait=b.Prepared=b.PlainTrail=false;
+            b.DX=b.DY=0;b.QueuedWait=b.Ready=b.PlainTrail=false;
             if(!b.ReuseClaim){b.HeldPath=null;b.HeldLeg=null;}
             return true;
         }

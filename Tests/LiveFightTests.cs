@@ -6,7 +6,7 @@ internal static class LiveFightTests {
         World DuelWorld(bool auto=false,bool thunder=false,bool opposed=false,int seed=3871){
             var w=new World(seed,0,rules,new(rules.Default){
                 ["evadeWill"]=auto?100:0,["visitors"]=0,["duelForce"]=1,["raidKill"]=0,["risk"]=0,["concede"]=0
-            });
+            },[Region.Generate(seed,0,129,129,pixels:Enumerable.Repeat((byte)Ground.Grass,129*129).ToArray())]);
             var a=w.SpawnOnLand();var b=w.SpawnOnLand();
             a.Until=b.Until=Year;
             a.X=a.ToX=a.FromX=0;b.X=b.ToX=b.FromX=114;

@@ -183,7 +183,7 @@ internal sealed class LandSearch
         }
         return true;
     }
-    public int[]? Find(Region m,int start,int end,uint salt,int budget,HouseGrid? houses=null,Dictionary<int,int>? occupied=null,LandWards? forbidden=null){
+    public int[]? Find(Region m,int start,int end,uint salt,int budget,HouseGrid? houses=null,FootCosts? occupied=null,LandWards? forbidden=null){
         // An adjusted doorstep or siege approach can lie across a ward even
         // when the requested destination passed the earlier check.
         if(start==end||!m.Land(start)||!m.Land(end)||forbidden?.Blocks(end)==true)return null;
@@ -272,6 +272,35 @@ internal sealed class LandSearch
     }
 }
 
+// A tick-local sum of all feet at each cell. At most one distinct
+// cell per actor, so an empty slot always terminates a probe. There is
+// no enumeration order and no allocation proportional to map area.
+internal sealed class FootCosts {
+    (int Key,int Cost)[] slots=[];
+    int mask;
+    public int Count {get;private set;}
+    // At most one contribution per member of the current population.
+    public void Reset(int population){
+        Count=0;
+        if(slots.Length<=population*2){
+            slots=new (int,int)[System.Numerics.BitOperations.RoundUpToPowerOf2((uint)population*2+1)];
+            mask=slots.Length-1;
+        }else Array.Clear(slots);
+    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    ref (int Key,int Cost) Slot(int cell){
+        int index=unchecked(cell*16777619)&mask;
+        while(slots[index].Key!=0&&slots[index].Key!=cell+1)index=(index+1)&mask;
+        return ref slots[index];
+    }
+    public void Add(int cell,int cost){
+        ref var s=ref Slot(cell);
+        if(s.Key==0){Count++;s.Key=cell+1;}
+        s.Cost+=cost;
+    }
+    public int GetValueOrDefault(int cell)=>Slot(cell).Cost;
+}
+
 public sealed partial class World
 {
     readonly LandSearch landSearch=new();
@@ -280,12 +309,12 @@ public sealed partial class World
 
     // Committed footsteps give ordinary travellers a soft preference for
     // less crowded trails. A single pass stays usable, even when busy.
-    readonly Dictionary<int,int> walkersByCell=new();
+    readonly FootCosts walkersByCell=new();
     long walkedAt=-1;
     int walkerMap=-1;
-    Dictionary<int,int> Walkers(Region m,int map){
+    FootCosts Walkers(Region m,int map){
         if(walkedAt==Tick&&map==walkerMap)return walkersByCell;
-        walkersByCell.Clear();walkedAt=Tick;walkerMap=map;
+        walkersByCell.Reset(People.Count);walkedAt=Tick;walkerMap=map;
         SyncActivity();
         for(int i=0;i<rowCount;i++){
             ref readonly var q=ref rows[i];
@@ -293,7 +322,7 @@ public sealed partial class World
             int cell=m.CellAt(step.NextX,step.NextY);
             if(cell<0)continue;
             int cost=step.Wait?32:q.Moving?8:25;
-            CollectionsMarshal.GetValueRefOrAddDefault(walkersByCell,cell,out _)+=cost;
+            walkersByCell.Add(cell,cost);
         }
         return walkersByCell;
     }

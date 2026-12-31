@@ -244,7 +244,7 @@ public sealed partial class World {
         f.Weight[(int)k]=(float)Math.Max(0,value);
         f.Stops[(int)k]=(byte)(stop==Inhibit.Open&&value<=0?Inhibit.NoWeight:stop);
     }
-    static bool Free(Actor a)=>!a.BusyField&&a.Encounter==null&&!a.Child&&!a.Moving&&!a.OnDuty&&a.Act is not (Heal or Retreat or Teach or Learn or Aid)&&!a.Devil;
+    static bool Free(Actor a)=>a.HostingAssembly==0&&!a.BusyField&&a.Encounter==null&&!a.Child&&!a.Moving&&!a.OnDuty&&a.Act is not (Heal or Retreat or Teach or Learn or Aid)&&!a.Devil;
     bool Willing(Actor a,Work k)=>a.Mind.Bias[(int)k]!=2&&a.Mind.Ready[(int)k]<=Tick&&a.Mind.Again[(int)k]<=Tick;
     bool Receptive(Actor a,Work k)=>!IsPossessed(a)&&!(Solitary(a)&&NeedsCompany(k))&&(Free(a)||k==Aid&&a.OnDuty&&!a.Devil)&&
         (k is not (Teach or Learn)||a.Plan==null)&&Willing(a,k);
@@ -278,9 +278,18 @@ public sealed partial class World {
         m.Practice.CopyTo(f.Practice,0);m.Bias.CopyTo(f.Bias,0);
         coolMonths.CopyTo(f.Cooldown,0);priorities.CopyTo(f.Priority,0);
         var (sit,talk,near,far,walk)=Inclinations(a);
+        // Only a completed session can make a change of scene appealing.
+        // Seclusion, paid work and urgent decisions keep their priorities.
+        if(Wild&&m.Sitting>=2){
+            double interest=BlendNature(Types[a.Type][0]=='E'?100:0,a.Temper.Social)/100;
+            walk*=1+(m.Sitting-1)*(.25+interest);
+        }
         var needs=CultivationNeeds(a);
         double pressure=(needs.Time+needs.Total)/200d;
         sit*=1+pressure+(Wild&&LodgingAt(a)!=null?.65:0);
+        // A closed or out-of-range flight market gives purposeful practice
+        // the same extra weight as a full year's cultivation pressure.
+        if(a.CrossingGoal is {Price:<0})sit*=2;
         bool outside=a.Site!=a.Home,roaming=outside&&a.Journey!=0;
         var trip=outside||a.Journey!=0?Inhibit.Abroad:a.Left(Tick)<3?Inhibit.TooLate:Inhibit.Open;
         double experience=1+a.Rank*rankPower/100d;
@@ -317,9 +326,15 @@ public sealed partial class World {
             patient==null?aidBlock:Inhibit.Open);
         var wanted=visitor??PersonalVisit(a);
         var friend=wanted??(a.KnowsPerson(a.Friend)?Get(a.Friend):null);f.Friend=friend?.Id??0;
+        // An invitation can still go out by message. Without one, judge the road only
+        // from the last known meeting place, never the hidden location of a friend.
+        bool NoVisitRoute(Actor person){
+            int last=VisitSite(a,person);
+            return last>=0&&last!=a.Site&&!CanMessage(a,last)&&Next(a,last)<0;
+        }
         Put(f,Visit,(wanted==null?(near+far)*.75:near+far+45)*(1+a.Affinity(f.Friend)/100d),
             friend==null||!KnownGuest(a,friend)?Inhibit.NoFriend:Shuns(a,friend.Id)?Inhibit.Distrust:a.Plan!=null?Inhibit.Promised:
-            InConversation(a,friend)?Inhibit.Nearby:trip!=Inhibit.Open&&(wanted==null||trip!=Inhibit.Abroad)?trip:Inhibit.Open);
+            InConversation(a,friend)?Inhibit.Nearby:NoVisitRoute(friend)?Inhibit.Road:trip!=Inhibit.Open&&(wanted==null||trip!=Inhibit.Abroad)?trip:Inhibit.Open);
         var letter=a.Invitation;
         Put(f,Keep,letter==null?0:200,letter==null?a.Incoming is {Depart:>0}?Inhibit.Promised:
             a.Incoming!=null?Inhibit.Awaiting:Inhibit.NoPromise:

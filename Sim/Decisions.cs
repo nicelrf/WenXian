@@ -26,6 +26,7 @@ public sealed partial class World {
         if(IsPossessed(a)){ControlIdle(a);return;}
         if(a.Act is Teach or Learn&&a.Pending!=-1)return;
         if(a.Incoming is {Purpose:Visit,Depart:>0} due&&due.Expires<Tick)BreakPromise(due,a,"约期已过");
+        if(ReconsiderIdle(a))return;
         if(!a.Devil){
             for(int i=0;i<shrines.Count;i++){
                 var law=shrines[i];
@@ -69,7 +70,10 @@ public sealed partial class World {
     void Forced(Actor a,Work k,bool guided=false){
         // Arrival-only ticks can still cause lessons and injuries. A forced
         // frame must not inherit a pre-save snapshot of the previous crowd.
-        if(guided||groupedAt!=Tick)Groups();
+        if(guided||groupedAt!=Tick){
+            if(!guided&&Wild&&People.Count>=2048){SyncActivity();Groups(true);}
+            else Groups();
+        }
         var f=a.Mind.Begin();Observe(a,f);
         f.Draw=-1;
         f.Guided=a.Mind.Guided=guided;f.Choice=k;
@@ -100,7 +104,7 @@ public sealed partial class World {
                 if(!TryStroll(a))WaitAfter(a,k,Inhibit.Road,"山野难行，稍后再寻落脚处");
                 return;
             case Work.Return:
-                if(Next(a,a.Home)<0){WaitAfter(a,k,Inhibit.Road,"归路受阻，留在此处重择归期");return;}
+                if(AvoidRoad(a,a.Home)||Next(a,a.Home)<0){WaitAfter(a,k,Inhibit.Road,"归路受阻，留在此处重择归期");return;}
                 Travel(a,a.Home,k,a.Wards is {Count:>0}?"携幼归家，早些安顿":a.Goal==4?"挂念故乡，动身回去":"游历已毕，动身回乡");return;
             case Aid:{
                 var b=Get(f.Patient);
@@ -131,7 +135,7 @@ public sealed partial class World {
                 Actor? contact=k==Visit?Get(f.Friend):null;
                 if(contact!=null&&SendLetter(a,contact,f))return;
                 int dest=k switch{Visit=>contact!=null?VisitSite(a,contact):-1,Explore=>f.Ruin,_=>Destination(a,true)};
-                if(dest<0||dest==a.Site||Next(a,dest)<0){WaitAfter(a,k,Inhibit.Road,"暂无可行道路，留在本地歇脚");return;}
+                if(dest<0||dest==a.Site||AvoidRoad(a,dest)||Next(a,dest)<0){WaitAfter(a,k,Inhibit.Road,"暂无可行道路，留在本地歇脚");return;}
                 if(k==Wander&&a.Site!=a.Home){
                     if(a.Journey==1)FactOf(a,Deed.Roam,"暂缓归期，转而云游");
                     a.Journey=2;a.Focus=dest;
@@ -158,11 +162,15 @@ public sealed partial class World {
                 if(tookSeat)React(a,$"明知{Who(f.Partner)}也在修行，我还是抢了这地方。");
                 else if(!f.MayDecline)Passing(a,a.Mood<0?"暂把心事搁下，静坐一阵。":
                     Leans(a,60320,Types[a.Type][0]=='E',a.Temper.Social)?"今日且静坐，明日再与同道相聚。":"此地清静，恰好凝神吐纳。");return;
-            default:Set(a,Rest,Month,"诸念暂息，稍后再作打算");return;
+            default:
+                if(!IdleActivity(a))Set(a,Rest,Month,"诸念暂息，稍后再作打算",waiting:true);
+                return;
         }
     }
     void WaitAfter(Actor a,Work k,Inhibit why,string text){
         Defer(a,k,why);Halt(a,text);
+        if(why is Inhibit.NoPartner or Inhibit.NoAlly or Inhibit.Road&&
+           k is Away or Wander or Visit or Talk or Invite&&IdleActivity(a))return;
         Passing(a,why switch{
             Inhibit.NoPartner=>"今日无人相谈，且把疑惑记下。",
             Inhibit.Refused=>"收徒讲究缘分，不急于这一时。",

@@ -150,7 +150,7 @@ public sealed partial class World {
             bool here=InConversation(p,other);
             if(!here&&!CanMessage(p,other.Site))return "传讯不及";
             var letter=FieldReport(p,other,here);
-            if(letter.Land==null&&letter.Mine==null&&letter.Market<0)return "尚无灵地、矿脉或集市见闻";
+            if(letter.Land==null&&letter.Mine==null&&letter.Survey==null&&letter.Market<0&&letter.Assembly==0)return "尚无灵地、矿脉、集市或募捐见闻";
             if(!here&&FieldMail.Contains(letter))return "这份见闻已在传递中";
             if(here)ReadField(letter);else FieldMail.Add(letter);
             FactOf(p,here?Deed.Meet:Deed.Counsel,(here?"当面":"传讯")+"告知"+other.Name+"山野见闻",other.Id,tag:FactTag.Routine);

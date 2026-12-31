@@ -15,8 +15,8 @@ static class WardrobeTests {
         Reject(()=>schema.Validate(new(schema.Default){["robeShare"]=101}),"invalid dress percentage rejected");
         {
             var shop=Fresh();var seller=shop.SpawnOnLand();var away=shop.SpawnOnLand(1);
-            var buyer=shop.SpawnOnLand();
-            while(shop.OutfitOf(buyer).Body!=shop.OutfitOf(seller).Body)buyer=shop.SpawnOnLand();
+            var buyer=shop.SpawnOnLand(1);
+            while(shop.OutfitOf(buyer).Body!=shop.OutfitOf(seller).Body)buyer=shop.SpawnOnLand(1);
             seller.Stones=0;buyer.Stones=400;away.Stones=400;
             const int n=12;
             string key=RobeKey(n);
@@ -33,8 +33,8 @@ static class WardrobeTests {
             List<RobeListing> robes=[];
             shop.ReadRobeMarket(AllMarkets,robes);
             var quote=robes.Single();
-            check(shop.RobePurchaseBlock(seller,quote)=="本人寄售"&&!shop.BuyRobeListing(away,quote)&&
-                shop.SetRobeListing(seller,n,100)==""&&!shop.BuyRobeListing(buyer,quote),"拒绝自买、异地和改价前报价");
+            check(shop.RobePurchaseBlock(seller,quote)=="本人寄售"&&seller.Site!=buyer.Site&&shop.RobePurchaseBlock(buyer,quote)==""&&
+                shop.SetRobeListing(seller,n,100)==""&&!shop.BuyRobeListing(buyer,quote),"允许同界异地，拒绝自买和改价前报价");
             check(shop.WearRobe(seller,n,2)&&seller.RobeAsks==null&&shop.WearRobe(seller,0)&&
                 shop.SetRobeListing(seller,n,120)=="","换穿撤单再上架");
             check(shop.SetConsignment(seller,false),"暂停寄售");shop.ReadRobeMarket(AllMarkets,robes);
@@ -44,7 +44,7 @@ static class WardrobeTests {
             quote=robes.Single();
             check(shop.BuyRobeListing(buyer,quote,4)&&!shop.BuyRobeListing(buyer,quote)&&seller.Robes==null&&
                 seller.RobeAsks==null&&seller.Stones==120&&buyer.Stones==280&&buyer.WornRobe==n&&buyer.RobeDye==4&&
-                shop.Sales.Count==0&&shop.Offers[key].Remaining==1,"闭阁后同地交割一次，原主收款，无复制，无宝阁扣货");
+                shop.Sales.Count==0&&shop.Offers[key].Remaining==1,"闭阁后同界异地交割一次，原主收款，无复制，无宝阁扣货");
             check(back.BuyRobeListing(back.Get(buyer.Id)!,quote,4)&&Storage.Hash(back)==Storage.Hash(shop),"读回后同价成交");
             shop.Advance(Month+1);back.Advance(Month+1);
             check(Storage.Hash(shop)==Storage.Hash(back),"交易后读档跨月续推一致");
@@ -55,16 +55,16 @@ static class WardrobeTests {
         {
             var local=Fresh(100);
             var buyer=local.SpawnOnLand();
-            var seller=local.SpawnOnLand();
-            while(local.OutfitOf(buyer).Body!=local.OutfitOf(seller).Body)seller=local.SpawnOnLand();
+            var seller=local.SpawnOnLand(1);
+            while(local.OutfitOf(buyer).Body!=local.OutfitOf(seller).Body)seller=local.SpawnOnLand(1);
             var look=Attire.Identity(local.Seed,buyer.BodyIdentity,local.Woman(buyer.Id));
             buyer.Stones=900;seller.Stones=0;
             local.SetTreasuryClosed(true);
             check(local.GiveRobe(seller,look.Favourite,0)&&local.WearRobe(seller,0)&&
-                local.SetRobeListing(seller,look.Favourite,199)=="","准备当地同款寄售");
+                local.SetRobeListing(seller,look.Favourite,199)=="","准备同界异地同款寄售");
             local.ConsiderRobe(buyer);
             check(buyer.WornRobe==look.Favourite&&buyer.RobeDye==look.Dye&&buyer.Stones==701&&
-                seller.Stones==199&&seller.Robes==null&&local.Sales.Count==0,"闭阁时修士可自主从同地买下合身且偏好的款式");
+                seller.Stones==199&&seller.Robes==null&&local.Sales.Count==0,"闭阁时修士可自主从本界另一地点买下合身且偏好的款式");
         }
         var w=Fresh();var p=w.SpawnOnLand();var q=w.SpawnOnLand(1);var other=w.SpawnOnLand();
         check(w.RobePrice==399&&w.People.All(a=>w.OutfitOf(a).Series=='S'&&a.Robes==null),"independent origins start plain");

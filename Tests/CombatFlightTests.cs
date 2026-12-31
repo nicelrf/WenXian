@@ -2,20 +2,16 @@ namespace WenXian.Sim;
 
 public sealed partial class World {
     internal static void CheckCombatFlight(Rules rules,Action<bool,string> check){
-        const int width=128,mid=64*width+20;
+        const int width=128,mid=64*width+20,wildStart=12*WildSide+20;
         World Map(bool hunting=false){
             Region Field(int i){
                 var cells=Enumerable.Repeat((byte)1,width*width).ToArray();
-                if(hunting){
-                    foreach(int n in new[]{0,1,2,79,80})
-                        cells[mid+n-6*width]=cells[mid+n+6*width]=(byte)Ground.Peak;
-                }
                 var land=Region.Generate(418,i,width,width,pixels:cells);
                 for(int k=0;k<land.Cells.Length;k++)land.SuppressedTrees.Add(k);
                 return land;
             }
             return new(418,0,rules,new(rules.Default){["visitors"]=0,["risk"]=0,["shopChance"]=0,
-                ["sectChance"]=0,["insight"]=0,["plunder"]=0,["artisanRate"]=0},[Field(0),Field(1)]);
+                ["sectChance"]=0,["insight"]=0,["plunder"]=0,["artisanRate"]=0},hunting?[Field(0)]:[Field(0),Field(1)],greatWild:hunting);
         }
         Actor Add(World w,int rank=2,int stage=2,int offset=0){
             var p=w.SpawnAt(0,mid+offset,new BirthPlan{Roots=1});
@@ -24,7 +20,11 @@ public sealed partial class World {
             p.Xp=w.Need(p)*(stage-1)/StageCount(rank);
             p.Stones=100;p.Until=Year;
             w.GiveSword(p);w.GiveBoat(p);
-            (p.X,p.Y)=w.Maps[0].Point(mid+offset);
+            if(w.Mountains is {} mountains){
+                mountains.Visits.Add(p.Id,new(){Origin=p.Site,Arrived=w.Tick});
+                p.Site=w.Locate(w.GreatWildMap,wildStart+offset);
+            }
+            (p.X,p.Y)=w.Maps[w.Area[p.Site]].Point(w.Cell(p.Site));
             p.FromX=p.ToX=p.X;p.FromY=p.ToY=p.Y;
             return p;
         }
@@ -40,9 +40,9 @@ public sealed partial class World {
             w.Advance(ticks);replay.Advance(ticks);
             check(Storage.Hash(replay)==Storage.Hash(w),why+"续推一致");
         }
-        WildBeast Monster(World w,Actor p,int offset,int map=0){
+        WildBeast Monster(World w,Actor p,int offset){
             var life=w.MountainLife!;
-            var b=new WildBeast{Mountain=true,MountainHome=mid+offset,Cell=mid+offset,From=mid+offset,Map=map,
+            var b=new WildBeast{Mountain=true,MountainHome=wildStart+offset,Cell=wildStart+offset,From=wildStart+offset,Map=w.GreatWildMap,
                 Id=MountainIdStart+(++life.Serial),Target=p.Id,Kind=8,Size=100,End=Year,NextStep=30,
                 Scout=new(){Team=-1,Seat=0,Focus=-1}};
             life.Beasts.Add(b);return b;
@@ -286,10 +286,10 @@ public sealed partial class World {
         }
         {
             var w=Map(hunting:true);var p=Add(w);w.Possess(p);
-            int dest=w.Locate(1,mid);
+            int dest=w.Locate(0,mid);
             var b=Monster(w,p,79);
             check(!w.CanFly(p,dest)&&w.ToggleFlight(Way.Escape)==w.CombatFlightHint,"猎妖相距 79 格，遁空跨界和自由飞行均受限");
-            b.From=b.Cell=mid+80;
+            b.From=b.Cell=wildStart+80;
             check(w.CanFly(p,dest)&&!w.CombatFlightBlocked(p),"最近敌人恰在 80 格，允许跨界");
             var other=Monster(w,p,1);
             check(w.CombatFlightBlocked(p),"远敌在八十格外，另有近敌时仍不能飞");
@@ -297,7 +297,11 @@ public sealed partial class World {
             w.Apply(rules,new(w.Config){["combatFlightGap"]=81});
             check(w.CombatFlightBlocked(p),"修改距离即时生效");
             w.Apply(rules,new(w.Config){["combatFlightGap"]=80});
-            Monster(w,p,2,1);
+            // An enemy in the mountain realm must not ground a traveler on a human map.
+            var traveler=w.SpawnAt(0,mid);w.GiveBoat(traveler);
+            var remote=Monster(w,traveler,2);
+            check(!w.CombatFlightBlocked(traveler),"人界修士不受界外妖兽锁定");
+            remote.Target=0;
             check(w.ToggleFlight(Way.Boat)==null,"正好八十格可乘舟，不计旁观妖兽与异界目标");
             Replay(w,2,"八十格起飞");
         }

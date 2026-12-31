@@ -197,6 +197,6 @@ public sealed partial class World {
                 "在"+Place(d.Site)+(meditate?"静修，等候":"等候")+Who(d.Peer)+"赴约");
             return true;
         }
-        return Chance(PersonalChance(90,a,Keep))&&Go(a,d.Site,"赴与"+Who(d.Peer)+"的再会之约");
+        return (a.Mind.Bias[(int)Keep]==1||Chance(PersonalChance(90,a,Keep)))&&Go(a,d.Site,"赴与"+Who(d.Peer)+"的再会之约");
     }
 }

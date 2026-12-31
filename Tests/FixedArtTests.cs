@@ -78,8 +78,13 @@ public sealed partial class World {
         check(starter.Holders==1&&learner.Studying(starter.Id)?.Spent==w.I("lesson")*Month&&
             Storage.Hash(w)==Storage.Hash(replay),"私授过程可存读续推，面授后继续自修");
         learner.Shop.Next=teacher.Shop.Next=20*Year;
-        if(teacher.Moving)w.HaltOnRoad(teacher);
-        if(learner.Moving)w.HaltOnRoad(learner);
+        // The lesson may be followed immediately by a flight. Land at the actual foot
+        // before fixing the next study interval, including the flight's first tick.
+        foreach(var p in new[]{teacher,learner})if(p.Moving){
+            var foot=w.MotionAt(p);int cell=w.Maps[0].CellAt(foot.X,foot.Y);
+            w.StandAtFoot(p,0,cell,foot);
+            w.CancelControlTrip(p);
+        }
         w.Set(learner,Work.Rest,20*Year,"自行温习");w.Set(teacher,Work.Rest,20*Year,"歇息");lower.Until=20*Year;
         w.Advance(Year-w.I("lesson")*Month);
         check(starter.Lineage[^1].Kind==Succession.Lesson&&starter.Holders==2,"初悟累计满一年才入谱");

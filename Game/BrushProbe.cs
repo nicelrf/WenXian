@@ -9,6 +9,25 @@ public partial class Main
     // Input is in viewport coordinates. Exercise a second map and a
     // populated world so that a wrong preview target is immediately visible.
     int riverCount,brushInitialLand;
+    void CheckFieldPages(Region map,string stage){
+        // Read the actual uploaded layers. Compare the valid rows, including
+        // gutters, against a fresh full-map encode, not the preview buffers.
+        using var reference=PrepareField(CaptureField(map));
+        int width=reference.GetWidth(),height=reference.GetHeight();
+        var bytes=reference.GetData();
+        int layer=0;
+        for(int y=0;y<height;y+=FieldSide)for(int x=0;x<width;x+=FieldSide){
+            using var page=fieldTexture!.GetLayerData(layer++);
+            var pixels=page.GetData();
+            int left=Math.Max(x-1,0),right=Math.Min(width,x+FieldSide+1);
+            for(int row=Math.Max(y-1,0);row<Math.Min(height,y+FieldSide+1);row++){
+                int offset=(row-y+1)*PageSize+left-x+1;
+                if(!bytes.AsSpan(4*(row*width+left),4*(right-left)).SequenceEqual(pixels.AsSpan(4*offset,4*(right-left))))
+                    throw new InvalidDataException($"field mismatch {stage} page {layer-1} row {row}");
+            }
+        }
+        Expect(layer==fieldTexture!.GetLayers(),$"{stage}: {layer} GPU pages match a full encode");
+    }
     void BrushTest(){
         if(++captureFrame%5!=0)return;
         try{
@@ -109,8 +128,10 @@ public partial class Main
                     Drag(new(460,450),new(980,450));break;
                 case 30:
                     Expect(terrainBrush!.Changed>60000,"large stroke on generated terrain");
+                    CheckFieldPages(terrainBrush.Draft,"cross-page");
                     Snapshot("large");Control(Key.Z);Press(Key.Escape);break;
                 case 31:
+                    CheckFieldPages(m,"discard");
                     Expect(view==Page.Game&&m.Revision==0&&m.Habitable==brushInitialLand,"large preview undone without touching world");
                     const int hubCell=499*999+499;
                     var populated=Region.Generate(418,0,999,999,25);
@@ -130,7 +151,7 @@ public partial class Main
                     Press(Key.Escape);break;
                 case 35:
                     Expect(view==Page.Game&&world.People.Count==10000&&m.Revision==0,"preserve all actors after closing brush");
-                    if(!OS.GetCmdlineUserArgs().Contains("--brush-large"))goto case 40;
+                    if(!OS.GetCmdlineUserArgs().Contains("--brush-large"))goto case 41;
                     var giant=Region.Generate(418,0,5000,5000,25,forest:0);
                     brushInitialLand=giant.Habitable;
                     world=new World(418,0,rules,maps:[giant]);EnterWorld();Speed(0);
@@ -143,20 +164,25 @@ public partial class Main
                         "129-cell tip on 5000 square keeps original intact");
                     break;
                 case 37:
+                    CheckFieldPages(terrainBrush!.Draft,"giant draw");
                     Snapshot("giant-draft");Control(Key.Z);
                     Expect(terrainBrush!.Changed==0&&terrainBrush.Draft.Cells.SequenceEqual(m.Cells),"giant undo");
-                    Control(Key.Y);break;
+                    break;
                 case 38:
+                    CheckFieldPages(terrainBrush!.Draft,"giant undo");
+                    Control(Key.Y);break;
+                case 39:
+                    CheckFieldPages(terrainBrush!.Draft,"giant redo");
                     Expect(terrainBrush!.Changed==riverCount&&terrainBrush.Draft.Cells.Count(k=>k==2)==riverCount,"giant redo");
                     Click(1335,49);break;
-                case 39:
+                case 40:
                     Expect(view==Page.Game&&m.Revision==1&&m.Cells.Count(k=>k==2)==riverCount,"giant commit");
                     var copy=Storage.Decode(Storage.Encode(world),rules);
                     Expect(copy.Maps[0].Cells.SequenceEqual(m.Cells),"giant edited terrain roundtrip");
                     world.Advance(World.Month);copy.Advance(World.Month);
                     Expect(Storage.Hash(world)==Storage.Hash(copy),"giant edited world deterministic continuation");
                     break;
-                case 40:
+                case 41:
                     GD.Print("BRUSH COMPLETE");running=false;GetTree().Quit();break;
             }
             QueueRedraw();

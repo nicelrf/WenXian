@@ -40,8 +40,8 @@ public sealed class TreeLayout {
         return (p.X+sx*(wide?20:8),p.Y+sy*(wide?4:10));
     }
     public bool TryGet(int cell,out TreeRoot root)=>TryGet(cell,out root,true);
-    internal bool TryCollisionRoot(int cell,out TreeRoot root)=>TryGet(cell,out root,false);
-    bool TryGet(int cell,out TreeRoot root,bool species){
+    internal bool TryCollisionRoot(int cell,out TreeRoot root,bool ignoreFelling=false)=>TryGet(cell,out root,false,ignoreFelling);
+    bool TryGet(int cell,out TreeRoot root,bool species,bool ignoreFelling=false){
         root=default;
         if(!m.OpenGround(cell))return false;
         if(garden.TryGetValue(cell,out var planted)){
@@ -51,7 +51,8 @@ public sealed class TreeLayout {
         uint h=Mix(cell,m.Seed);
         int tile=m.Cells[cell];
         if(tile==(byte)Ground.Valley||tile==1&&h%17!=0)return false;
-        if(clear.Contains(cell)||reserved.Contains(cell)||m.SuppressedTrees.Contains(cell))return false;
+        if(clear.Contains(cell)||reserved.Contains(cell)||m.SuppressedTrees.Contains(cell)||
+            !ignoreFelling&&m.FelledTrees?.ContainsKey(cell)==true)return false;
         int width=m.Width,x=cell%width;
         bool shore=x>0&&m.Cells[cell-1]==0||x<width-1&&m.Cells[cell+1]==0||
             cell>=width&&m.Cells[cell-width]==0||cell+width<m.Cells.Length&&m.Cells[cell+width]==0;

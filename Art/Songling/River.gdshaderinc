@@ -56,13 +56,13 @@ vec3 pool_color(vec2 p,float edge,float depth,float light,vec4 patch,vec4 grit,f
 }
 void fragment(){
     vec2 world=(UV-.5)*view_size/scale+eye;
-    vec2 dim=vec2(textureSize(field,0));
+    vec2 dim=field_dim;
     vec2 grid=grid_at(world,dim);
     vec2 tex=world/vec2(512.,256.);
     float detail=smoothstep(.085,.54,scale);
     vec2 bend=meander(world)*detail;
     vec2 at_bank=grid+bend;
-    vec4 land=texture(field,at_bank/dim);
+    vec4 land=field_at(at_bank);
     // Field B rises by 32/255 per cell. If any of the 3x3 contour taps
     // touches land, the bilinear distance is at most three cells. Beyond
     // four, skip the four contour fetches and the unbent tile lookup.
@@ -112,8 +112,8 @@ void fragment(){
     }else{
         float grove=smoothstep(.19,.84,land.g+.13*m);
         ivec2 tile=ivec2(clamp(floor(grid),vec2(0.),dim-vec2(1.)));
-        float valley_tile=texelFetch(field,tile,0).a;
-        float bed_edge=texture(field,(grid+.72*bend)/dim).a;
+        float valley_tile=field_at(vec2(tile)+.5).a;
+        float bed_edge=field_at(grid+.72*bend).a;
         float bed=mix(land.a,mix(smoothstep(.07,.93,bed_edge+.20*patch.b+.09*rockgrain.r),valley_tile,.10),detail);
         // Peak and valley share a continuous stone base. Interpolating only G
         // at the foot of a cliff would turn the boundary into a strip of forest.
@@ -122,7 +122,7 @@ void fragment(){
         // Raised rock shoulders catch the light. The damp foot and the
         // lower part of the slope deepen towards the centre of the pass.
         if(bed>0.){
-            float shoulder=texture(field,(at_bank-vec2(.79,.51))/dim).g;
+            float shoulder=field_at(at_bank-vec2(.79,.51)).g;
             float shade=smoothstep(.66,1.,shoulder+.09*patch.b);
             // Vary sediment beds across broad valley floors. Blend only along
             // irregular seams so individual rocks retain their relief at 4x.
@@ -145,8 +145,8 @@ void fragment(){
         if(detail<1.){
             // Keep relief legible once individual trees and peaks are tiny.
             vec2 lightstep=vec2(1.31,.41);
-            float sun=texture(field,(grid+lightstep)/dim).g;
-            float shade=texture(field,(grid-lightstep)/dim).g;
+            float sun=field_at(grid+lightstep).g;
+            float shade=field_at(grid-lightstep).g;
             float canopy=smoothstep(.16,.77,land.g);
             float stone=rock;
             float tint=flecks(plane/295.).a+.58*sky;

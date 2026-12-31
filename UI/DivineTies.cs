@@ -26,11 +26,21 @@ public partial class Main {
         if((index+1)*per<choices.Length)Btn(337,690,74,36,"下页",()=>index++);
     }
     bool DrawDivineBonds(Actor p){
-        if(world.People.Count<2){DivineHeading(125,268,"尚无他人","世界里有第二位修士后即可调整双向关系。");return false;}
+        if(world.People.Count<2){DivineHeading(125,268,"尚无他人","与另一位修士当面交谈相识后，可调整双向关系。");return false;}
         DivineList("选择另一位修士",world.People.Where(a=>a!=p).Select(a=>(a.Id,$"{a.Name}  ·  {Ranks[a.Rank]}  ·  {a.Id}")),divinePeer,id=>divinePeer=id);
         if(world.Get(divinePeer) is not {} q)return false;
         var kind=p.Teacher==q.Id?"师父":q.Teacher==p.Id?"弟子":p.Family?.Mate==q.Id?"道侣":world.Related(p.Id,q.Id)?"亲族":
             world.IsCloseFriend(p,q.Id)?"挚友":p.Beloved==q.Id?"倾慕之人":p.KnowsPerson(q.Id)?"相识":p.Heard?.ContainsKey(q.Id)==true?"听说过":"尚未相识";
+        if(!p.KnowsPerson(q.Id)||!q.KnowsPerson(p.Id)){
+            DivineHeading(468,260,p.Name+" 与 "+q.Name+"    ·    "+kind,
+                $"{world.RealmName(q)}  ·  {q.Age(world.Tick)} 岁  ·  {world.Place(q.Site)}",850);
+            DivineHeading(468,360,"尚未当面相识","两人当面交谈后，才能调整好感、信任，或指定师承与姻缘。",842);
+            T(470,445,"可附身其中一人，走近对方后按 J 交往。",17,mute,820);
+            if(p.Teacher==q.Id||q.Teacher==p.Id)Tie(469,518,"解除师承",DivineTie.Unbind);
+            if(p.Beloved==q.Id)Tie(683,518,"放下倾慕",DivineTie.ClearAdmiration);
+            if(p.Family?.Mate==q.Id)Tie(897,518,"解除姻缘",DivineTie.Unpair);
+            return false;
+        }
         DivineHeading(468,260,p.Name+" 与 "+q.Name+"    ·    "+kind,$"{world.RealmName(q)}  ·  {q.Age(world.Tick)} 岁  ·  {world.Place(q.Site)}  ·  好感、信任可各自填写 −100 至 100。",850);
         T(470,349,p.Name+" → "+q.Name,18,ink,315);
         DivineInput("好感",803,323,227,92);DivineInput("信任",1065,323,233,92);

@@ -280,13 +280,16 @@ public partial class Main {
         Modal("天下宗门",world.Wild?"筑基后可开宗。一千灵石可建大殿、库房和弟子房。点宗名查看营建、居所与公产。":
             "筑基后可在合适的地界开宗。大殿落成时获赠库房，点宗名查看营建进度与公产。");
         var p=world.Get(selected);
-        if(p!=null&&world.CanFound(p))Btn(817,100,289,38,"指引"+p.Name+"在此开宗",()=>{
+        if(p!=null&&world.Wild&&world.CanArrangeFounding(p))Btn(817,100,289,38,"指引"+p.Name+"筹建宗门",()=>{
+            if(world.ArrangeFounding(p) is {} fund){OpenFoundingDetail(fund);Notice("已选定山门，择地举办募捐大会");}
+        },1);
+        else if(p!=null&&!world.Wild&&world.CanFound(p))Btn(817,100,289,38,"指引"+p.Name+"在此开宗",()=>{
             if(world.FoundSect(p)){index=0;OpenSect(world.Leads(p)!);Notice(world.Wild?"开宗礼成，大殿、库房与弟子房已建成":"开宗礼成，宗门大殿已动工");}
         },1);
         if(world.Wild)Btn(437,199,193,38,"宗门风云    F8",()=>OpenDynasty(),1);
         T(257,227,$"在世  {world.Sects.Count} 宗",22,jade,-1,0,true);
         T(1174,227,"选中修士，再进入山门，可安排入门与任职",16,mute,605,2);
-        if(world.Sects.Count==0)T(720,431,"暂无宗门。选中灵石足够的筑基修士，在合适空地开宗。",20,mute,866,1);
+        if(world.Sects.Count==0)T(720,431,"暂无宗门。选中筑基及以上散修，在合适空地筹建宗门。",20,mute,866,1);
         Pager(world.Sects.Count,5,720,755);
         int y=253;
         foreach(var s in world.Sects.Values.OrderByDescending(s=>s.Founded).Skip(index*5).Take(5)){
@@ -305,7 +308,7 @@ public partial class Main {
             T(561,y+29,leader==null? "宗主空缺":"宗主  "+leader.Name,18,leader==null?red:jade,173);
             T(561,y+61,leader==null?"开山  "+world.Who(s.Founder):world.RealmName(leader),15,mute,173);
             T(750,y+29,$"长老 {(s.WildCourt?s.Elders.Count:s.Used(Hall.Elder))}   弟子 {s.Disciples}",18,ink,194);
-            T(750,y+61,s.SiteWork!=null?BuildStatus(s):s.Declining?"大殿被毁":s.Broken?"山路已断":s.Next is {} k?"待建  "+Sect.Title(k):$"已建 {s.Buildings.Count} 栋",15,s.Declining||s.Broken?red:mute,192);
+            T(750,y+61,s.SiteWork!=null?BuildStatus(s):s.Declining?"大殿被毁":s.Broken?"山路已断":world.NextConstruction(s) is {} k?"待建  "+Sect.Title(k):$"已建 {s.Buildings.Count} 栋",15,s.Declining||s.Broken?red:mute,192);
             Btn(975,y+15,175,44,"定位山门",()=>ShowCompound(s));
             Line(257,y+85,921,line);y+=97;
         }

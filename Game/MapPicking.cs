@@ -67,6 +67,10 @@ public partial class Main {
             if(!OverMeetGround(pointer))return false;
             OpenMeet(current);return true;
         }
+        if(p.MeetProp==3){
+            if(world.Funds.Find(f=>f.Assembly?.Site==p.AssemblySite) is {} fund)OpenFoundingDetail(fund);
+            return true;
+        }
         if(p.MeetProp!=0){OpenMeet(current);return true;}
         if(p.Mark is {} mark){
             if(mark.War==0)OpenRealm();

@@ -25,7 +25,11 @@ public partial class Main {
                     world=new World(seed,0,rules,maps:[Region.Generate(seed,0,128,128)]);
                     EnterWorld();Speed(0);
                     p=SpawnForPanel(new BirthPlan{Name="柳长风"});
-                    SpawnForPanel(new BirthPlan{Name="温照月"});
+                    var peer=SpawnForPanel(new BirthPlan{Name="温照月"});
+                    Expect(world.BeginTalk(p,peer,1),"二人当面论道");
+                    world.Advance(1);
+                    Expect(p.KnowsPerson(peer.Id)&&peer.KnowsPerson(p.Id),"论道后双方已相识");
+                    SpawnForPanel(new BirthPlan{Name="莫知遥"});
                     Select(p.Id);toastLife=0;
                     CheckCaptureMap("divine-editor");
                     break;
@@ -89,7 +93,16 @@ public partial class Main {
                 case 23:Click(1232,811);break;
                 case 24:Expect(view==Page.Confirm,"心性修改需确认");Click(930,535);break;
                 case 25:Expect(divineSuccess,"附身本人心性已应用 "+divineMessage);Click(1148,181);break;
-                case 26:Fill(947,342,"25");break;
+                case 26:
+                    Expect(divinePeer==2,"编辑器优先选取相识之人");
+                    Click(238,396);probeStep=40;break;
+                case 41:
+                    Expect(divinePeer==3&&!p.KnowsPerson(3)&&!hits.Any(h=>h.r.HasPoint(new Vector2(1232,811))),
+                        "未相识时提示先交谈，不显示应用按钮");
+                    Snapshot("unacquainted");Click(238,350);break;
+                case 42:
+                    Expect(divinePeer==2,"可重新选择已相识的修士");
+                    Fill(947,342,"25");probeStep=26;break;
                 case 27:Click(1232,811);break;
                 case 28:Expect(view==Page.Confirm,"好感修改需确认");Click(930,535);break;
                 case 29:

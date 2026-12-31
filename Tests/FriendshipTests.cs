@@ -41,7 +41,7 @@ public sealed partial class World {
         check(!w.IsCloseFriend(a,master.Id)&&!w.IsCloseFriend(master,a.Id)&&!w.IsCloseFriend(a,pupil.Id)&&
             !pupil.History.Any(e=>e.Type==Deed.Ally),"master and classmates excluded after an actual meeting at full affection");
         w=New();a=w.SpawnOnLand();b=w.SpawnOnLand();
-        for(int i=0;i<FriendsAfter;i++){w.MeetChild(a,b);w.MeetChild(b,a);}
+        for(int i=0;i<FriendsAfter;i++)w.MeetChild(a,b);
         check(!w.IsCloseFriend(a,b.Id)&&!PastOf(a).With(b.Id).Ally,"childhood friendship has its own meaning");
         Pair(a,b,86);w.Social(a,b,true);
         check(w.IsCloseFriend(a,b.Id)&&PastOf(a).With(b.Id).Ally&&a.History.Count(e=>e.Type==Deed.Ally)==2,"a later visit may turn playmates into close friends");
@@ -117,7 +117,7 @@ public sealed partial class World {
         d.Reactions.Add(d.Reactions[0]);
         check(Rejected(()=>Round(w)),"duplicate reactions rejected on load");
         (w,a,b,c,d)=Triangle("ESTJ");
-        a.Until=1;w.Advance(1);check(d.Reactions==null,"ordinary decisions cannot spy on friends");w.TellFriendship(a,b);
+        a.ReconsiderRoad=true;a.Until=1;w.Advance(1);check(d.Reactions==null,"ordinary decisions cannot spy on friends");w.TellFriendship(a,b);
         check(d.Reactions?.Count==1&&a.Affinity(b.Id)==88&&!w.IsCloseFriend(a,b.Id)&&b.Affinity(a.Id)==100,"a friend's disclosure changes 100 to 88 on one side");
         a.Links[b.Id].Like=100;
         var restored=Round(w);restored.Reconsider(restored.Get(a.Id)!);

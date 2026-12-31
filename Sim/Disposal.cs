@@ -103,7 +103,13 @@ public sealed partial class World {
             bool other=(boat?p.Sword:p.Boat)>0;
             bool prefer=p.PreferBoat==boat;
             int use=(p.Rank>=2?-28:26)+(p.Goal==1?15:0)+(away?20:0)+(prefer?6:-6)-(other&&!prefer?24:0);
-            return Decide(count+incoming,use,40,away?"还要赶路":"留作代步",p.Rank>=2?"已能自行遁空":"另有代步法器");
+            var result=Decide(count+incoming,use,40,away?"还要赶路":"留作代步",p.Rank>=2?"已能自行遁空":"另有代步法器");
+            if(result.Kept==0&&result.Count>0){
+                if((p.Moving||p.Pilot!=null)&&p.Mode==(boat?Way.Boat:Way.Sword))
+                    return new(result.Count,1,"行程中正在使用");
+                if(p.CrossingGoal!=null)return new(result.Count,1,"留作渡海");
+            }
+            return result;
         }
         public Holding Copies(int id,int count){
             var f=w.Laws[id];
@@ -126,6 +132,7 @@ public sealed partial class World {
         public bool WantsDose=>p.Rank==0&&!p.Refining&&p.End>w.Tick+w.RefiningTicks;
         public int FundsForGoods(){
             int budget=FundsForCare();
+            if(TravelReserve(p)>0)budget=Math.Min(budget,p.Available-TravelReserve(p));
             int housing=w.HousingBill(p);
             // Save the first home payment before optional purchases. A small
             // working allowance remains until the full price is in hand.

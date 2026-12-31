@@ -35,17 +35,17 @@ static class WorldSizeTests
         var leader=w.SpawnAt(count-1,home.FindLand(home.Cells.Length/2),new BirthPlan{Roots=1});leader.Stones=1000;int seat=leader.Site;
         w.Promote(leader,true);leader.Until=10*World.Year;
         check(w.FoundSect(leader),"found sect");
-        w.Sects[seat].Stones=50000;w.Advance(14*World.Month);
+        w.Sects[seat].Stones=w.I("courtFloor");w.Advance(14*World.Month);
         var houses=w.Sects[seat].Buildings;
-        check(houses.Count==15&&houses.Select(b=>b.Cell(home,seat)).Distinct().Count()==15&&
-            houses.All(b=>w.Sects[seat].Land.Contains(b.Cell(home,seat))),"15 distinct building plots");
+        check(houses.Count==3&&houses.Select(b=>b.Cell(home,seat)).Distinct().Count()==3&&
+            houses.All(b=>w.Sects[seat].Land.Contains(b.Cell(home,seat))),"three distinct founding plots without spare funds");
         Measure("settlement and simulation");
         var data=Storage.Encode(w);
         Measure($"save {data.Length} bytes");
         var next=Storage.Decode(data,rules);
         Measure("load");
         check(next.Maps.Zip(w.Maps).All(t=>t.First.Cells.SequenceEqual(t.Second.Cells)&&
-            t.First.Habitable==t.Second.Habitable)&&next.Sects[seat].Buildings.Count==15,
+            t.First.Habitable==t.Second.Habitable)&&next.Sects[seat].Buildings.Count==3,
             "exact terrain and buildings after load");
         w.Advance(World.Month);next.Advance(World.Month);
         check(Storage.Hash(w)==Storage.Hash(next),"deterministic continuation");

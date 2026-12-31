@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace WenXian.Sim;
 
-public enum ProduceKind { Iron, Sand, Trail, Reed, Bark, Pine, Moss, Grass, PoorIron, PoorHide, PoorPaper, PoorInk, Brush }
+public enum ProduceKind { Iron, Sand, Trail, Reed, Bark, Pine, Moss, Grass, PoorIron, PoorHide, PoorPaper, PoorInk, Brush, Timber }
 
 public readonly record struct ProduceSpot(int Map,int Cell,ProduceKind Kind,long Ripe,int Months,int Yield,
     string Habitat,int Distance2,long Seen=0){
@@ -35,6 +35,19 @@ internal struct LandHabitat {
 }
 public sealed partial class Region {
     internal LandHabitat LocalHabitat(int cell)=>habitats[Island(cell)];
+    // Island() can flood a previously undiscovered landmass. Only read
+    // patches whose open cells have already been indexed by the owner.
+    internal bool HabitatReady(int center,int radius){
+        if(islands==null)return false;
+        int x=center%Width,y=center/Width;
+        int left=Math.Max(0,x-radius),right=Math.Min(Width-1,x+radius);
+        for(int row=Math.Max(0,y-radius);row<=Math.Min(Height-1,y+radius);row++){
+            int end=row*Width+right;
+            for(int k=row*Width+left;k<=end;k++)
+                if(islands[k]==0&&IsOpen(Cells[k]))return false;
+        }
+        return true;
+    }
 }
 
 public sealed partial class World {
@@ -43,7 +56,8 @@ public sealed partial class World {
         (1,"兽径","循迹取皮",2,6),(2,"青苇荡","割苇抄纸",6,6),(2,"楮树林","剥楮抄纸",4,9),
         (3,"松林","烧烟制墨",2,9),(3,"岩阴墨苔","刮苔研墨",1,9),(2,"长草坡","沤草造纸",2,9),
         (0,"含铁砂土","筛土炼铁",1,18),(1,"凡兽足迹","循迹小猎",1,6),
-        (2,"草木纤维","捣浆抄纸",2,9),(3,"草木炭烟","收烟制墨",1,9),(4,"就地扎笔","选毫扎笔",1,0)
+        (2,"草木纤维","捣浆抄纸",2,9),(3,"草木炭烟","收烟制墨",1,9),(4,"就地扎笔","选毫扎笔",1,0),
+        (-1,"林木","伐木",TimberPerTree,0)
     ];
     const int ProduceBlock=3;
     public SortedDictionary<long,long> ProduceRegrowth=new();

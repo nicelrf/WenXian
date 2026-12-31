@@ -1,6 +1,7 @@
 using Godot;
 using WenXian.Sim;
 using Drug=WenXian.Sim.Medicine;
+using V=Godot.Vector2;
 
 namespace WenXian.Game;
 public partial class Main {
@@ -53,7 +54,7 @@ public partial class Main {
         var p=world.Get(produceOwner);
         var m=world.Maps[produceMap];
         bool local=p!=null&&world.OnMap(p)==produceMap&&p.CrossingId==0&&world.ActualCell(p)>=0;
-        if(local&&!p!.Moving)world.ReadMarket(p,produceQuotes);else produceQuotes.Clear();
+        if(local&&world.MarketOf(p!)>=0)world.ReadMarket(p!,produceQuotes);else produceQuotes.Clear();
         string basis=p==null?"以视野中心为准":local?$"{p.Name}所知 · 神识内 {world.ProduceRange(p)} 里及旧闻":p.Name+"在途，抵达后方可采制";
         Modal("山野物产",m.Name+"    /    "+basis+"    /    "+Lore.Date(world.Tick),115,45,1210,808);
         Btn(868,71,145,36,"山野妖兽",()=>OpenField(6));
@@ -62,10 +63,50 @@ public partial class Main {
             if(showResources&&p!=null&&local)Select(p.Id,true,!world.IsPossessed(p));
         },showResources?1:0);
         ProduceAside(p);
-        ArchiveTab(465,174,259,46,"寻产地",()=>{index=sub=0;},sub==0,20);
-        ArchiveTab(744,174,259,46,"物产志",()=>{sub=1;index=0;},sub==1,20);
-        ArchiveTab(1023,174,259,46,"药庐   U",()=>OpenMedicine(p),false,20);
-        if(sub==1)ProduceGuide(p);else ProduceSpots(p,m,local);
+        ArchiveTab(465,174,194,46,"寻产地",()=>{index=sub=0;},sub==0,20);
+        ArchiveTab(672,174,194,46,"物产志",()=>{sub=1;index=0;},sub==1,20);
+        ArchiveTab(879,174,194,46,"伐木",()=>{sub=2;index=0;},sub==2,20);
+        ArchiveTab(1086,174,196,46,"药庐   U",()=>OpenMedicine(p),false,20);
+        if(sub==1)ProduceGuide(p);else if(sub==2)LoggingPanel(p,m,local);else ProduceSpots(p,m,local);
+    }
+    readonly List<int> loggingRows=[];
+    void LoggingPanel(Actor? p,Region m,bool local){
+        var growth=world.ForestGrowthMonths;
+        T(468,257,$"每株木料 {World.TimberPerTree} 根，{growth.Min}–{growth.Max} 个月后耗山林资源 1 份补生，缺则顺延。",17,mute,550);
+        if(p!=null)T(1276,257,$"随身木料 {p.Bag.Timber:N0} 根",17,jade,235,2);
+        if(!local&&p!=null){T(870,444,"请先在本界陆地停步",22,ink,680,1,true);return;}
+        int center=p==null?HerbCenter(m,camera):world.ActualCell(p);
+        int radius=p==null?16:world.ProduceRange(p);
+        loggingRows.Clear();
+        foreach(var (lo,hi) in TerrainBrush.Rows(m,center,radius))for(int cell=lo;cell<=hi;cell++){
+            if(m.DistanceSquared(center,cell)<=radius*radius&&world.LoggingTree(produceMap,cell,out _))loggingRows.Add(cell);
+        }
+        if(loggingRows.Count==0){T(870,444,"附近没有可伐的林木",22,ink,680,1,true);return;}
+        loggingRows.Sort((a,b)=>{
+            int cmp=m.DistanceSquared(center,a).CompareTo(m.DistanceSquared(center,b));
+            return cmp!=0?cmp:a.CompareTo(b);
+        });
+        Pager(loggingRows.Count,6,1138,774);
+        int y=286;
+        foreach(int cell in loggingRows.Skip(index*6).Take(6)){
+            ItemIcon("木料",495,y+34,52);
+            bool reachable=p!=null&&m.Connected(center,cell);
+            T(536,y+28,$"野生林木  ({cell%m.Width}, {cell/m.Width})",19,ink,268,0,true);
+            T(536,y+54,$"距 {Math.Sqrt(m.DistanceSquared(center,cell)):0.#} 里",15,mute,260);
+            if(p?.ProduceWork is {Kind:ProduceKind.Timber} job&&job.Cell==cell)
+                T(816,y+36,"正在伐木",17,jade,200);
+            else if(p?.ProduceTrip is {Kind:ProduceKind.Timber} trip&&world.Cell(trip.Site)==cell)
+                T(816,y+36,"正在前往",17,jade,200);
+            else if(p!=null)T(816,y+36,reachable?"可步行":"陆路不通",17,reachable?jade:mute,200);
+            Btn(1058,y+16,88,40,"定位",()=>{
+                Open(Page.Game);following=0;current=produceMap;zoom=2.4f;
+                camera=MapPoint(m,cell)+V.Right*(Inspecting?TrackOffset/zoom:0);
+            });
+            if(p is {Child:false,ProduceWork:null,ProduceTrip:null}&&reachable)
+                Btn(1156,y+16,126,40,"前往伐木",()=>ProduceAction(p,world.CutTree(p,produceMap,cell),"伐木"),1);
+            Line(463,y+74,825,line);y+=78;
+        }
+        T(466,798,"宗门至少保留半数成树。木料可入库，用于扩建或重建。",16,mute,620);
     }
     void ProduceAside(Actor? p){
         ArchiveNight(146,177,289,644,true);
@@ -95,7 +136,7 @@ public partial class Main {
         if(job!=null)Bar(168,261,241,(float)(world.Tick-job.Start)/Math.Max(1,job.Due-job.Start),jade);
         else Line(168,263,243,new Color(jade,.35f));
         T(166,292,"用料",15,mute);T(297,292,"随身",15,mute,69,2);
-        T(416,292,"当地挂单",15,mute,115,2);
+        T(416,292,"本界挂单",15,mute,115,2);
         for(int i=0;i<5;i++){
             int k=i,top=304+i*51;
             bool selected=sub==0&&k==produceChoice;
@@ -106,7 +147,7 @@ public partial class Main {
             var stock=MaterialStock(p,k);
             T(298,top+30,stock.Count.ToString("N0"),16,jade,63,2);
             T(416,top+30,QuoteText(k),15,mute,111,2);
-            if(hot)Hint(MaterialName(k),MaterialIntent(p,stock)+materialGuide[k].Source+"\n挂单列出他人可售数量 × 单价，赶路时不显示。");
+            if(hot)Hint(MaterialName(k),MaterialIntent(p,stock)+materialGuide[k].Source+"\n本界挂单列出他人可售数量 × 单价。");
         }
         T(167,593,"备料",18,jade,75,0,true);
         T(414,593,world.TreasuryClosed?"宝阁已关闭":"宝阁已开",15,mute,155,2);
@@ -196,7 +237,7 @@ public partial class Main {
             Paragraph(645,y+52,info.Source,15,30,2,mute,5);
             if(p!=null&&ProfileHover(462,y,664,82)){
                 int saved=k<5?0:world.DoseReserve(p,k-5);
-                Hint(MaterialName(k),$"囊中 {stock.Count}"+(saved>0?$" · 留药所需 {saved}":"")+"\n"+MaterialIntent(p,stock)+"当地挂单  "+QuoteText(k)+"\n"+info.Source);
+                Hint(MaterialName(k),$"囊中 {stock.Count}"+(saved>0?$" · 留药所需 {saved}":"")+"\n"+MaterialIntent(p,stock)+"本界挂单  "+QuoteText(k)+"\n"+info.Source);
             }
             if(k<4)Btn(1137,y+21,140,40,"寻找产地",()=>PickMaterial(k));
             else if(k==4&&p is {Child:false,ProduceWork:null,ProduceTrip:null})Btn(1137,y+21,140,40,p.Bag.Brushes==0?"自制符笔":"已有符笔",()=>MakeProduceBrush(p));

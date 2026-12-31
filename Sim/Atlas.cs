@@ -28,20 +28,29 @@ public sealed partial class World
         arrivalText.Clear();
     }
 
-    public void BuildAtlas(){
+    public void BuildAtlas()=>BuildAtlas(false);
+    void BuildAtlas(bool creating){
         if(HumanMaps is <1 or >5||IsGreatWild(StartMap)||(uint)StartMap>=Maps.Length||Maps.Any(m=>!m.Wild))
             throw new InvalidDataException("请创建 1 至 5 张地图并指定唯一开局地图");
         if(Bearings.Length!=Maps.Length||Bearings[0]!=0||Bearings.Any(b=>b<0||b>8)||Bearings.Distinct().Count()!=Maps.Length)
             throw new InvalidDataException("大地图方位重复或超出八方");
         foreach(var m in Maps){
             m.PrepareTerrain();
+            if(m.Harvest<0||m.Harvest>m.Habitable)throw new InvalidDataException("山林资源存量异常");
             if(m.SuppressedTrees==null||m.SuppressedTrees.Any(k=>(uint)k>=m.Cells.Length))throw new InvalidDataException("树木坐标异常");
+            if(m.FelledTrees?.Any(entry=>(uint)entry.Key>=m.Cells.Length||m.Cells[entry.Key]!=(byte)Ground.Wood||
+                entry.Value<=Tick||entry.Value%Month!=0||entry.Value>Tick+(3*MaxForestMonths+1)*Month)==true)
+                throw new InvalidDataException("林木再生记录异常");
         }
         Sites=[];Area=[];Local=[];
         PrepareDescriptions();PrepareDistances();
+        // Valley floors can replace woodland. Survey the final terrain before
+        // assigning names and addresses. Loading uses the saved cells verbatim.
+        var ores=creating?SeedOres():null;
         PrepareNames();
         RestoreLocations();
         RestoreGeoHistory();
+        if(ores!=null)foreach(var (map,d,placed) in ores)AddOre(map,d,placed);
         if(Gates.Any(g=>!ValidSite(g.A)||!ValidSite(g.B)||Area[g.A]==Area[g.B]||g.Id<1||g.Id>GateSeq)
             ||Gates.Select(g=>g.Id).Distinct().Count()!=Gates.Count)throw new InvalidDataException("跨界通道无效");
         Connect();
@@ -144,6 +153,8 @@ public sealed partial class World
     bool CanTravel(Actor a)=>Maps[Area[a.Site]].Habitable>1;
     int Destination(Actor a,bool far)=>ExploreField(a,far);
     void Blocked(Actor a,string reason,Inhibit failure=Inhibit.Road,string? thought=null){
+        long pause=I("stay")*Month;
+        if(failure==Inhibit.Road&&a.Moving)RememberBlockedRoad(a,a.Target,pause);
         if(a.Act==Work.Revenge&&a.Ties?.Cases is {} matters)foreach(var d in matters)
             if(d.Travelling){d.Travelling=false;Close(a,d,Response.Ended,"追索途中受阻，至此作罢");}
         if(a.Act==Work.Aid&&a.Alert!=null)ReleaseAppeal(a);
@@ -159,7 +170,7 @@ public sealed partial class World
         if(a.History.Count==0||a.History[^1].Tick!=Tick||
             a.History[^1].Type!=Deed.Cross&&(a.History[^1].Type!=Deed.Blocked||a.History[^1].Text!=reason))
             FactOf(a,Deed.Blocked,reason);
-        a.Until=Tick+I("stay")*Month;
+        a.Until=Tick+pause;
     }
     void Register(Crossing trip,bool departing=true){
         active.Add(trip.Id,trip);

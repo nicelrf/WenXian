@@ -131,7 +131,7 @@ public partial class Main {
         if(new Rect2(835,419,451,88).HasPoint(pointer)&&sentinel!=null)
             Hint(sentinel.Name,$"气血 {world.BeastHealth(sentinel)*sentinel.Hp:N0} / {world.BeastHealth(sentinel):N0}，体格 {sentinel.Size}%，攻击距离 {World.WildReach(sentinel):0.#} 格。{World.WildTactic(sentinel.Kind)}");
         T(846,527,$"巢中遗材   {World.WildMaterials[wildDepth>=2?1:0]} × {1+wildDepth/2}",17,jade,429);
-        T(846,560,"斩妖得皮骨与精血，另有机会取得妖丹。",16,mute,433);
+        T(846,560,lesser?"强妖有机会掉落雷纹兽骨或蛟龙逆鳞。":"山中猎妖有机会得到百年兽血，强妖可出雷纹兽骨。",16,mute,433);
         Line(846,581,430,line);
         if(lesser){
             var arts=World.BossArts(den.Kind);
@@ -154,7 +154,10 @@ public partial class Main {
         }else Paragraph(846,615,"附身后左击妖兽出招，右键走位。红圈扩满前按 E 闪身。巢穴三格内停步可拾遗材，气血耗尽会身亡。",16,24,3,mute);
         Line(146,701,1146,line);
         T(148,738,p==null?"先点选人界修士，按 F 附身后再来。":$"{p.Name}  ·  {world.RealmName(p)}   {world.ControlStatus()}",18,ink,637,0,true);
-        string supply=p!=null&&w.Visits.TryGetValue(p.Id,out var v)?$"此行斩妖 {v.Slain}   ·   收得妖材 {v.Collected} 份":"妖兽只在十万大山出没。各巢遗材采后独立再生。";
+        string supply=p!=null&&w.Visits.TryGetValue(p.Id,out var v)?$"此行斩妖 {v.Slain}  ·  妖材 {v.Collected}  ·  特产 {v.Rarities}":
+            $"特产累计   采集 {w.RaritiesGathered} 份  ·  猎获 {w.RaritiesHunted} 份";
+        if(ProfileHover(148,755,328,40))Hint("山中特产","按 U 找伴生珍材，采集与猎获的珍材可带回本界寄售。\n"+
+            $"历年采集 {w.RaritiesGathered} 份，猎获 {w.RaritiesHunted} 份。另在兽巢拾取遗材 {w.Foraged} 次。");
         T(148,785,supply,16,mute,p==null?478:328);
         if(p!=null)Btn(489,753,124,44,"查看药庐",()=>OpenMedicine(p));
         Btn(841,736,130,55,"观山",()=>ViewWild(map,sentinel?.Scout!=null?sentinel.Cell:den.Cell),0,19);

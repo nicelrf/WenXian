@@ -67,7 +67,7 @@ public partial class Main
                     Expect(world.FoundSect(leader),"establish first sect");world.Sects.Values.Single().Stones=2000;world.Advance(14*World.Month);
                     ShowCompound(world.Sects.Values.Single());zoom=1.12f;toastLife=0;pointer=new(1350,55);break;
                 case 22:
-                    Expect(world.Sects.Values.Single().Buildings.Count==15,"complete compound");Snapshot("compound");
+                    Expect(world.Sects.Values.Single().Buildings.Count==3,"founding buildings without surplus");Snapshot("compound");
                     Press(Key.B);break;
                 case 23:
                     Expect(view==Page.Brush,"edit 25M-cell terrain");pointer=new(294,359);
@@ -83,7 +83,7 @@ public partial class Main
                 case 29: Click(918,540);break;
                 case 30:
                     Expect(view==Page.Game&&Storage.Hash(world)==savedState&&m.Revision==1&&m.Width==5000&&
-                        world.Sects.Values.Single().Buildings.Count==15,"restore giant world with edits and compound");
+                        world.Sects.Values.Single().Buildings.Count==3,"restore giant world with edits and compound");
                     pausedAt=world.Tick;Press(Key.Space);break;
                 case 34:
                     Expect(world.Tick>pausedAt,"continue after load");

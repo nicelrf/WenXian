@@ -92,7 +92,7 @@ public partial class Main {
                 if(!work.IsCompleted){PrepareNextRig(now);return;}
                 arrivingField=null;
                 using var prepared=work.GetAwaiter().GetResult();
-                fieldTexture=ImageTexture.CreateFromImage(prepared);
+                fieldTexture=UploadField(prepared);
                 fieldRegion=destination;fieldRoads=arrivingRoads;
                 // Give the upload its own frame before submitting the new scene.
                 return;

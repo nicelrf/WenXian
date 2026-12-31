@@ -66,6 +66,9 @@ public sealed partial class World {
     // lookup creates a sighting. Include the empty patch after a harvest.
     void ReadHerbGround(Actor p,int map,int center,int radius,List<HerbSpot> spots){
         NearbyHerbs(map,center,radius,spots,readyOnly:false);
+        RecordHerbGround(p,map,center,radius,spots);
+    }
+    void RecordHerbGround(Actor p,int map,int center,int radius,List<HerbSpot> spots){
         var m=Maps[map];
         if(p.HerbNotes is {} list){
             for(int i=list.Count-1;i>=0;i--){

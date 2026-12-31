@@ -28,6 +28,7 @@ internal static class RoutWarTests {
             if(sign==1&&elder&&offsets.Length>=2){
                 var cofounder=Born();
                 var fund=w.StartFund(people[0])!;
+                people[0].PreviouslyMet(cofounder);
                 people[0].Friend=cofounder.Id;cofounder.Friend=people[0].Id;
                 if(!w.PledgeTo(fund,people[0],500,founder:true)||!w.PledgeTo(fund,cofounder,500,founder:true)||
                     !w.CompleteFund(fund))throw new Exception("joint court setup");

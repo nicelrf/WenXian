@@ -98,7 +98,7 @@ static class WorldHistoryTests {
             Replay(w,"cross-world history");
         }
         {
-            var w=new World(710,0,rules,new(rules.Default){["risk"]=0,["insight"]=0,["take"]=100});
+            var w=new World(710,0,rules,new(rules.Default){["risk"]=0,["insight"]=0,["take"]=100},[Board()]);
             var teacher=w.SpawnOnLand();var junior=w.SpawnOnLand();
             w.SeedHistoricalArt(teacher);
             check(w.Apprentice(teacher,junior,true)&&w.BeginLesson(teacher,junior,0),"ordinary teaching starts");

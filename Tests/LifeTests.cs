@@ -85,7 +85,7 @@ public sealed partial class World {
         w.FactOf(a,Deed.Meet,"结伴游山",senior.Id,personal:true,companions:[a.Id,senior.Id,junior.Id,friend.Id]);
         check(a.Parties(a.History.Count-1).SequenceEqual([senior.Id,junior.Id,friend.Id])&&
             w.LifeSources(a,friend.Id).Count()==1,"explicit companion identities per event, no name matching");
-        w.EditBond(a,friend,new(100,93,98,66));
+        a.PreviouslyMet(friend);w.EditBond(a,friend,new(100,93,98,66));
         check(w.LifeContacts(a).Single(c=>c.Id==friend.Id).In(LifeCircle.Friend),"reciprocal close friendship");
         w.EditBond(a,friend,new(100,93,4,10));
         check(!w.LifeContacts(a).Single(c=>c.Id==friend.Id).In(LifeCircle.Friend)&&w.LifeSources(a,friend.Id).Count()>1,
@@ -134,7 +134,7 @@ public sealed partial class World {
         w=New();
         var dad=w.SpawnOnLand(0,new BirthPlan{Name="谢观澜",Woman=false});
         var mom=w.SpawnOnLand(0,new BirthPlan{Name="徐瑶",Woman=true});
-        check(w.EditTie(dad,mom,DivineTie.Pair)=="","pair through existing intervention");
+        dad.PreviouslyMet(mom);check(w.EditTie(dad,mom,DivineTie.Pair)=="","pair through existing intervention");
         w.Advance(1);
         var child=w.NewChild(dad,mom);
         check(child.Mentions(0,dad.Id)&&child.Mentions(0,mom.Id)&&child.LifeAt(0) is {Child:true}&&
@@ -157,11 +157,11 @@ public sealed partial class World {
         try{Storage.Decode(Storage.Encode(family),rules);throw new Exception("accepted invalid portrait");}
         catch(InvalidDataException e)when(e.Message.Contains("故人")){check(true,"invalid memorial key rejected");}
         w=New();var parent=w.SpawnOnLand();var spouse=w.SpawnOnLand(0,new BirthPlan{Woman=!w.Woman(parent.Id)});
-        w.EditTie(parent,spouse,DivineTie.Pair);w.Advance(1);
+        parent.PreviouslyMet(spouse);w.EditTie(parent,spouse,DivineTie.Pair);w.Advance(1);
         var apprentice=w.NewChild(parent,spouse);
         foreach(var adult in w.People.Where(person=>!person.Child))adult.Until=World.Year*40;
         w.Advance(apprentice.MatureAt-w.Tick);
-        check(w.EditTie(parent,apprentice,DivineTie.Teach)==""&&w.LifeContacts(parent).Single(c=>c.Id==apprentice.Id) is {} tied&&
+        parent.PreviouslyMet(apprentice);check(w.EditTie(parent,apprentice,DivineTie.Teach)==""&&w.LifeContacts(parent).Single(c=>c.Id==apprentice.Id) is {} tied&&
             tied.In(LifeCircle.Family)&&tied.In(LifeCircle.School)&&tied.Title.Contains("大徒弟")&&tied.Title.Contains("长"),"child and pupil retain both roles");
         check(w.EditTie(parent,apprentice,DivineTie.Unbind)==""&&apprentice.TeacherSince==null&&
             !w.LifeContacts(parent).Single(c=>c.Id==apprentice.Id).In(LifeCircle.School)&&

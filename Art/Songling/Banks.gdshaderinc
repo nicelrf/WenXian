@@ -1,6 +1,7 @@
 // Shared by the ground and the reflected silhouettes. Coordinates are in
 // projected world units, anchored to the map even when the camera is panned.
-uniform sampler2D field : filter_linear, repeat_disable;
+uniform sampler2DArray field : filter_linear, repeat_disable;
+uniform vec2 field_dim;
 uniform sampler2D grain : filter_linear, repeat_enable;
 uniform vec2 eye;
 uniform float scale;
@@ -20,9 +21,20 @@ vec3 under_cloud(vec3 c){
 vec2 grid_at(vec2 p, vec2 dim){
     return vec2(p.x/64.+p.y/32.,p.y/32.-p.x/64.)+dim*.5;
 }
+// Each page has a one-pixel gutter on all four sides. Clamp in the
+// original padded world before selecting the page, including at sea.
+vec3 field_coord(vec2 grid){
+    vec2 side=vec2(textureSize(field,0).xy)-2.;
+    vec2 p=clamp(grid,vec2(.5),field_dim-.5);
+    vec2 page=floor(p/side);
+    return vec3((p-page*side+1.)/(side+2.),page.y*ceil(field_dim.x/side.x)+page.x);
+}
+vec4 field_at(vec2 grid){
+    return texture(field,field_coord(grid));
+}
 bool dry_tile(vec2 grid,vec2 dim){
     return all(greaterThanEqual(grid,vec2(0.)))&&all(lessThan(grid,dim))&&
-           texelFetch(field,ivec2(floor(grid)),0).r>.5;
+           field_at(floor(grid)+.5).r>.5;
 }
 vec4 flecks(vec2 p){
     return texture(grain,(p+.5)/256.)-.5;
@@ -46,9 +58,9 @@ float contour(vec2 p,vec2 dim){
     vec2 c=floor(p)+.5;
     vec2 lo=max(vec2(0.),(.355-(p-c))/.855);
     vec2 hi=max(vec2(0.),(.355+(p-c))/.855);
-    vec2 a=(c-lo*lo)/dim,b=(c+hi*hi)/dim;
-    return .25*(texture(field,a).r+texture(field,b).r
-          +texture(field,vec2(a.x,b.y)).r+texture(field,vec2(b.x,a.y)).r);
+    vec2 a=c-lo*lo,b=c+hi*hi;
+    return .25*(field_at(a).r+field_at(b).r
+          +field_at(vec2(a.x,b.y)).r+field_at(vec2(b.x,a.y)).r);
 }
 // Two crossing ripples. The same two samples supply the displacement for
 // reflections (x) and the changing tilt of the sunlit facets (y).

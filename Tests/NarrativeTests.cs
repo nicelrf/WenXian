@@ -140,7 +140,7 @@ public sealed partial class World {
         check(w.GiveTreasure(a,BookOf(SecretArt.Yin).Key)&&w.InstantSecret(a,SecretArt.Yin)==""&&
             Milestone(a,Deed.Learn,"悟透")&&Voice(a,BookOf(SecretArt.Yin).Name),"实学天阶秘籍才有学成要事和心声");
         w=Fresh();a=Person(w);b=Person(w,0,true);
-        check(w.EditTie(a,b,DivineTie.Pair)==""&&w.GiveTreasure(a,BookOf(SecretArt.Lovers).Key)&&
+        a.PreviouslyMet(b);check(w.EditTie(a,b,DivineTie.Pair)==""&&w.GiveTreasure(a,BookOf(SecretArt.Lovers).Key)&&
             w.InstantSecret(a,SecretArt.Lovers)==""&&w.InstantSecret(b,SecretArt.Lovers)==""&&
             a.History.Count(f=>f.Tag==FactTag.DualReady&&f.Other==b.Id)==1&&
             b.History.Count(f=>f.Tag==FactTag.DualReady&&f.Other==a.Id)==1&&Voice(a,"参修")&&Voice(b,"参修"),
@@ -163,6 +163,11 @@ public sealed partial class World {
         var readback=Copy(w);
         var teacher=readback.Get(a.Id)!;
         var pupil=readback.Get(b.Id)!;
+        // The teacher can set out for work immediately after the lesson.
+        if(teacher.Moving&&!readback.HaltOnRoad(teacher))throw new Exception("师父无法停下");
+        readback.PlaceAt(teacher,pupil.Site);readback.PlaceAt(pupil,pupil.Site);
+        readback.Set(teacher,Rest,Month,"与徒弟重逢");
+        check(readback.InConversation(teacher,pupil),"确实重逢后才能亲口转告");
         readback.Social(pupil,teacher,true);
         bool told=teacher.Voice?.Topic==VoiceTopic.Taught;
         readback.Social(pupil,teacher,true);
@@ -174,7 +179,7 @@ public sealed partial class World {
         var quotes=new List<CaveListing>();w.ReadCaveMarket(b,quotes);
         check(w.BuyCave(b,quotes.Single())&&Milestone(a,Deed.Market,"120",b.Id)&&Milestone(b,Deed.Move,"120",a.Id)&&
             Voice(a,"易主")&&Voice(b,"洞府"),"洞府成交双方记同一价款并关联对方");
-        check(w.Relinquish(b,a)&&Milestone(a,Deed.Move,b.Name,b.Id)&&Milestone(b,Deed.Move,"赠予",a.Id),
+        b.PreviouslyMet(a);check(w.Relinquish(b,a)&&Milestone(a,Deed.Move,b.Name,b.Id)&&Milestone(b,Deed.Move,"赠予",a.Id),
             "赠府在收受和让出两方生平中绑定当事人");
         w=Fresh();a=Person(w);b=Person(w,6);
         w.Promote(a,true);w.Promote(a,true);

@@ -73,8 +73,9 @@ public partial class Main {
             bool hot=Hit(v.X-40,v.Y-15,80,24,()=>OpenMedicine(mark:h.Cell));
             Fill(v.X-40,v.Y-15,80,24,hot?jade:new Color("11362ee5"));
             if(marked)Border(v.X-40,v.Y-15,80,24,gold);
-            T(v.X,v.Y+3,Drug.Names[h.Kind],15,ripe?blossoms[h.Kind]:silver,78,1);
-            if(hot)Hint(Drug.Names[h.Kind],$"{h.Habitat} · "+(ripe?$"可采 {h.Yield} 份":"成熟于"+Lore.Date(h.Ripe))+"\n双击查看药庐");
+            T(v.X,v.Y+3,Drug.Names[h.Find>=0?h.Find:h.Kind],15,ripe?h.Find>=0?gold:blossoms[h.Kind]:silver,78,1);
+            if(hot)Hint(Drug.Names[h.Kind]+(h.Find<0?"":" · 伴生"+Drug.Names[h.Find]),$"{h.Habitat} · "+
+                (ripe?$"可采 {h.Yield} 份":"成熟于"+Lore.Date(h.Ripe))+(h.Find<0?"":"\n"+Drug.Notes[h.Find])+"\n双击查看药庐");
         }
     }
     void MedicineAction(Actor p,string issue,string note){
@@ -212,7 +213,9 @@ public partial class Main {
             bool ready=h.Ready(world.Tick);
             if(h.Cell==highlightCell&&highlightMap==h.Map)Fill(463,y,826,73,celadon);
             herbs.DrawPlate(this,new V(495,y+52),h.Kind,2.15f,ready);
-            T(532,y+28,Drug.Names[h.Kind]+"   ·   "+h.Habitat,20,ink,245,0,true);
+            T(532,y+28,Drug.Names[h.Kind]+" · "+(h.Find<0?h.Habitat:Drug.Names[h.Find]),20,ink,275,0,true);
+            if(h.Specialty is >=0 and var rare&&ProfileHover(465,y,603,74))
+                Hint(Drug.Names[rare],Drug.Notes[rare]+"\n采得一份，交易行基价 "+Drug.Price[rare]+" 灵石");
             T(532,y+55,$"({h.Cell%m.Width},{h.Cell/m.Width})   距 {Math.Sqrt(h.Distance2):0.#} 里    灵气 {m.Qi(h.Cell,world.Tick):0.00}",15,mute,281);
             T(823,y+29,ready?$"可采 {h.Yield} 份":Lore.Date(h.Ripe)+" 成熟",17,ready?jade:mute,230);
             T(823,y+55,$"采后约 {h.Months} 个月再生",15,mute,225);
@@ -228,7 +231,9 @@ public partial class Main {
     }
     void RecipeRows(Actor? p){
         int y=239;
-        for(int i=0;i<Drug.Recipes.Length;i++){
+        const int pageSize=7;
+        Pager(Drug.Recipes.Length,pageSize,1010,774);
+        for(int i=index*pageSize;i<Math.Min((index+1)*pageSize,Drug.Recipes.Length);i++){
             int k=i;var f=Drug.Recipes[i];bool saved=p?.SavedRecipe==i+1;
             bool ready=p!=null&&world.HasIngredients(p,i);
             if(saved)Fill(463,y,826,72,celadon);
@@ -254,7 +259,7 @@ public partial class Main {
             }
             Line(463,y+73,825,line);y+=75;
         }
-        T(470,800,"悬停查看缺料。留料后先备这一炉，炼丹成功与否都会增长熟练度。",16,mute,818);
+        T(470,800,"悬停查看缺料。留料后优先备齐本炉药材。",16,mute,525);
     }
     void MedicineBag(Actor? p){
         if(p?.Bag.Medicines is not {Count:>0} items){
@@ -288,7 +293,11 @@ public partial class Main {
         T(720,697,Drug.Notes[kind],16,mute,426);
         if(!p.Child)T(470,729,"同类合计    "+StockIntent(world.MedicineStock(p,kind)),16,jade,666);
         T(470,756,world.DrugSource(item),16,mute,665);
-        if(kind<Drug.Spring)Btn(1160,699,120,40,"查丹方",()=>{sub=1;index=0;});
+        if(kind<Drug.Spring){
+            int recipe=Array.FindIndex(Drug.Recipes,f=>f.Needs(kind)>0);
+            if(recipe>=0)Btn(1160,699,120,40,"查丹方",()=>{sub=1;index=recipe/7;});
+            else if(Drug.Mountain(kind))Btn(1160,699,120,40,"看行情",()=>OpenExchange(p));
+        }
         else if(!p.Child)Btn(1160,699,120,40,"服用",()=>{
             string issue=world.UseMedicine(p,kind,item.Id);
             Notice(issue==""?"已服"+Drug.Names[kind]:issue);

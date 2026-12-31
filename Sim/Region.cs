@@ -37,6 +37,8 @@ public sealed partial class Region
     public static readonly string[] Titles=["中州","云海界","赤霞界","北辰界","霜华界"];
     public int Width,Height,Seed,Revision;
     public HashSet<int> SuppressedTrees=[];
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public SortedDictionary<int,long>? FelledTrees;
+    [JsonIgnore] public int ForestRevision;
     public string Name="";
     public byte[] Cells=[];
     public bool Imported,Wild;
@@ -44,7 +46,8 @@ public sealed partial class Region
     public int Harvest;
     [JsonIgnore] public int Habitable;
     public Region Copy()=>new(){Name=Name,Width=Width,Height=Height,Seed=Seed,Revision=Revision,
-        Wild=Wild,AuraBase=AuraBase,SuppressedTrees=[..SuppressedTrees],Steps=[..Steps],Bridges=[..Bridges],Manual=[..Manual],Cells=(byte[])Cells.Clone(),Imported=Imported,Seasons=Seasons,Harvest=Harvest,Habitable=Habitable};
+        Wild=Wild,AuraBase=AuraBase,SuppressedTrees=[..SuppressedTrees],ForestRevision=ForestRevision,
+        FelledTrees=FelledTrees==null?null:new(FelledTrees),Steps=[..Steps],Bridges=[..Bridges],Manual=[..Manual],Cells=(byte[])Cells.Clone(),Imported=Imported,Seasons=Seasons,Harvest=Harvest,Habitable=Habitable};
     public static void Dimensions(int w,int h){
         if(w is <MinSize or >MaxSize||h is <MinSize or >MaxSize)
             throw new InvalidDataException($"每边须为 {MinSize}–{MaxSize} 格");

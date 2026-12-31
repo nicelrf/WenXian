@@ -107,8 +107,9 @@ public sealed partial class World {
         int key=Exchange.FirstMedicine+Spring;var lines=new List<MarketLine>();
         w.ReadMarket(buyer,lines);var quote=lines.Single(l=>l.Product/32==key);
         int silver=buyer.Stones+seller.Stones;
-        check(quote.Total==1&&!w.SeekGoods(far,key)&&!w.BuyPosted(buyer,quote.Product,quote.Price+1)&&
-            buyer.Bag.Doses(Spring)==0,"多余一颗才出售，异地与过期报价被拒");
+        w.ReadMarket(far,lines);
+        check(quote.Total==1&&lines.Any(q=>q.Product==quote.Product&&q.Price==quote.Price)&&!w.BuyPosted(buyer,quote.Product,quote.Price+1)&&
+            buyer.Bag.Doses(Spring)==0,"多余一颗才出售，本界异地看见同价，过期报价被拒");
         Round(w,"药物挂单");
         check(w.SeekGoods(buyer,key)&&buyer.Bag.Medicines!.Single()==listed&&seller.Bag.Doses(Spring)==1&&
             buyer.Stones+seller.Stones==silver&&buyer.Shop.Spent==quote.Price&&w.Trades.Count[key]==1&&

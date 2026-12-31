@@ -18,7 +18,10 @@ public sealed partial class World {
         int works=0;
         if(s.SiteWork is {} job){
             if(job.Builder==0&&s.Roster.Count>1)works=job.Remaining;
-        }else if(s.Next is {} next)works=I(next==Hall.Main?"hallCost":"expandCost")+(s.Roster.Count>1?I("buildWage"):0);
+        }else if(s.Leader!=0&&RequiredConstruction(s) is {} next){
+            int materials=I(next==Hall.Main?"hallCost":"expandCost");
+            works=materials-TimberDiscount(s,materials)+(s.Roster.Count>1?I("buildWage"):0);
+        }
         return works+(s.Broken?I("expandCost"):0);
     }
     internal void CourtPayday(Sect s){

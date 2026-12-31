@@ -5,7 +5,7 @@ public sealed partial class Sect {
     public List<Estate> InTransit=[];
 }
 public sealed partial class World {
-    static long Units(Satchel b)=>(b.Arrays?.Count??0)+(b.SecretCopies?.Sum()??0)+(b.Medicines?.Count??0)+b.Pills+b.Ore+b.Hide+b.Sheets+b.Ink+b.Brushes+b.Gear.Count+b.Copies.Count+
+    static long Units(Satchel b)=>(b.Arrays?.Count??0)+(b.SecretCopies?.Sum()??0)+(b.Medicines?.Count??0)+b.Pills+b.Ore+b.Hide+b.Sheets+b.Ink+b.Brushes+b.Timber+b.Gear.Count+b.Copies.Count+
         b.Swords.Count+b.Boats.Count+b.Papers.Sum(x=>x.Count)+(b.SkyStones?.Count??0)+(b.AttireItems?.Count??0)+b.Drawings.Sum();
     // Move whole identities, never value-equivalent replicas. Carry fractional unit
     // remainders between non-fungible classes so a vault full of singletons can be looted.
@@ -25,6 +25,8 @@ public sealed partial class World {
             long n=Portion(Supply(from,i),Supply(to,i));
             Supply(from,i)-=n;Supply(to,i)+=n;
         }
+        long timber=Portion(from.Timber,to.Timber);
+        from.Timber-=timber;to.Timber+=timber;
         if(from.SecretCopies is {} copies){
             foreach(var book in Manuscripts){
                 long n=Portion(from.CopiesOf(book.Art),to.CopiesOf(book.Art));

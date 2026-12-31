@@ -96,12 +96,17 @@ public sealed partial class World {
     // Only inspect the already selected local companion at the start of meditation.
     // Displacement interrupts real practice and bars the previous occupant for one month.
     bool ContestSeat(Actor a,MindFrame f){
-        if(Wild||a.Rank>=4||Sites[a.Site].Qi<1.15||f.Partner==0||a.Plan!=null||f.MayDecline||
+        if(a.Rank>=4||f.Partner==0||a.Plan!=null||f.MayDecline||
             a.Mind.Interrupted||f.Available(Aid)||a.Xp<Need(a)*.82||a.Xp>=Need(a)||
             Get(f.Partner) is not {Act:Meditate} b||b.Site!=a.Site||b.Rank!=a.Rank||
             b.Plan!=null||b.Mind.Interrupted||b.Since>Tick-Month||b.Until<=Tick+Month||
             b.Teacher==a.Id||a.Teacher==b.Id||a.Affinity(b.Id)>=45||Owed(a,b.Id)!=null||
             !FreshDispute(b,a.Id,Offense.Displaced)||!FreshDispute(b,a.Id,Offense.Sabotaged))return false;
+        // A site address alone does not put both meditators on the same ground.
+        // Use current aura, and keep private lodgings and through routes out of disputes.
+        if(!Free(a)||IsPossessed(a)||!CanMeet(a,b)||a.TalkWith!=0||b.TalkWith!=0||
+            OnPassage(a)||OnPassage(b)||LodgingAt(a) is {Room:null}||IndoorAt(b) is {Room:null}||
+            !CanMeditateHere(b)||Aura(a.Site)<1.15)return false;
         bool critical=b.Xp>=Need(b)*.9&&b.Xp<Need(b);
         var n=a.Temper;
         double drive=2+(a.Left(Tick)<=I("legacy")?5:0)-a.Affinity(b.Id)*.15;

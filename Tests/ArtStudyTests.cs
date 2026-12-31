@@ -137,6 +137,8 @@ public sealed partial class World {
             w.Halt(master,"准备传书");w.Halt(p,"准备阅卷");
             check(w.CopyScroll(s,master,f.Id)&&w.StudyScroll(s,p,f.Id)&&!w.StudyScroll(s,p,f.Id)&&f.Holders==1,
                 "藏书阁研读不即时学成，不重复领取");
+            // Read away from the entrance. Passing through a gate suspends study.
+            w.PlaceAt(p,w.Locate(0,16*96+16));w.Halt(p,"安静研读藏书");
             master.Until=p.Until=w.Tick+2*Year;
             Replay(w,Year,"藏书阁研习");
             check(f.Lineage[^1] is {Kind:Succession.SectLibrary,Edition:1}&&Storage.Hash(w)==Storage.Hash(Read(w))&&

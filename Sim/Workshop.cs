@@ -66,18 +66,24 @@ public sealed partial class World {
     readonly List<int> tradeSites=[];
     void TradeMonth(){
         if(People.Count==0)return;
-        Groups(); // The previous action snapshot can be stale and is not persisted.
+        // Refresh the same ordered local roster used by decisions. A load,
+        // birth or death forces a full rebuild instead of applying edits.
+        if(Wild&&People.Count>=2048){SyncActivity();Groups(true);}
+        else Groups();
         int interval=I("craftMonths")*Month;
-        foreach(var p in People)if(!p.Child)RestoreCharge(p);
+        tradeSites.Clear();
+        foreach(var p in People)if(!p.Child){
+            RestoreCharge(p);
+            if(Wild&&p.Shop.Next<=Tick)tradeSites.Add(p.Site);
+        }
         foreach(var drops in Estates.Values)foreach(var drop in drops)
             foreach(var item in drop.Bag.Gear)if(item.Charge<item.Capacity)item.Charge=Math.Min(item.Capacity,item.Charge+I("gearRegen"));
-        if(Wild){
-            tradeSites.Clear();
-            foreach(int i in occupied)tradeSites.Add(i);
-            tradeSites.Sort();
-        }
+        // A shift only moves its own deadline forward. Retain site order
+        // and the live eligibility check for each resident at a due site.
+        if(Wild)tradeSites.Sort();
         int count=Wild?tradeSites.Count:Local.Count;
         for(int i=0;i<count;i++){
+            if(Wild&&i>0&&tradeSites[i]==tradeSites[i-1])continue;
             var here=Local[Wild?tradeSites[i]:i];
             foreach(var p in here){
                 if(p.Shop.Next>Tick||!OpenShop(p))continue;
@@ -131,6 +137,7 @@ public sealed partial class World {
         var skill=shop.SkillOf(job);
         if(skill.Batch is {} batch)return WorkBatch(p,skill,batch);
         if(job==Vocation.Forge){
+            if(shop.Order==null&&shop.WearOrder==null&&shop.Project==null&&ForgeFlight(p))return true;
             var goal=ChooseForge(p);
             if(shop.Project!=goal){
                 shop.Project=goal;shop.NeedMaterials=null;

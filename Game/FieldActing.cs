@@ -29,6 +29,7 @@ public partial class Main {
         foreach(int site in busySites)hash.Add(site);
         foreach(var at in counterSites)hash.Add(at);
         hash.Add(m.Steps.Count);hash.Add(m.Bridges.Count);hash.Add(m.SuppressedTrees.Count);
+        hash.Add(m.ForestRevision);
         hash.Add(m.MarketRevision);hash.Add(m.Revision);
         return hash.ToHashCode();
     }

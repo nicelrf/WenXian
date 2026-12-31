@@ -178,6 +178,12 @@ public sealed partial class World
             var shore=Maps[Area[a.Site]].Point(waiting.Cells[a.AirStep]);
             return new(shore.X,shore.Y,a.Facing,false,a.AirStep);
         }
+        return TrailMotion(a,fraction,ref hint,out distance);
+    }
+    // Plain unescorted ground journeys are identified by the activity index.
+    // They use exactly the same route clock and interpolation as RouteMotion.
+    Motion TrailMotion(Actor a,double fraction,ref int hint,out double distance){
+        distance=0;
         double w=Progress(a,fraction);
         if(a.Leg is {Length:>0} leg){distance=leg.At(w,a,ref hint);w=distance/leg.Length;}
         Motion Between((double X,double Y) p,(double X,double Y) q,double t,int next=0,bool airborne=false){

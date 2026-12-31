@@ -3,7 +3,8 @@ using static WenXian.Sim.World;
 
 internal static class RealmHitTests {
     static (World Sim,Actor A,Actor B) Pair(Rules rules,int seed,int rank,int stage,int defender,string style,bool isolate=true){
-        var w=new World(seed,0,rules,new(rules.Default){["visitors"]=0,["risk"]=0});
+        var w=new World(seed,0,rules,new(rules.Default){["visitors"]=0,["risk"]=0},
+            [Region.Generate(seed,0,129,129,pixels:Enumerable.Repeat((byte)Ground.Grass,129*129).ToArray())]);
         var a=w.SpawnOnLand();var b=w.SpawnOnLand();
         bool armed=style is "长弓" or "剑";
         w.PlanPath(a,armed?Discipline.Body:Discipline.Spell);

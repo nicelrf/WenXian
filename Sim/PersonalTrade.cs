@@ -74,7 +74,7 @@ public sealed partial class World {
             bill+=(long)n*terms.Price;
         }
         int reserve=p.Rank==0&&CanAffordPills(p)&&Appraise(p).WantsDose?PillBill(p):0;
-        reserve+=reserved;
+        reserve=Math.Max(reserve,TravelReserve(p))+reserved;
         long shortage=bill+reserve-p.Available;
         if(shortage>0&&bill+reserve<=int.MaxValue&&MemberOf(p) is {WildCourt:true} court)
             AskCash(court,p,(int)shortage,"百工备料",true);
@@ -144,8 +144,8 @@ public sealed partial class World {
             }
         }
     }
-    // The market holds no inventory. Explicit orders refresh the local quote and
-    // move one unit only if a different, present owner still offers it.
+    // The market holds no inventory. Explicit orders refresh the small-world quote and
+    // move one unit only if another owner in this world still offers it.
     public bool BuyLocal(Actor buyer,int law,int expectedPrice)=>BuyListed(buyer,law,expectedPrice);
     bool TradePersonal(Actor seller,Actor buyer,Exchange board,int exact,bool auto){
         var stock=seller.Bag;var want=buyer.Bag;

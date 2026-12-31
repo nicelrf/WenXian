@@ -64,10 +64,10 @@ internal static class SavedHistory
         using var reader=new BinaryReader(buffer,Utf8,leaveOpen:true);
         var histories=ReadFacts(reader);
         var world=JsonSerializer.Deserialize<World>(buffer,Body)??throw new InvalidDataException("卷宗为空");
-        if(histories.Count!=world.People.Count)throw new InvalidDataException("生平人数不符");
+        if(world.People==null||histories.Count!=world.People.Count)throw new InvalidDataException("生平人数不符");
         for(int i=0;i<histories.Count;i++){
             var p=world.People[i];
-            if(histories[i].Id!=p.Id)throw new InvalidDataException("生平归属不符");
+            if(p==null||histories[i].Id!=p.Id)throw new InvalidDataException("生平归属不符");
             p.History=histories[i].Facts;
             // The decoder interleaves feet with the entire inventory of
             // each person. Place the live segments together for dense scans.

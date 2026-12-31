@@ -5,6 +5,7 @@ using V=Godot.Vector2;
 namespace WenXian.Game;
 
 public partial class Main {
+    int firstHumanGateLook;
     void MountainGateProbe(){
         if(++captureFrame%8!=0)return;
         try{
@@ -16,6 +17,7 @@ public partial class Main {
                 case 1:
                     world=Valley(418);
                     int gate=world.HumanMountainGates[0],cell=world.Cell(gate);
+                    firstHumanGateLook=cell%4;
                     var person=world.SpawnAt(0,cell,new BirthPlan{Name="陆青禾",Roots=1});
                     EnterWorld();Speed(0);Select(person.Id,false);
                     Expect(world.Possess(person),"炼气修士可操作界门");
@@ -23,7 +25,7 @@ public partial class Main {
                     camera=new V(at.X,at.Y-36);zoom=2.4f;
                     break;
                 case 2:
-                    Expect(Native(0),"青玉月门近景精度 0");
+                    Expect(Native(firstHumanGateLook),"青玉月门近景精度 "+firstHumanGateLook);
                     Snapshot("01-青玉月门");
                     Press(Key.Y);
                     break;
@@ -75,13 +77,14 @@ public partial class Main {
                     Expect(Native(4+side),"太古石门各向近景精度 "+side);
                     Snapshot($"{7+side:D2}-大山{"西北东南"[side]}");
                     if(side<3)FrameGate(FindSide(side+1),3.2f);
-                    else NewValley(421);
+                    else NewValley(1);
                     break;
                 case >=16 and <=18:
                     int index=probeStep-15;
-                    Expect(Native(index),"青玉月门近景精度 "+index);
+                    int look=(firstHumanGateLook+index)%4;
+                    Expect(world.Cell(world.HumanMountainGates[0])%4==look&&Native(look),"青玉月门近景精度 "+look);
                     Snapshot($"{10+index}-人界{world.Seed}");
-                    if(index<3){NewValley(index==1?423:424);break;}
+                    if(index<3){NewValley(index+1);break;}
                     int from=world.HumanMountainGates[0],to=world.MountainGates[0];
                     var arrivals=Enumerable.Range(0,100).Select(_=>world.SpawnAt(0,world.Cell(from))).ToArray();
                     Expect(arrivals.All(a=>world.Send(a,to,true)&&world.Passage(a) is {Mode:Way.Gate} crossing&&
@@ -99,10 +102,18 @@ public partial class Main {
                     (tex.GetSize()/GateExtent-density).Length()<.002f;
             }
             int FindSide(int side)=>world.MountainGates.First(g=>world.MountainGateSide(g)==side);
-            void NewValley(int seed){
-                world=Valley(seed);
-                EnterWorld();Speed(0);toastLife=0;
-                FrameGate(world.HumanMountainGates[0],3.2f);
+            void NewValley(int offset){
+                // Terrain and approach clearance determine the actual gate
+                // cell. Cover each current model without moving any gates.
+                for(int seed=419;seed<483;seed++){
+                    var field=Valley(seed);
+                    if(field.Cell(field.HumanMountainGates[0])%4!=(firstHumanGateLook+offset)%4)continue;
+                    world=field;
+                    EnterWorld();Speed(0);toastLife=0;
+                    FrameGate(world.HumanMountainGates[0],3.2f);
+                    return;
+                }
+                throw new InvalidOperationException("未生成指定外观的青玉界门");
             }
             void FrameGate(int site,float scale){
                 SwitchMap(world.Area[site]);

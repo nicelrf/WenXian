@@ -103,9 +103,9 @@ public partial class Main {
         TrySilk(model,number,1048,361,204);
         T(1150,661,name,17,jade,SideW,1,true);
         SilkShades(model,number,990,676,65);
-        if(p==null||listing is {} remote&&(p.Moving||p.Site!=remote.Site)&&world.PossessedId==0){
+        if(p==null||listing is {} remote&&world.MarketOf(p)!=world.Area[remote.Site]&&world.PossessedId==0){
             if(world.PossessedId==0)
-                Btn(1006,745,288,47,"选择买家",()=>PickTrader(listing?.Site??-1,garment:listing),1,17);
+                Btn(1006,745,288,47,"选择买家",()=>PickTrader(listing is {} sale?world.Area[sale.Site]:-1,garment:listing),1,17);
             else T(1150,777,"成年后可交易",17,mute,SideW,1);
             return;
         }

@@ -457,7 +457,7 @@ public sealed partial class World {
             int id=winners[i].Key;
             string rank=$"伤害第{i+1}名";
             if(Get(id) is {} p){
-                string loot=AwardBeastGoods(p,goods,Portion(coins),"百年首领");
+                string loot=AwardBeastGoods(p,goods,Portion(coins),"百年首领")+(i==0?RareHunt(p,b):"");
                 shares.Add(rank+p.Name+"得"+loot);
                 string role=id==killerId?"亲手击杀":"参与围猎";
                 LifeEvent(p,Deed.Loot,$"{role}百年小首领{b.Name}，{rank}，得{loot}",

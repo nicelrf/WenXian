@@ -109,9 +109,11 @@ public sealed partial class World {
             _=>false
         };
     }
+    // A distant invitee only knows their own capacity. Verify the purse and prize on site.
+    bool CanReceiveRaidShare(Actor helper)=>HasKit(helper)&&helper.Stones<int.MaxValue;
     internal bool WorthJoiningRaid(Actor leader,Actor helper,Actor target,RaidPrize prize)=>
-        leader!=target&&helper!=leader&&helper!=target&&HasKit(helper)&&HasKit(leader)&&
-        helper.Stones<int.MaxValue&&(target.Available>0||leader.Available>0)&&StillHasPrize(target,prize);
+        leader!=target&&helper!=leader&&helper!=target&&CanReceiveRaidShare(helper)&&HasKit(leader)&&
+        (I("ransom")>0&&target.Available>0||leader.Available>0)&&StillHasPrize(target,prize);
 
     // No fallback to a similar item. Check every condition before the first
     // mutation, including lifespan, duplicate ownership and current need.
@@ -158,7 +160,7 @@ public sealed partial class World {
         // Cap the victim's total payment once per raid. The organizer pays
         // any shortfall to guarantee every helper at least one real stone.
         var helpers=attackers.Where(p=>p!=leader).OrderByDescending(p=>p.Stones).ThenBy(p=>p.Id).ToArray();
-        if(helpers[0].Stones==int.MaxValue)return null;
+        if(!CanReceiveRaidShare(helpers[0]))return null;
         int taken=(int)Math.Min(Math.Min(I("ransom"),target.Available),helpers.Sum(p=>(long)int.MaxValue-p.Stones));
         int subsidy=Math.Max(0,helpers.Length-taken);
         if(taken<0||subsidy>leader.Available)return null;

@@ -71,7 +71,13 @@ public sealed partial class World {
                     w.State=Draw(i);w.ConsiderHousing(owner);
                     openLand.Config["settle"]=0;
                     openLand.State=Draw(i);openLand.ConsiderHousing(head);
-                    if(openLand.Leads(head)!=null&&head.Stones==0)founded++;
+                    // Self-funding now follows the public call. Give only the first
+                    // proposal time to close, pay and reach the chosen site.
+                    if(openLand.Funds.Any(f=>f.Organizer==head.Id)){
+                        openLand.Config["sectChance"]=0;
+                        for(int j=0;j<8*Year&&openLand.Funds.Count>0&&openLand.Leads(head)==null;j++)openLand.Advance(1);
+                        if(openLand.Leads(head)!=null&&head.Stones==0)founded++;
+                    }
                     if(owner.BuildingUntil>0){
                         w.Tick=owner.BuildingUntil;w.AgeCaves();
                         if(owner.Cave>=0&&owner.Stones==0&&w.Caves[owner.Cave].Owner==owner.Id)caves++;
@@ -189,6 +195,29 @@ public sealed partial class World {
             Pair("矿务","同意邻宗联合开采",draws,merciful,greedy,Joint(merciful),Joint(greedy),"一宗持旗、两宗无盟无战");
         }
         {
+            var w=Make(true);var s=Found(w,mid);var leader=w.Get(s.Leader)!;
+            var mine=w.Mines.Values.Single();
+            var student=Join(w,s,"质朴");
+            var unclaimed=w.MineObservation(mine);
+            check(w.RaiseFlag(leader,mine),"同刻无主矿立旗");
+            var claimed=s.Intel[mine.Site];
+            w.ReadField(new(leader.Id,w.Tick,Mine:unclaimed,Report:s.Site));
+            w.LearnMine(leader,unclaimed);
+            check(s.Intel[mine.Site].Owner==s.Site&&leader.Prospects[mine.Site].Owner==s.Site,
+                "立旗前的同刻旧讯不得覆盖宗门、宗主已知的新旗");
+            var saved=Storage.Decode(Storage.Encode(w),rules);
+            var copy=saved.Sects[s.Site];var ore=saved.Mines[mine.Site];
+            saved.RemoveFlag(copy,ore);
+            saved.ObserveField(saved.Get(copy.Leader)!);
+            saved.Broadcast(copy,claimed);
+            check(copy.Intel[mine.Site].Owner<0&&saved.Get(copy.Leader)!.Prospects[mine.Site].Owner<0,
+                "存读后同刻撤旗仍能更新，迟来的旧旗消息不得覆盖");
+            var letters=saved.FieldMail.Where(l=>l.To==student.Id&&l.Bulletin==copy.Id&&l.Mine?.Site==ore.Site).ToArray();
+            foreach(var letter in letters.Reverse())saved.ReadField(letter);
+            check(letters.Any(l=>l.Mine!.Owner==s.Site)&&letters.Any(l=>l.Mine!.Owner<0)&&
+                saved.Get(student.Id)!.Prospects[ore.Site].Owner<0,"立旗通知在途时仍要补发撤旗消息，颠倒收取顺序也不会回滚");
+        }
+        {
             const string serving="忠义、顺从、无私",independent="桀骜、薄情、自私";
             int Duty(string names){
                 var w=Make(true);var s=Found(w,mid);var chief=w.Get(s.Leader)!;
@@ -204,7 +233,7 @@ public sealed partial class World {
                     Ask(w.I("courtFloor"));if(p.TaskMine==ore.Site)accepted++;
                     Ask(w.I("courtFloor")-1);if(p.TaskMine==ore.Site)compulsory++;
                 }
-                check(compulsory==draws,"公库跌破下限，亲传强制服役无豁免");
+                check(compulsory==draws,$"公库跌破下限，亲传强制服役无豁免 {compulsory}/{draws}");
                 return accepted;
             }
             Pair("矿务","亲传自愿受命",draws,serving,independent,Duty(serving),Duty(independent),"公库恰达下限、有空闲矿位");
@@ -224,7 +253,7 @@ public sealed partial class World {
                 for(int i=0;i<draws;i++){
                     p.Cargo.Clear();p.Stones=desperate?0:stones;p.ShiftStones=earned;
                     p.InMine=ore.Site;if(!ore.Workers.Contains(p.Id))ore.Workers.Add(p.Id);
-                    int start=p.Stones;w.State=Draw(i);w.FinishShift(p,ore);
+                    int start=p.Stones;w.State=Draw(i);w.FinishShift(p,ore);w.WorkMineExits();
                     var load=p.Cargo.Single();
                     if(load.Missing>0)missing++;
                     balanced&=load.Amount+load.Missing==due&&p.Stones-start+load.Amount==earned;

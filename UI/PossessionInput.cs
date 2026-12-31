@@ -71,7 +71,10 @@ public partial class Main {
     }
 
     void PickActor(){
-        if(world.Get(ActorAt(pointer)) is not {} person){
+        if(world.Get(ActorAt(pointer,out var prop)) is not {} person){
+            if(prop is {MeetProp:3} tent&&world.Funds.Find(f=>f.Assembly?.Site==tent.AssemblySite) is {} fund){
+                OpenFoundingDetail(fund);QueueRedraw();return;
+            }
             if(world.Get(world.PossessedId) is {} held&&ControlGround()&&Marked(held)!=null)
                 ClearControlTarget(held);
             return;

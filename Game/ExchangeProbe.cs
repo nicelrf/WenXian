@@ -16,8 +16,8 @@ public partial class Main {
                         maps:[Region.Generate(418,0,96,96),Region.Generate(418,1,96,96)]);
                     EnterWorld();Speed(0);toastLife=0;
                     var a=SpawnForPanel(new BirthPlan{Name="顾清河",Woman=true});
-                    var b=SpawnForPanel(new BirthPlan{Name="林山月",Woman=true});
-                    while(world.OutfitOf(a).Body!=world.OutfitOf(b).Body)b=SpawnForPanel(new BirthPlan{Woman=true});
+                    var b=world.SpawnOnLand(1,new BirthPlan{Name="林山月",Woman=true});
+                    while(world.OutfitOf(a).Body!=world.OutfitOf(b).Body)b=world.SpawnOnLand(1,new BirthPlan{Woman=true});
                     silkBuyer=b.Id;
                     var c=SpawnForPanel(map:1);
                     foreach(var v in world.People){v.Bag.Papers.Clear();v.Until=World.Year;v.Stones=0;world.RefreshOffers(v);}
@@ -64,7 +64,7 @@ public partial class Main {
                     Expect(silks.Count==1&&traderId==0&&silks[0].Order?.Owner==1,"闭阁只剩本人寄售");
                     Snapshot("resale");Click(1151,763);break;
                 case 22:
-                    Expect(pickingTrader,"从挂单选择同地买家");
+                    Expect(pickingTrader&&Vendor().Site!=Buyer().Site&&traders.Contains(Buyer())&&traders.All(p=>world.MarketOf(p)==world.MarketOf(Vendor())),"从挂单选择同界异地买家");
                     fields[0].Text=Buyer().Name;fields[0].EmitSignal(LineEdit.SignalName.TextChanged,Buyer().Name);break;
                 case 23:Snapshot("picker");Click(1136,252);break;
                 case 24:

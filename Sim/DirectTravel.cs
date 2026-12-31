@@ -75,7 +75,6 @@ public sealed partial class World {
             Control!.DirectFlight=false;
             Control.Order="手动行走";
             directPixels=0;
-            LeaveDesk(p);
         }
         var from=MotionAt(p);
         var gait=Control!.Run&&p.Fatigue<1?Gait.Run:Gait.Stroll;
@@ -107,7 +106,7 @@ public sealed partial class World {
             !MountainBossPassage(map,from.X,from.Y,x,y)||
             !walking.ClearWalkers(this,map,from.X,from.Y,x,y,p,posts:true))return false;
         if(!DirectFoot(p)){
-            LeaveDesk(p);Control!.Order="手动行走";directPixels=0;
+            Control!.Order="手动行走";directPixels=0;
         }
         if(gait==Gait.Run)SpendRun(p,vx,vy);
         directTick=Tick;directX0=from.X;directY0=from.Y;directGait=gait;
@@ -116,7 +115,7 @@ public sealed partial class World {
         p.X=p.FromX=p.ToX=x;p.Y=p.FromY=p.ToY=y;
         int cell=m.CellAt(x,y);
         if(Cell(p.Site)!=cell){
-            LeaveDesk(p);p.Site=Locate(map,cell);
+            p.Site=Locate(map,cell);
             if(!p.Settled)p.Home=WildHome(p);
             p.Journey=p.Home==p.Site?0:1;
         }
@@ -181,7 +180,6 @@ public sealed partial class World {
     }
     void StartPilot(Actor p,Way way,PilotFlight f){
         if(IsPossessed(p))ControlIdle(p);
-        LeaveDesk(p);
         p.Until=p.End;
         if(p.Wards!=null)foreach(var child in p.Wards){
             EndPastime(child);
@@ -189,6 +187,7 @@ public sealed partial class World {
         }
         p.Step=null;p.Mode=way;p.AirStep=0;p.AirRatio=WalkingPace(p)/f.Speed;
         p.Pilot=f;
+        if(p.Asks!=null)RefreshOffers(p);
         if(IsPossessed(p))Control!.Order="飞行";
         p.Why=WayName(way)+(IsPossessed(p)?"飞行":"飞离战圈");
     }

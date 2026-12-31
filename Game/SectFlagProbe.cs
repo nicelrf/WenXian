@@ -92,8 +92,9 @@ public partial class Main {
                     Expect(world.FoundSect(leader),"开阔地营造完整山门");
                     var court=world.Leads(leader)!;probeFlagSect=court.Id;
                     var region=world.Maps[0];
-                    while(!world.HasGate(court)&&court.Buildings.Count<15){
-                        var plot=court.Survey(region,court.Next!.Value)??throw new InvalidOperationException("山门营建用地不足");
+                    foreach(var kind in new[]{Hall.Alchemy,Hall.Forge,Hall.Library,Hall.Elder,Hall.Dorm}){
+                        if(world.HasGate(court))break;
+                        var plot=court.Survey(region,kind)??throw new InvalidOperationException("山门营建用地不足");
                         court.Buildings.Add(plot);
                         region.OccupiedPlots.Add(plot.Cell(region,court.Site));
                     }

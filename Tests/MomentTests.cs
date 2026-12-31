@@ -86,7 +86,7 @@ public sealed partial class World {
             var w=New();var a=w.SpawnOnLand(0,new BirthPlan{Woman=false});
             var b=w.SpawnOnLand(0,new BirthPlan{Woman=true});
             a.Links[b.Id]=new(){Like=100,Trust=100};b.Links[a.Id]=new(){Like=100,Trust=100};
-            a.Beloved=b.Id;b.Beloved=a.Id;
+            a.PreviouslyMet(b);a.Beloved=b.Id;b.Beloved=a.Id;
             var f=new MindFrame{Choice=Court,CompanionId=b.Id};
             var decline=Storage.Decode(Storage.Encode(w),rules);
             decline.Get(b.Id)!.Links[a.Id].Like=0;
@@ -103,7 +103,7 @@ public sealed partial class World {
         {
             var w=New();var a=w.SpawnOnLand(0,new BirthPlan{Roots=7});var b=w.SpawnOnLand(0,new BirthPlan{Roots=3});
             a.Links[b.Id]=new(){Like=100,Trust=100};b.Links[a.Id]=new(){Like=100,Trust=100};
-            a.End=w.Tick+2*Year;a.Until=b.Until=Year;
+            a.PreviouslyMet(b);a.End=w.Tick+2*Year;a.Until=b.Until=Year;
             a.Bag.Pills=2;b.Bag.Pills=1;
             w.ConsiderPassingPills(a);
             check(Acting(w,a,b,Gesture.Pills)&&a.Bag.Pills==0&&b.Bag.Pills==3,
@@ -113,7 +113,7 @@ public sealed partial class World {
             var w=New();var a=w.SpawnOnLand(0,new BirthPlan{Type=14,Goal=2,NatureIds=[HeartId("慷慨")]});
             var b=w.SpawnOnLand(0,new BirthPlan{Type=8,Goal=2,NatureIds=[HeartId("质朴")]});
             a.Links[b.Id]=new(){Like=72,Trust=35};b.Links[a.Id]=new(){Like=72,Trust=35};
-            a.Bag.AddPaper(Design.Ward,0,3,20);w.RefreshOffers(a);
+            a.PreviouslyMet(b);a.Bag.AddPaper(Design.Ward,0,3,20);w.RefreshOffers(a);
             check(w.FinishGiftVisit(a,b)&&Acting(w,a,b,Gesture.Gift)&&!w.FinishGiftVisit(a,b),
                 "当面赠礼只结算一次");
         }
@@ -177,7 +177,7 @@ public sealed partial class World {
             var w=new World(418,0,rules,new(rules.Default){["disciples"]=0},[map]);
             var chief=w.SpawnAt(0,c);w.Promote(chief,true);chief.Stones=1000;
             if(!w.FoundSect(chief))throw new Exception("引荐测试未能开宗");
-            var host=w.SpawnAt(0,c+7);var guest=w.SpawnAt(0,c+7);
+            var host=w.SpawnAt(0,c+7);var guest=w.SpawnAt(0,c+7);host.PreviouslyMet(guest);
             check(w.Admit(w.Leads(chief)!,host)&&w.FinishSectVisit(host,guest)&&
                 Acting(w,host,guest,Gesture.Introduce),"引荐成功落籍才向新人示意");
             var water=new World(418,0,rules,new(rules.Default){["swordRange"]=20},[map]);

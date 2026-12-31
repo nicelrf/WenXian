@@ -11,7 +11,16 @@ var output=argsMap.GetValueOrDefault("--out",Environment.CurrentDirectory);Direc
 if(argsMap.ContainsKey("--produce-audit")){World.AuditProduction(settings,argsMap,output);return;}
 if(argsMap.ContainsKey("--livelihood-survey")){World.SurveyLivelihood(settings,Option("seed",418),Option("population",300),Option("size",128),Option("years",30),argsMap.ContainsKey("--cluster"));return;}
 int count=0;
+if(argsMap.ContainsKey("--livelihood-routes")){World.CheckLivelihoodRoutes(settings,Check);Console.WriteLine($"{count} travel checks passed");return;}
 void Check(bool good,string note){if(!good)throw new Exception(note);++count;Console.WriteLine("PASS   "+note);}
+if(argsMap.ContainsKey("--logic-repair")){World.CheckLogicRepair(settings,Check,output);Console.WriteLine($"{count} logic checks passed");return;}
+if(argsMap.ContainsKey("--ore-knowledge")){World.CheckOreKnowledge(settings,Check);Console.WriteLine($"{count} ore knowledge checks passed");return;}
+if(argsMap.TryGetValue("--observe-founding",out var observed)){
+    World.ObservePublicFounding(Storage.Decode(File.ReadAllBytes(observed),settings),Option("years",60));return;
+}
+if(argsMap.ContainsKey("--public-founding")){World.CheckPublicFounding(settings,Check);Console.WriteLine($"{count} public founding checks passed");return;}
+if(argsMap.ContainsKey("--foothill-survey")){World.CheckFoothillSurvey(settings,Check);Console.WriteLine($"{count} foothill survey checks passed");return;}
+if(argsMap.ContainsKey("--ore-observe")){World.ObserveOreKnowledge(settings,Option("seed",207),Option("population",300),Option("years",100));return;}
 if(argsMap.ContainsKey("--livelihood")){World.CheckLivelihood(settings,Check);Console.WriteLine($"{count} livelihood checks passed");return;}
 if(argsMap.ContainsKey("--narrative")){World.CheckNarrative(settings,Check);Console.WriteLine($"{count} narrative checks passed");return;}
 if(argsMap.ContainsKey("--knowledge")){World.CheckKnowledge(settings,Check);Console.WriteLine($"{count} knowledge checks passed");return;}
@@ -20,6 +29,9 @@ if(argsMap.ContainsKey("--herb-journey")){World.CheckHerbJourney(settings,Check)
 if(argsMap.ContainsKey("--treasury")){TreasuryTests.Run(settings,Check);World.CheckTreasuryExchange(settings,Check);PillFateTests.Run(settings,Check);Console.WriteLine($"{count} treasury checks passed");return;}
 if(argsMap.ContainsKey("--heart-trade")){World.CheckHeartTrade(settings,Check,output);Console.WriteLine($"{count} heart trade checks passed");return;}
 if(argsMap.ContainsKey("--produce")){World.CheckProduceResources(settings,Check);Console.WriteLine($"{count} produce checks passed");return;}
+if(argsMap.ContainsKey("--logging")){LoggingTests.Run(settings,Check);Console.WriteLine($"{count} logging checks passed");return;}
+if(argsMap.ContainsKey("--forest-growth")){World.CheckForestGrowth(settings,Check,output);Console.WriteLine($"{count} forest growth checks passed");return;}
+if(argsMap.ContainsKey("--court-gathering")){World.CheckCourtGathering(settings,Check);Console.WriteLine($"{count} court gathering checks passed");return;}
 if(argsMap.ContainsKey("--array-life")){World.CheckArrayLife(settings,Check,Option("runs",30));Console.WriteLine($"{count} array life checks passed");return;}
 if(argsMap.ContainsKey("--sect-arrays")){World.CheckArrays(settings,Check,output);Console.WriteLine($"{count} sect array checks passed");return;}
 if(argsMap.ContainsKey("--timeline")){TimelineTests.Run(settings,Check);Console.WriteLine($"{count} timeline checks passed");return;}
@@ -47,7 +59,16 @@ World Scenario(int seed,int population,Dictionary<string,double>? config=null){
 }
 if(argsMap.ContainsKey("--patrols")){World.TestPatrols(settings,Check);return;}
 if(argsMap.ContainsKey("--mountain-gates")){World.CheckMountainGates(settings,Check);Console.WriteLine($"{count} mountain gate checks passed");return;}
+if(argsMap.ContainsKey("--mountain-goods")){World.CheckMountainGoods(settings,Check);Console.WriteLine($"{count} mountain goods checks passed");return;}
 if(argsMap.ContainsKey("--mountain-life")){World.TestMountainWildlife(settings,Check);Console.WriteLine($"{count} mountain wildlife checks passed");return;}
+if(argsMap.ContainsKey("--ore-fields")){
+    World.CheckOreFields(settings,Check,output);
+    Console.WriteLine($"{count} ore field checks passed");return;
+}
+if(argsMap.ContainsKey("--mine-valleys")){
+    World.CheckMineValleys(settings,Check,Option("wide",0));
+    Console.WriteLine($"{count} mine valley checks passed");return;
+}
 if(argsMap.ContainsKey("--valley")){
     GeographyTests.Run(settings,Check);
     GeographyTests.Valleys(settings,Check);
@@ -93,6 +114,7 @@ if(argsMap.ContainsKey("--outing-survey")){SurveyOutings(settings,Check,Option("
 if(argsMap.ContainsKey("--ramble-survey")){World.SurveyRambles(settings,Check,Option("years",20),Option("seed",777),Option("population",245));return;}
 if(argsMap.ContainsKey("--rambles")){World.CheckRambles(settings,Check);Console.WriteLine($"{count} ramble checks passed");return;}
 if(argsMap.ContainsKey("--passages")){World.CheckPassages(settings,Check);Console.WriteLine($"{count} passage checks passed");return;}
+if(argsMap.ContainsKey("--idle-life")){World.CheckIdleLife(settings,Check);Console.WriteLine($"{count} idle life checks passed");return;}
 if(argsMap.ContainsKey("--leisure-ground")){World.CheckLeisureGround(settings,Check);Console.WriteLine($"{count} leisure ground checks passed");return;}
 void TestOutings(){
     CheckOutingSect(settings,Check);
@@ -110,7 +132,7 @@ if(argsMap.ContainsKey("--life-ten")){CheckLifeTen(settings,Check);return;}
 if(argsMap.ContainsKey("--life-mind")){
     settings.Default["visitors"]=settings.Default["shopChance"]=settings.Default["sectChance"]=0;
     settings.Default["pillPrice"]=1000000;
-    MindTests.Run(settings,Check,output);FeedbackTests.Run(settings,Check);
+    MindTests.Run(settings,Check,output);
     return;
 }
 if(argsMap.ContainsKey("--life-survey")){LifeSurvey.Run(settings,Option("years",20),Option("seed",418));return;}
@@ -202,12 +224,18 @@ if(argsMap.ContainsKey("--possession")){CheckPossessionOrders(settings,Check);Ch
 if(argsMap.ContainsKey("--m6")){CheckControl();Console.WriteLine($"{count} M6 checks passed");return;}
 if(argsMap.ContainsKey("--court-lives")){
     bool fast=argsMap.ContainsKey("--accelerated");
-    int courtSeed=Option("seed",fast?184:418),size=fast?192:128;
+    int courtSeed=Option("seed",fast?184:418),size=Option("size",fast?192:128);
     var startRules=new Dictionary<string,double>(settings.Default);
     if(fast){
-        startRules["visitorLine"]=160;startRules["purse"]=1000;
+        startRules["visitorLine"]=Option("visitor-line",160);startRules["purse"]=1000;
         startRules["life0"]=70;startRules["life1"]=50;startRules["life2"]=100;
         startRules["sectChance"]=10;startRules["annual"]=250;startRules["buildMonths"]=3;
+        if(argsMap.ContainsKey("--millennium")){
+            // The accelerated history fixture needs several courts close
+            // enough to meet on a 64-cell map. Ordinary worlds keep defaults.
+            startRules["sectSpacing"]=21;startRules["sectSupport"]=12;
+            startRules["disciples"]=10;startRules["sectChance"]=30;
+        }
     }
     settings.Validate(startRules);
     var sim=argsMap.TryGetValue("--from-court-save",out string? input)
@@ -251,7 +279,7 @@ if(argsMap.ContainsKey("--court-lives")){
     Console.WriteLine($"extinct={fallen.Length}, two-party records={bonds}");
     return;
 }
-if(argsMap.TryGetValue("--court-preview",out var previewFile)){CourtPreview.Build(settings,previewFile);return;}
+if(argsMap.TryGetValue("--court-preview",out var previewFile)){CourtPreview.Build(settings,previewFile,Option("seed",1612));return;}
 if(argsMap.ContainsKey("--realm")){RealmTests.Run(settings,Check);return;}
 if(argsMap.ContainsKey("--field-routes")){
     var failures=new List<Exception>();
@@ -459,7 +487,15 @@ if(argsMap.ContainsKey("--bow-survey")){
     DuelSurvey.Bows(settings,Check,output,argsMap.ContainsKey("--far"),Option("firstseed",418),Option("seeds",100));return;
 }
 if(argsMap.ContainsKey("--weapon-survey")){DuelSurvey.Weapons(settings,Check,output);return;}
-if(argsMap.ContainsKey("--duel-matrix")){DuelSurvey.Matrix(settings,Check,output,Option("body",0),Option("spread",-1));return;}
+if(argsMap.ContainsKey("--duel-matrix")){
+    DuelSurvey.Matrix(settings,Check,output,Option("body",0),Option("spread",-1),
+        firstSeed:Option("firstseed",418),seeds:Option("seeds",100),freshTerrain:argsMap.ContainsKey("--fresh-terrain"));
+    return;
+}
+if(argsMap.ContainsKey("--ga-profile")){
+    SimulationProfile.Run(settings,output,Option("seed",418),Option("population",1000),Option("size",256),Option("ticks",600));
+    return;
+}
 if(argsMap.ContainsKey("--duel-scale")){DuelSurvey.Scale(settings,Check);return;}
 if(argsMap.ContainsKey("--trinity")){
     TrinityTests.Run(settings,Check,output);

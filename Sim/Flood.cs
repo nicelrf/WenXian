@@ -19,6 +19,8 @@ public sealed partial class World {
     public SortedDictionary<int,List<int>> LostBooks=[];
     internal void RestoreField(){
         CheckRescues();
+        ValidateSurveys();
+        ValidateFoundingPartners();
         foreach(var a in People)if(a.Act==Work.Construct&&!a.Moving&&MemberOf(a)?.SiteWork?.Builder!=a.Id)
             throw new InvalidDataException("修士没有对应的营建差事");
         foreach(var a in People)foreach(int id in a.Pierced.Keys)Get(id)?.Observers.Add(a.Id);
@@ -141,7 +143,7 @@ public sealed partial class World {
                 if(load.Recipient!=s.Site)continue;
                 if(destination>=0)p.Cargo[i]=load with{Recipient=destination};
                 else{
-                    p.Stones+=load.Amount+load.Wage;p.Cargo.RemoveAt(i);
+                    CreditOre(p,(long)load.Amount+load.Wage);p.Cargo.RemoveAt(i);
                     FactOf(p,Deed.Craft,s.Name+"消亡，所运矿款归己");
                 }
             }
@@ -273,6 +275,21 @@ public sealed partial class World {
     }
     Action PrepareFlood(int map,Region old,Region m,List<Deposit>? additions){
         m.PrepareTerrain();m.Harvest=Math.Min(m.Harvest,m.Habitable);m.Bridges.RemoveWhere(k=>old.Cells[k]!=m.Cells[k]);
+        // Trace new valley floors on the private draft before surveying its
+        // forests. Only commit addresses and worker changes on the main thread.
+        m.OccupiedPlots=[..old.OccupiedPlots];
+        var local=Mines.Values.Where(v=>Area[v.Site]==map).ToArray();
+        var mouths=local.Where(v=>m.Cells[Cell(v.Site)]==3&&v.Mouth>=0&&m.OpenGround(Cell(v.Mouth))).Select(v=>Cell(v.Mouth)).ToHashSet();
+        Dictionary<int,int> replacements=[];
+        foreach(var v in local){
+            int peak=Cell(v.Site);
+            if(m.Cells[peak]!=3||v.Mouth>=0&&m.OpenGround(Cell(v.Mouth)))continue;
+            int entry=m.MineValley(peak,mouths,true,rescue:true);
+            replacements[peak]=entry;
+            if(entry>=0)mouths.Add(entry);
+        }
+        var planned=additions is {Count:>0}
+            ?m.PlaceMines(additions,local.Select(v=>Cell(v.Site)).ToHashSet(),mouths).ToArray():[];
         var updateNames=Resurvey(map,m);
         return ()=>{
             var positions=People.Where(p=>p.CrossingId==0&&OnMap(p)==map&&p.Guardian==0).ToDictionary(a=>a,ActualCell);
@@ -292,12 +309,16 @@ public sealed partial class World {
                 }
             }
             MarkHabitatChange(map,old,m);
+            if(m.FelledTrees is {} felled){
+                foreach(int cell in felled.Keys.Where(k=>m.Cells[k]!=(byte)Ground.Wood).ToArray())felled.Remove(cell);
+                if(felled.Count==0)m.FelledTrees=null;
+            }
             Maps[map]=m;
             foreach(var pair in old.Coordinates){m.Coordinates.Add(pair.Key,pair.Value);m.Addresses.Add(pair.Value,pair.Key);}
             updateNames();
-            m.OccupiedPlots=[..old.OccupiedPlots];
             m.MeetReserve=old.MeetReserve;
             MeetTerrainChanged(map,m);
+            foreach(var f in Funds)if(f.Assembly is {} a&&Area[a.Site]==map&&!m.OpenGround(Cell(a.Site)))EndAssembly(f,false);
             RealmTerrainChanged(map);
             CampaignTerrainChanged(map);
             foreach(var s in Sects.Values.Where(s=>Area[s.Site]==map))
@@ -323,14 +344,12 @@ public sealed partial class World {
             RebuildPaths(map,changingTerrain:true);
             foreach(var s in Sects.Values)if(Area[s.Site]==map&&s.Formation is {} array)
                 SiteArray(s,s.SquareRadius,array,terrainChanged:true);
-            var local=Mines.Values.Where(v=>Area[v.Site]==map).ToArray();
-            var mouths=local.Where(v=>m.Cells[Cell(v.Site)]==3&&v.Mouth>=0&&m.OpenGround(Cell(v.Mouth))).Select(v=>Cell(v.Mouth)).ToHashSet();
             foreach(var v in local){
                 int peak=Cell(v.Site);bool gone=m.Cells[peak]!=3;
                 if(!gone&&v.Mouth>=0&&m.OpenGround(Cell(v.Mouth)))continue;
-                int entry=gone?-1:m.Entrance(peak,mouths);
+                int entry=gone?-1:replacements[peak];
                 foreach(int id in v.Queue)Get(id)!.QueueMine=-1;v.Queue.Clear();
-                v.Mouth=entry<0?-1:Locate(map,entry);if(entry>=0)mouths.Add(entry);
+                v.Mouth=entry<0?-1:Locate(map,entry);
                 foreach(int id in v.Workers.ToArray()){
                     var p=Get(id)!;positions.Remove(p);p.CaveHelp=null;
                     if(gone){CompleteMineShift(p,v);PlaceAt(p,v.Site);if(m.Cells[peak]==0)Fall(p);continue;}
@@ -344,12 +363,7 @@ public sealed partial class World {
                 }
                 if(gone){Mines.Remove(v.Site);visibleOres=null;}
             }
-            if(additions!=null)foreach(var d in additions){
-                if(m.Cells[d.Peak]!=3||MineAt(map,d.Peak)!=null)continue;
-                int entry=m.OpenGround(d.Entrance)&&!mouths.Contains(d.Entrance)?d.Entrance:m.Entrance(d.Peak,mouths);
-                if(entry<0)continue;
-                mouths.Add(entry);AddOre(map,d with{Entrance=entry});
-            }
+            foreach(var d in planned)AddOre(map,d);
             m.Manual.Clear();
             // An edit may raise a ridge halfway along a committed chase.
             // Stop both bodies at the current instant, before either advances.
@@ -406,14 +420,14 @@ public sealed partial class World {
         if(!p.Settled)p.Home=site;
         if(p.Wards!=null)Accompany(p,false);
     }
-    static int Shore(Region m,int c){
+    static int Shore(Region m,int c,Func<int,bool>? permitted=null){
         if(m.Habitable==0)return -1;
         int best=-1,distance=int.MaxValue,cx=c%m.Width,cy=c/m.Width;
         for(int r=1;r<=Math.Max(m.Width,m.Height)&&r*r<=distance;r++){
             void Try(int x,int y){
                 if((uint)x>=m.Width||(uint)y>=m.Height)return;
                 int k=x+m.Width*y,d=m.DistanceSquared(c,k);
-                if(m.OpenGround(k)&&d<distance){best=k;distance=d;}
+                if(m.OpenGround(k)&&d<distance&&(permitted==null||permitted(k))){best=k;distance=d;}
             }
             for(int x=-r;x<=r;x++){Try(cx+x,cy-r);Try(cx+x,cy+r);}
             for(int y=1-r;y<r;y++){Try(cx-r,cy+y);Try(cx+r,cy+y);}
@@ -450,6 +464,7 @@ public sealed partial class World {
         return cell>=0&&m.Cells[cell]==0&&!m.Land(cell);
     }
     void Fall(Actor p){
+        if(p.Stranded)StopDistress(p);
         int map=Area[p.Site];var m=Maps[map];int c=Cell(p.Site),shore=Shore(m,c);
         if(TryEscapeFlight(p,m,c,shore)){
             PlaceAt(p,Locate(map,shore));FactOf(p,Deed.Reach,"紧急起飞，脱离水面");return;
@@ -463,6 +478,10 @@ public sealed partial class World {
         for(int i=People.Count-1;i>=0;i--){
             var p=People[i];
             if(p.Rescue?.Store!=null){AdvanceFlight(p);continue;}
+            if(p.Stranded){
+                IslandRescue(p,Maps[Area[p.Site]]);
+                continue;
+            }
             if(p.Water==null&&!p.Trapped)continue;
             var m=Maps[Area[p.Site]];var calls=p.Water?.Help??p.CaveHelp;
             if(p.Trapped&&LocalFlight(p)&&(p.Rescue==null||Tick<p.Rescue.Grip)){

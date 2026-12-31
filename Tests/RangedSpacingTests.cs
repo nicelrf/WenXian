@@ -6,7 +6,7 @@ public sealed partial class World {
         World Pair(Discipline path,Discipline foe=Discipline.Body,int gap=44,bool manual=false,int will=0){
             var w=new World(3871,0,rules,new(rules.Default){
                 ["evadeWill"]=will,["visitors"]=0,["duelForce"]=1,["raidKill"]=0,["risk"]=0,["concede"]=0
-            });
+            },[Region.Generate(3871,0,129,129,pixels:Enumerable.Repeat((byte)Ground.Grass,129*129).ToArray())]);
             var a=w.SpawnOnLand();var b=w.SpawnOnLand();
             w.PlanPath(a,path);w.Promote(a,true);
             w.PlanPath(b,foe);w.Promote(b,true);
@@ -20,16 +20,18 @@ public sealed partial class World {
             return w;
         }
         (World World,Actor Hunter,WildBeast Beast) Hunt(Discipline path,int gap=1){
-            const int side=64,home=32*side+32;
-            var ground=Region.Generate(418,0,side,side,pixels:Enumerable.Repeat((byte)1,side*side).ToArray());
-            var w=new World(418,0,rules,new(rules.Default){["visitors"]=0,["risk"]=0},[ground]);
-            var a=w.SpawnAt(0,home+gap);
-            w.PlaceAt(a,w.Locate(0,home+gap));
+            const int home=12*WildSide+34;
+            var w=new World(418,0,rules,new(rules.Default){["visitors"]=0,["risk"]=0},greatWild:true);
+            var a=w.SpawnOnLand();
+            // A mountain visit changes the battle location, while home stays in the human realm.
+            int origin=a.Home;
+            w.Mountains!.Visits.Add(a.Id,new(){Origin=a.Site,Arrived=w.Tick});
+            w.PlaceAt(a,w.Locate(w.GreatWildMap,home+gap));a.Home=origin;
             if(path!=Discipline.None){w.PlanPath(a,path);w.Promote(a,true);}
             w.Set(a,Work.Rest,Year,"试招");
             var life=w.MountainLife!;
             var b=new WildBeast{Mountain=true,Id=MountainIdStart+(++life.Serial),Kind=17,Grade=1,Size=100,
-                MountainHome=home,Cell=home,From=home,Scout=new(){Team=-1},End=Year,NextStep=20,Title="山野"};
+                Map=w.GreatWildMap,MountainHome=home,Cell=home,From=home,Scout=new(){Team=-1},End=Year,NextStep=20,Title="山野"};
             life.Beasts.Add(b);
             return (w,a,b);
         }
@@ -97,7 +99,7 @@ public sealed partial class World {
             check(Answered(fight)&&live.B.Casts>0&&widest>45,
                 $"{path} 实际迎战体修，35 步起手，前 20 刻最大间距 {widest:F1}，灵狼扑咬 {fight.Rounds.Count(r=>r.Attack.Move==WolfBite)} 次，双方直接出招 {live.A.Casts}/{live.B.Casts}");
             var (hunt,hunter,b)=Hunt(path,10);
-            var map=hunt.Maps[0];
+            var map=hunt.Maps[b.Map];
             check(hunt.BeginMountainHunt(hunter,b,hunt.ActualCell(hunter))&&hunter.Moving&&
                 map.DistanceSquared(hunt.Cell(hunter.Target),b.Cell) is >=16 and <=36,path+" 主动围猎从远处进入射程，不走到怪物脚下");
             var foot=hunt.MotionAt(hunter);
@@ -111,15 +113,15 @@ public sealed partial class World {
             beast.Target=p.Id;wild.WildBody(p).NextAttack=6;
             wild.Advance(1);
             int target=p.Moving?wild.Cell(p.Target):-1;
-            check(target>=0&&wild.Maps[0].DistanceSquared(target,beast.Cell) is >=9 and <=36&&
-                wild.Maps[0].Land(target)&&wild.Footwork(p).Style==Gait.Run,path+" 收招期间受妖兽贴身会向外跑");
+            check(target>=0&&wild.Maps[beast.Map].DistanceSquared(target,beast.Cell) is >=9 and <=36&&
+                wild.Maps[beast.Map].Land(target)&&wild.Footwork(p).Style==Gait.Run,path+" 收招期间受妖兽贴身会向外跑");
             var (injured,wounded,attacker)=Hunt(path);
             attacker.Target=wounded.Id;injured.WildBody(wounded).Loss=.4;
             injured.Advance(1);
             check(wounded.Moving&&injured.Footwork(wounded).Style==Gait.Run,path+" 负伤离开山野妖兽时也用跑步");
             var saved=Reload(wild);
             wild.Advance(12);saved.Advance(12);
-            check(wild.WildCombat[p.Id].AttackAt>=6&&wild.Maps[0].DistanceSquared(wild.ActualCell(p),beast.Cell)>1&&
+            check(wild.WildCombat[p.Id].AttackAt>=6&&wild.Maps[beast.Map].DistanceSquared(wild.ActualCell(p),beast.Cell)>1&&
                 Storage.Hash(wild)==Storage.Hash(saved),
                 path+" 对怪还击并保持读档续推一致");
         }
@@ -127,7 +129,7 @@ public sealed partial class World {
         foe.Target=novice.Id;forest.WildBody(novice).NextAttack=6;
         forest.Advance(1);
         check(novice.Moving&&forest.Footwork(novice).Style==Gait.Run&&
-            forest.Maps[0].DistanceSquared(forest.Cell(novice.Target),foe.Cell)>1,
+            forest.Maps[foe.Map].DistanceSquared(forest.Cell(novice.Target),foe.Cell)>1,
             "未定流派的炼气修士在山野收招时会跑开");
         var (controlled,playerHunter,close)=Hunt(Discipline.None);
         check(controlled.Possess(playerHunter)&&!controlled.SpaceFromBeast(playerHunter,close)&&!playerHunter.Moving,
@@ -270,20 +272,20 @@ public sealed partial class World {
             "混战时侧移避开两面夹击的体修，保留原攻击目标");
         var (pack,prey,first)=Hunt(Discipline.Spirit);
         var second=new WildBeast{Mountain=true,Id=MountainIdStart+(++pack.MountainLife!.Serial),Kind=8,Size=100,
-            MountainHome=first.Cell+2,Cell=first.Cell+2,From=first.Cell+2,Scout=new(){Team=-1},End=Year,NextStep=20};
+            Map=first.Map,MountainHome=first.Cell+2,Cell=first.Cell+2,From=first.Cell+2,Scout=new(){Team=-1},End=Year,NextStep=20};
         pack.MountainLife.Beasts.Add(second);
         first.Target=second.Target=prey.Id;
         pack.WildBody(prey).NextAttack=10;
         pack.Advance(1);
         int exit=pack.Cell(prey.Target);
-        check(prey.Moving&&pack.Maps[0].DistanceSquared(first.Cell,exit)>1&&
-            pack.Maps[0].DistanceSquared(second.Cell,exit)>1,"两只小怪夹击时不朝另一只怪后退");
+        check(prey.Moving&&first.Dead<0&&second.Dead<0&&pack.Maps[first.Map].DistanceSquared(first.Cell,exit)>1&&
+            pack.Maps[second.Map].DistanceSquared(second.Cell,exit)>1,"两只小怪夹击时不朝另一只怪后退");
         var (small,shortMage,nearby)=Hunt(Discipline.Spell,10);
         var spell=small.Laws[small.ResolveArmedStrike(shortMage,false,false).Source];
         spell.SkillValues=new(){[SkillRules.For(spell.Skills[0]).Range]=80};
         var range=small.BeastAttack(shortMage,nearby).Reach;
         check(range<6&&small.BeginMountainHunt(shortMage,nearby,small.ActualCell(shortMage))&&
-            small.Maps[0].DistanceSquared(small.Cell(shortMage.Target),nearby.Cell)<=range*range,
+            small.Maps[nearby.Map].DistanceSquared(small.Cell(shortMage.Target),nearby.Cell)<=range*range,
             "调短法术射程后围猎落点仍在实际射程内");
         var player=Pair(Discipline.Spell,manual:true);player.Advance(2);
         check(player.ActiveDuels.Single().Live!.A is {Steps:0,Cast:null},"附身仍由玩家决定移动和出招");
@@ -292,7 +294,7 @@ public sealed partial class World {
             "对手是法修时灵修原地立即唤狼，法杖不直击");
         var (melee,body,mob)=Hunt(Discipline.Body,10);
         check(melee.BeginMountainHunt(body,mob,melee.ActualCell(body))&&
-            melee.Maps[0].DistanceSquared(melee.Cell(body.Target),mob.Cell)<=2,"体修围猎仍然贴近");
+            melee.Maps[mob.Map].DistanceSquared(melee.Cell(body.Target),mob.Cell)<=2,"体修围猎仍然贴近");
     }
     internal static void CheckTrioHunt(Rules rules,Action<bool,string> check){
         var t=new Game.HuntTrial(rules,0,_=>{},true);

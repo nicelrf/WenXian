@@ -1,9 +1,11 @@
 using System.Text.Json.Serialization;
 namespace WenXian.Sim;
 
-public sealed record Pledge(int Person,int Fee,int Extra);
+public sealed record Pledge(int Person,int Fee,int Extra){
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool Partner {get;init;}
+}
 public sealed record Purchase(int Site,int Seller,int Price,bool Cave);
-public sealed class Fund {
+public sealed partial class Fund {
     public int Site,Leader;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool Autonomous;
     // Zero until the first failed foundation check. A negative value means
@@ -12,7 +14,7 @@ public sealed class Fund {
     public List<int> Founders=[];
     public List<Pledge> Promises=[];
     public List<Purchase> Purchases=[];
-    [JsonIgnore] public int Short=>1000-Promises.Sum(c=>c.Fee);
+    [JsonIgnore] public int Short=>World.FoundingCost-Received-Promises.Sum(c=>c.Fee);
     [JsonIgnore] public int LandShort=>Purchases.Sum(c=>c.Price)-Promises.Sum(c=>c.Extra);
 }
 public sealed partial class Sect {
@@ -23,13 +25,6 @@ public sealed partial class Sect {
     [JsonIgnore] public bool Declining=>WildCourt&&!Has(Hall.Main);
     [JsonIgnore] public int Disciples=>WildCourt?Roster.Count-Elders.Count-(Leader==0?0:1):Used(Hall.Dorm);
     public bool InYard(Region m,int cell)=>Land.Contains(cell)&&m.Cells[cell]!=0;
-    Hall? NextBuilding(){
-        foreach(var kind in plan.Distinct()){
-            if(!Has(kind))return kind;
-        }
-        foreach(var kind in plan)if(Count(kind)<plan.Count(k=>k==kind))return kind;
-        return Vacancy(Hall.Dorm)==null?Hall.Dorm:null;
-    }
 }
 public sealed partial class World {
     public List<Fund> Funds=[];
@@ -60,7 +55,7 @@ public sealed partial class World {
             .50*(100-n.Loyalty)+.30*n.Independence+.20*(100-n.Family));
     }
     public Fund? StartFund(Actor p){
-        if(!Wild||p.Rank<1||!Free(p)||MemberOf(p)!=null||Funds.Any(f=>f.Founders.Contains(p.Id))||!CanBuild(p,p.Site))return null;
+        if(!Wild||p.Rank<1||!Free(p)||MemberOf(p)!=null||HasFoundingCommitment(p)||!CanBuild(p,p.Site))return null;
         var f=new Fund{Site=p.Site,Leader=p.Id,Founders=[p.Id]};Funds.Add(f);
         return f;
     }
@@ -68,7 +63,7 @@ public sealed partial class World {
         if(!Funds.Contains(f)||p.Child||Get(p.Id)!=p||fee<0||extra<0||fee>f.Short||extra>f.LandShort||
             fee+(long)extra>p.Available||!f.Founders.Contains(p.Id)&&!f.Founders.Any(id=>Get(id) is {} a&&Friendly(a,p)))return false;
         if(founder&&!f.Founders.Contains(p.Id)){
-            if(p.Rank<1||MemberOf(p)!=null||f.Founders.Count>=5||Funds.Any(v=>v.Founders.Contains(p.Id)))return false;
+            if(p.Rank<1||MemberOf(p)!=null||f.Founders.Count>=5||HasFoundingCommitment(p))return false;
             f.Founders.Add(p.Id);
         }
         if(fee==0&&extra==0)return founder;
@@ -77,7 +72,7 @@ public sealed partial class World {
     public void Withdraw(Fund f,Actor p){
         if(!Funds.Contains(f))return;
         foreach(var d in f.Promises.Where(d=>d.Person==p.Id))p.Reserved-=d.Fee+d.Extra;
-        f.Promises.RemoveAll(d=>d.Person==p.Id);f.Founders.Remove(p.Id);RefreshOffers(p);
+        f.Promises.RemoveAll(d=>d.Person==p.Id);f.Founders.Remove(p.Id);ReleaseOrganizer(f,p);RefreshOffers(p);
         if(f.RecheckPlot>0)f.RecheckPlot=0;
         if(f.Founders.Count==0)CloseFund(f,false);
         else f.Leader=Elect(f);
@@ -86,7 +81,9 @@ public sealed partial class World {
         foreach(var f in Funds.Where(f=>f.Founders.Contains(p.Id)||f.Promises.Any(a=>a.Person==p.Id)).ToArray())Withdraw(f,p);
     }
     void CloseFund(Fund f,bool pay){
-        Funds.Remove(f);
+        if(!Funds.Remove(f))return;
+        EndAssembly(f,false);
+        if(!pay)RefundGifts(f);
         foreach(var d in f.Promises)if(Get(d.Person) is {} p){
             p.Reserved-=d.Fee+d.Extra;
             if(pay)p.Stones-=d.Fee+d.Extra;
@@ -117,7 +114,7 @@ public sealed partial class World {
         Sects.TryGetValue(deal.Seller,out var s)&&Area[s.Site]==Area[deal.Site]&&s.Has(Hall.Store)&&
         SalePlot(s,Maps[Area[deal.Site]],Cell(deal.Site));
     public bool CompleteFund(Fund f){
-        if(!Funds.Contains(f)||f.Short!=0||f.LandShort!=0||f.Purchases.Any(d=>!SaleValid(d))||
+        if(!Funds.Contains(f)||f.Assembly!=null||f.Short!=0||f.LandShort!=0||f.Purchases.Any(d=>!SaleValid(d))||
             f.Founders.Any(id=>Get(id) is not {Rank:>=1} p||MemberOf(p)!=null))return false;
         f.Leader=Elect(f);
         if(f.Autonomous&&!FoundingRoom(Area[f.Site],Cell(f.Site),f))return false;
@@ -150,7 +147,7 @@ public sealed partial class World {
         }
         if(s.Buildings.Any(b=>!PlotFree(s,b)))return Obstructed();
         // Only a surveyed, paid branch may release its members from the old roster.
-        if(f==null)p.Stones-=1000;
+        if(f==null)p.Stones-=FoundingCost;
         else{
             CloseFund(f,true);
             foreach(var d in f.Purchases){
@@ -171,8 +168,14 @@ public sealed partial class World {
             LifeEvent(elder,Deed.Membership,"合创"+s.Name+"，任创始长老，暂居弟子房",
                 "既然一起把山门立了起来，自己也该担起门中的事务。",p.Id);
         }
+        foreach(var commitment in f?.Promises??[]){
+            if(!commitment.Partner||Get(commitment.Person) is not {} partner)continue;
+            Register(s,partner,s.Vacancy(Hall.Dorm),founding:true);
+            LifeEvent(partner,Deed.Membership,$"认缴的{commitment.Fee}枚灵石交割，与同道共创{s.Name}，获开山弟子席及住处",
+                "山门终于立下，有了自己的落脚处。",p.Id);
+        }
         foreach(var b in s.Buildings)m.OccupiedPlots.Add(b.Cell(m,site));
-        bool solo=f==null||f.Founders.Count==1&&f.Promises.All(a=>a.Person==p.Id);
+        bool solo=f==null||f.Gifts.Count==0&&f.Founders.Count==1&&f.Promises.All(a=>a.Person==p.Id);
         string opening=parent!=null?$"率{followers!.Length}人自{parent.Name}分宗，出资千枚灵石开创{s.Name}":
             (solo?"出资":"与同道筹得")+"一千灵石，开创"+s.Name+"，大殿、库房与弟子房落成";
         FactOf(p,Deed.FoundSect,opening,major:true,personal:true);
@@ -318,7 +321,7 @@ public sealed partial class World {
         foreach(var f in Funds.ToArray()){
             foreach(int id in f.Founders.Concat(f.Promises.Select(d=>d.Person)).Distinct().ToArray()){
                 var a=Get(id)!;
-                if(IsPossessed(a))continue;
+                if(IsPossessed(a)||id==f.Organizer&&f.Assembly!=null&&MemberOf(a)==null)continue;
                 double hardship=(a.Left(Tick)<5?22:0)+(a.Available==0?3:0)+(a.Goal==1?3:0);
                 if(f.Founders.Contains(id)&&MemberOf(a)!=null||Chance(PersonalChance(hardship,50,100-a.Temper.Score(Work.Keep))))Withdraw(f,a);
             }
@@ -334,6 +337,7 @@ public sealed partial class World {
                 f.Site=next;f.RecheckPlot=0;
                 FactOf(p,Deed.FoundSect,"原址距别宗过近，改择"+Place(next)+"，筹款不变",tag:FactTag.Routine);
             }
+            if(f.Organizer!=0&&!f.Held&&!f.PublicCall&&f.Short>0)continue;
             int previous=-1;
             foreach(int index in Invitees(f,p)){
                 if(index==previous)continue;
@@ -341,17 +345,21 @@ public sealed partial class World {
                 var q=People[index];
                 if(IsPossessed(q)||!f.Founders.Contains(q.Id)&&(!Friendly(p,q)||!CanMessage(p,q.Site)))continue;
                 if(f.Short==0&&f.LandShort==0)break;
+                if(f.Organizer==q.Id&&f.Assembly!=null||PublicPartnerOf(f,q))continue;
                 bool founder=f.Founders.Contains(q.Id);
                 if(!founder&&!WillTell(q,p)||f.Short==0&&!Chance(60+Ambition(q)/3))continue;
-                int n=Math.Min(q.Available,founder?1000:q.Available/3);
+                int n=Math.Min(q.Available,founder?FoundingCost:q.Available/3);
                 if(n<=0)continue;
                 int fee=Math.Min(n,f.Short);
-                bool join=!founder&&q.Rank>0&&MemberOf(q)==null&&f.Founders.Count<5&&Chance(Ambition(q));
+                bool join=!founder&&q.Rank>0&&MemberOf(q)==null&&f.Founders.Count<5&&
+                    !HasFoundingCommitment(q)&&Chance(Ambition(q));
                 PledgeTo(f,q,fee,Math.Min(n-fee,f.LandShort),join);
             }
             f.Leader=Elect(f);p=Get(f.Leader)!;
             if(f.Purchases.Any(d=>!SaleValid(d))){CloseFund(f,false);continue;}
-            if(f.Short!=0||IsPossessed(p))continue;
+            if(f.Short!=0)continue;
+            EndAssembly(f,false);
+            if(IsPossessed(p))continue;
             if(!BeforeOpening(f,p))continue;
             if(f.LandShort==0){
                 if(p.Site==f.Site)CompleteFund(f);
@@ -384,9 +392,9 @@ public sealed partial class World {
             // Let distant *demands* lapse. No holding, shared title, mine,
             // building or paid bridge changes hands as a result.
             if(s.Land.Count>(2*limit+1)*(2*limit+1))s.Claims.ClipSquare(m,c,limit,true);
-            if(WarOf(s)==null&&Chance((Ambition(p)+s.Disciples+Math.Min(40,s.Stones/100))/5)){
-                int r=3+s.SquareRadius;
-                LayClaim(s,Math.Min(r,limit),-1);
+            if(limit>s.SquareRadius&&WarOf(s)==null&&s.SiteWork==null&&s.BuildWait==NoConstructionPlot&&
+                RequiredConstruction(s) is {} housing&&(housing is Hall.Dorm or Hall.Elder)&&s.Survey(m,housing)==null){
+                LayClaim(s,s.SquareRadius+1,-1);
                 foreach(var neighbor in Sects.Values)
                     if(neighbor!=s&&Area[neighbor.Site]==Area[s.Site]&&m.DistanceSquared(c,Cell(neighbor.Site))<=(limit+10)*(limit+10))
                         s.Claims.ClipSquare(m,Cell(neighbor.Site),10,false);

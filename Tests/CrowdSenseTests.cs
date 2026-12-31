@@ -4,6 +4,7 @@ using WenXian.Sim;
 static class CrowdSenseTests {
     public static void Run(Rules rules,Action<bool,string> check){
         World.CheckDecisionSnapshots(rules,check);
+        World.CheckLocalChanges(rules,check);
         var sample=new SightContacts();
         var reference=new SortedList<int,bool>();
         int[] ids=[1,127,128,129,190,191,192,193,256,319,320,321,32768,1_000_001];
@@ -114,6 +115,31 @@ namespace WenXian.Sim {
             }
             check(true,"all 16384 stall patterns at three shifts match reference scores and order");
         }
+        internal static void CheckLocalChanges(Rules rules,Action<bool,string> check){
+            const int size=96;
+            var grass=Enumerable.Repeat((byte)Ground.Grass,size*size).ToArray();
+            var w=new World(952,0,rules,maps:[Region.Generate(952,0,size,size,pixels:grass)]);
+            for(int i=0;i<193;i++)w.SpawnAt(0,200+i%11);
+            void Compare(string label){
+                w.SyncActivity();w.Groups(true);
+                var expected=w.People.Where(p=>!p.Moving&&!p.Child&&!p.BusyField).GroupBy(p=>p.Site).ToArray();
+                check(w.occupied.SequenceEqual(expected.Select(g=>g.Key))&&
+                    expected.All(g=>w.Local[g.Key].SequenceEqual(g))&&w.Local.Sum(g=>g.Count)==expected.Sum(g=>g.Count()),label);
+            }
+            Compare("initial local sites in population order");
+            var first=w.People[0];var second=w.People[11];
+            w.RemoveLocal(first);w.RemoveLocal(second);
+            first.Site=w.People[7].Site;second.Act=Work.Wander;
+            w.People[136].Site=first.Site;
+            Compare("two prior first occupants leaving before a shared arrival");
+            w.RemoveLocal(first);
+            second.Act=Work.Rest;
+            Compare("same-tick return restores the first occupant and every seat");
+            for(int i=1;i<180;i++)w.People[i].Site=first.Site;
+            Compare("mass arrival preserves the order of all occupants");
+            w.SpawnAt(0,940);
+            Compare("a birth invalidates cached population slots");
+        }
         internal static void CheckMonthBatch(Rules rules,Action<bool,string> check){
             static World Build(Rules rules,bool courts=false){
                 const int side=144;
@@ -182,7 +208,7 @@ namespace WenXian.Sim {
                 void CompareCosts(int id,string label){
                     var map=w.Maps[id];
                     w.walkedAt=-1;
-                    var indexed=new Dictionary<int,int>(w.Walkers(map,id));
+                    var indexed=w.Walkers(map,id);
                     // Walkers uses the activity index even outside a batch. Compare to live actors.
                     var all=new Dictionary<int,int>();
                     foreach(var person in w.People){

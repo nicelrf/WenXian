@@ -28,19 +28,8 @@ public sealed partial class World {
     }
     internal bool FoundingMotive(Actor p){
         var n=BehaviorNature(p);
-        bool teacher=p.Pupils.Any(id=>Get(id) is {} q&&MemberOf(q)==null);
-        if(p.Goal!=3&&p.Aim!=Aspiration.FoundCourt&&!teacher&&
-           !HasBehaviorNature(p,"进取")&&!(n.Drive>60&&n.Authority>60))return false;
-        if(p.Available>=1000)return true;
-        // Fundraising is an invitation to actual supporters. No money is
-        // taken from them here. They still decide individually in Council.
-        // Invite contacts to pledge. Only their replies reveal what they can spare.
-        foreach(int id in p.Links.Keys){
-            if(Get(id) is not {} q||q==p||q.Child||q.End<=Tick||!Friendly(p,q)||
-               IsPossessed(q)||!CanMessage(p,q.Site))continue;
-            return true;
-        }
-        return false;
+        return p.Goal==3||p.Aim==Aspiration.FoundCourt||HasBehaviorNature(p,"进取")||
+            n.Drive>60&&n.Authority>60||p.Pupils.Any(id=>Get(id) is {} q&&MemberOf(q)==null);
     }
     int NearestCourtSquared(int map,int cell,Fund? own=null,Sect? moving=null){
         var m=Maps[map];int nearest=int.MaxValue;

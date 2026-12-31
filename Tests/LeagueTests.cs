@@ -210,7 +210,8 @@ internal static class LeagueTests {
             // mix a construction wage into the branch-fee assertion below.
             elder.Act=Work.Calm;
             elder.Goal=3;elder.Belonging=1;elder.Stones=1000;
-            friend.Links[elder.Id]=new(){Like=90,Trust=90};friend.Teacher=elder.Id;
+            friend.PreviouslyMet(elder);
+            check(w.EditTie(elder,friend,DivineTie.Teach)==""&&w.EditBond(friend,elder,new(90,90,90,90))=="","elder has a known, trusted pupil in the same court");
             w.Advance(Month);
             check(s.Circle?.Friends.SetEquals([friend.Id])==true&&s.Rival==0,"private recruitment asks willing followers first");
             w=Clone(w);s=w.CourtById(1)!;w.Advance(Month*w.I("schemeMonths"));

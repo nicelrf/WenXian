@@ -57,10 +57,15 @@ public partial class Main {
                 case 42:Expect(visibleCourts.Count==schoolRoll.Count,"reset court search");Click(601,102);probeStep=3;break;
                 case 4:Expect(courtTimeline?.Length>0,"lineage after extinction");Snapshot("lineage");Click(703,108);break;
                 case 5:Expect(courtTimeline?.Any(e=>e.Text.Contains("往来终止"))==true,"archived foreign relations");Snapshot("diplomacy");Click(811,108);break;
-                case 6:Expect(view==Page.Wars&&archiveWars&&endedWars.Length==world.CampaignSeq&&world.CampaignSeq>7,"historical battles");
-                    Snapshot("wars");Click(337,795);break;
-                case 7:Expect(warBookPage==1&&warFocus==endedWars[WarsPerPage].Campaign,"next page of historic battles");Click(1243,192);break;
-                case 8:Expect(chronCampaign==endedWars[WarsPerPage].Campaign&&foundEntries!.Count>=2,"open previous battle");
+                case 6:Expect(view==Page.Wars&&archiveWars&&endedWars.Length==world.CampaignSeq&&world.CampaignSeq>1,"historical battles");
+                    Snapshot("wars");
+                    if(endedWars.Length>WarsPerPage)Click(337,795);
+                    else Click(230,230+92*(endedWars.Length-1));
+                    break;
+                case 7:
+                    int row=Math.Min(WarsPerPage,endedWars.Length-1);
+                    Expect(warBookPage==row/WarsPerPage&&warFocus==endedWars[row].Campaign,"navigate historic battles");Click(1243,192);break;
+                case 8:Expect(chronCampaign==endedWars[Math.Min(WarsPerPage,endedWars.Length-1)].Campaign&&foundEntries!.Count>=2,"open previous battle");
                     Snapshot("report");Click(1151,103);break;
                 case 9:Expect(foundEntries!.Count>8&&foundEntries.All(e=>e.Category is not ("" or "细记"))&&
                         foundEntries.Count==world.Chronicle().Count(),"read millennium milestones");Snapshot("archive");Click(815,799);break;

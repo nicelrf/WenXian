@@ -45,6 +45,12 @@ public sealed partial class World
         if(!(m.Land(start)||m.Wild&&start>=0&&m.Cells[start]==3)||!(m.Land(goal)||m.Wild&&goal>=0&&m.Cells[goal]==3)||start==goal)return new(0,0,0,Way.Road,"请选择可落脚的草地、林地或山谷");
         if(!LocalFlight(a))return new(0,0,0,Way.Road,"山水阻隔，需飞剑、飞舟或结丹遁术");
         if(CombatFlightBlocked(a))return new(0,0,0,Way.Road,CombatFlightHint);
+        var (from,to,length,best)=MeasureGap(m,start,goal);
+        if(length==0)return new(0,0,0,Way.Road,"请沿陆路前往");
+        Way mode=FlightInRange(a,best);
+        return new(from,to,length,mode,mode==Way.Road?$"需飞越 {best:0.#} 格，当前余程 {ControlRange(a):0.#} 格":"");
+    }
+    static (int From,int To,int Length,double Span) MeasureGap(Region m,int start,int goal){
         int dx=goal%m.Width-start%m.Width,dy=goal/m.Width-start/m.Width;
         int n=Math.Max(Math.Abs(dx),Math.Abs(dy));
         int Cell(int i)=>start+(dx*i+Math.Sign(dx)*(n/2))/n+m.Width*((dy*i+Math.Sign(dy)*(n/2))/n);
@@ -63,10 +69,7 @@ public sealed partial class World
             double span=SpanLength(last,c,m.Width);
             if(span<best){from=last;to=c;best=span;}
         }
-        int length=(int)Math.Ceiling(best);
-        if(length==0)return new(0,0,0,Way.Road,"请沿陆路前往");
-        Way mode=FlightInRange(a,best);
-        return new(from,to,length,mode,mode==Way.Road?$"需飞越 {best:0.#} 格，当前余程 {ControlRange(a):0.#} 格":"");
+        return (from,to,(int)Math.Ceiling(best),best);
     }
     Gap ToSettlement(Actor a,int site){
         var m=Maps[Area[a.Site]];

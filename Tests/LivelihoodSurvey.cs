@@ -18,7 +18,35 @@ public sealed partial class World {
         Dictionary<int,int> pay=[],previous=[],taskAge=[];
         Dictionary<int,long> oreSpent=[];
         int dry=0,informed=0,connected=0,reachable=0,miningMonths=0,retries=0,longest=0;
-        w.Trades.Audit=(s,b,price,code)=>sellers.Add(s.Id);
+        Dictionary<string,int> isolation=[];
+        HashSet<int> saving=[],crossed=[],found=[],inland=[],isolated=[],plannedSellers=[],flightOwners=[],buyers=[];
+        long between=0,fromRich=0,fromMines=0;
+        int rareSales=0,rareConsumed=0;
+        long tripSpent=0;
+        Dictionary<string,int> journey=[];
+        HashSet<int> bought=[],left=[],landedAfterPurchase=[];
+        w.ProduceAudit=(i,delta,_)=>{if(i>=5&&Medicine.Mountain(i-5)&&delta<0)rareConsumed-=delta;};
+        w.VoyageAudit=(p,step,paid)=>{
+            Add(journey,step);
+            if(step=="筹资")saving.Add(p.Id);
+            if(step is "宝阁" or "交易行"){bought.Add(p.Id);tripSpent+=paid;}
+            if(step=="启程")left.Add(p.Id);
+            if(step=="到岸"){
+                crossed.Add(p.Id);
+                if(bought.Contains(p.Id))landedAfterPurchase.Add(p.Id);
+            }
+        };
+        bool OreAt(Actor a)=>w.Mines.Values.Any(v=>v.Mouth>=0&&w.SameLand(a.Site,v.Mouth));
+        foreach(var a in w.People)if(!OreAt(a))isolated.Add(a.Id);
+        w.Trades.Audit=(s,b,price,code)=>{
+            sellers.Add(s.Id);
+            if(s.CrossingGoal!=null)plannedSellers.Add(s.Id);
+            if(w.Area[s.Site]==w.Area[b.Site]&&!w.SameLand(s.Site,b.Site)){
+                between++;
+                if(w.Area[b.Site]==0&&OreAt(b)&&!OreAt(s)){fromRich+=price;fromMines++;}
+            }
+            if(code>=Exchange.FirstMedicine&&code<Exchange.FirstMedicine+Medicine.Count&&Medicine.Mountain(code-Exchange.FirstMedicine))rareSales++;
+        };
         static void Add(Dictionary<string,int> counts,string label)=>counts[label]=counts.GetValueOrDefault(label)+1;
         string Activity(Actor a){
             if(a.InMine>=0)return "下矿";
@@ -28,7 +56,6 @@ public sealed partial class World {
             if(a.TaskMine>=0)return "赴矿";
             if(a.ProduceTrip!=null||a.ProduceWork!=null)return "采制";
             if(w.OnMap(a)==w.GreatWildMap)return "山中";
-            if(a.Moving&&a.Errand==FieldErrand.Sell)return "赶往交易";
             if(a.Moving&&a.Why.Contains("探寻灵石矿"))return "探矿";
             if(a.Moving&&(a.Why.Contains("开府")||a.Why.Contains("山门")))return "择居";
             if(a.Step?.Passage!=null&&!a.Moving)return "让行";
@@ -46,6 +73,14 @@ public sealed partial class World {
                 if(a.Child)continue;
                 samples++;
                 string label=Activity(a);Add(time,label);
+                if(isolated.Contains(a.Id)){
+                    Add(isolation,label);
+                    if(OreAt(a))inland.Add(a.Id);
+                }
+                if(a.CrossingGoal is {Price:>0})saving.Add(a.Id);
+                if(a.Sword>0||a.Boat>0)flightOwners.Add(a.Id);
+                if(a.Surveys!=null&&w.BelievesOreScarce(a))found.Add(a.Id);
+                if(saving.Contains(a.Id)&&(a.Sword>0||a.Boat>0))buyers.Add(a.Id);
                 if(a.Stones>=100)rich.Add(a.Id);
                 if(a.Stones>previous.GetValueOrDefault(a.Id,a.Stones))earners.Add(a.Id);
                 previous[a.Id]=a.Stones;
@@ -102,6 +137,10 @@ public sealed partial class World {
         Console.WriteLine($"wilds={w.Mountains!.Returned} kills={w.Mountains.Slain} forage={w.Mountains.Foraged} raids={w.Raids} funds={w.Funds.Count} members={w.People.Count(p=>w.MemberOf(p)!=null)}");
         static string Breakdown(Dictionary<string,int> hist)=>string.Join(" ",hist.OrderByDescending(e=>e.Value).Take(25).Select(e=>$"{e.Key}={100d*e.Value/hist.Values.Sum():F2}%"));
         Console.WriteLine($"time={samples} {Breakdown(time)}");
+        Console.WriteLine($"initialWithoutMines={isolated.Count} reachedOreLand={inland.Count} {Breakdown(isolation)}");
+        Console.WriteLine($"oreDoubt80={found.Count} saving={saving.Count} sellersWithPlan={plannedSellers.Count} flightOwners={flightOwners.Count} ownedAfterSaving={buyers.Count} crossedObserved={crossed.Count} stranded={w.People.Count(a=>a.Stranded)}");
+        Console.WriteLine($"differentLandTrades={between} oreLandBuyingFromNoOre={fromMines} paid={fromRich} mountainSales={rareSales}");
+        Console.WriteLine($"journeys={string.Join(' ',journey.Select(e=>e.Key+"="+e.Value))} paid={tripSpent} buyers={bought.Count} left={left.Count} arrivedAfterPurchase={landedAfterPurchase.Count} mountainGathered={w.Mountains!.RaritiesGathered} hunted={w.Mountains.RaritiesHunted} consumed={rareConsumed}");
         Console.WriteLine($"poorHuman={dry} oreSameLand={reachable} informed={informed} informedSameLand={connected} afterJam={retries} {Breakdown(stranded)}");
         Console.WriteLine($"prospectors={prospectors.Count} sent={routes.Count} miners={dug.Count} peakTripMonths={longest} workYears={miningMonths/(double)Year:F1} onceOnly={pay.Count(k=>k.Value<=3)} stalled={badRoutes.Values.Sum()} {Breakdown(badRoutes)}");
         Console.WriteLine($"earners={earners.Count} ever100={rich.Count} ever100Advanced={aspirants.Count} housedEver={housed.Count} sellers={sellers.Count} sales={w.Trades.Sales} turnover={w.Trades.Turnover} sects={w.Sects.Count} cash={w.People.Sum(a=>(long)a.Stones)}");

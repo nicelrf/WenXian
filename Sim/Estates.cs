@@ -8,11 +8,12 @@ public sealed partial class World {
     // the same newly dropped estate must occupy the same position in the stream.
     public SortedDictionary<int,List<Estate>> Estates=new();
     void LeaveEstate(Actor p,Actor? killer,Sect? priorCourt,Campaign? war){
+        if(p.OreCredit>0){CreditOre(p,0);if(p.OreCredit>0){LeaveOre(p.Site,p.OreCredit);p.OreCredit=0;}}
         var b=p.Bag;
         if(p.Sword>0)b.Swords.Add(p.Sword);
         if(p.Boat>0)b.Boats.Add(p.Boat);
         if(b.Arrays is not {Count:>0}&&b.SecretCopies==null&&b.Medicines is not {Count:>0}&&b.SkyStones is not {Count:>0}&&b.AttireItems is not {Count:>0}&&b.Pills==0&&b.Copies.Count==0&&b.Gear.Count==0&&b.Papers.Count==0&&b.Swords.Count==0&&b.Boats.Count==0&&
-            p.Stones==0&&b.Ore==0&&b.Hide==0&&b.Sheets==0&&b.Ink==0&&b.Brushes==0&&b.Drawings.All(c=>c==0))return;
+            p.Stones==0&&b.Ore==0&&b.Hide==0&&b.Sheets==0&&b.Ink==0&&b.Brushes==0&&b.Timber==0&&b.Drawings.All(c=>c==0))return;
         foreach(var item in b.Gear)item.Equipped=false;
         if(b.AttireItems!=null)foreach(var item in b.AttireItems){
             item.Equipped=false;item.ClearListing();
@@ -56,7 +57,7 @@ public sealed partial class World {
         const long cap=1L<<50;
         var b=drop.Bag;var bag=p.Bag;
         if(bag.Ore+b.Ore>cap||bag.Hide+b.Hide>cap||bag.Ink+b.Ink>cap||bag.Sheets+b.Sheets>cap||
-            bag.Brushes+b.Brushes>cap)return false;
+            bag.Brushes+b.Brushes>cap||bag.Timber+b.Timber>cap)return false;
         if(b.SecretCopies!=null)foreach(var f in Manuscripts)if(bag.CopiesOf(f.Art)+b.CopiesOf(f.Art)>cap)return false;
         for(int i=0;i<b.Drawings.Length;i++)if(bag.Drawings[i]+b.Drawings[i]>cap)return false;
         foreach(var item in b.Papers)foreach(var held in bag.Papers)
@@ -77,18 +78,20 @@ public sealed partial class World {
         foreach(var g in b.Gear){bag.Gear.Add(g);FitBest(p,g);}
         foreach(var s in b.Papers)bag.AddPaper(s.Kind,s.Tier,s.Quality,s.Count);
         bag.Ore+=b.Ore;bag.Hide+=b.Hide;bag.Sheets+=b.Sheets;bag.Ink+=b.Ink;bag.Brushes+=b.Brushes;
+        bag.Timber+=b.Timber;
         for(int i=0;i<b.Drawings.Length;i++)bag.Drawings[i]+=b.Drawings[i];
         foreach(int id in b.Swords)if(p.Sword==0)p.Sword=id;else bag.Swords.Add(id);
         foreach(int id in b.Boats)if(p.Boat==0)p.Boat=id;else bag.Boats.Add(id);
         p.Stones+=stones;
         if(soul)return true;
-        string msg=(kill?"击败":inherited?"继承":"拾取")+Who(drop.Owner)+(kill?"，夺得其遗物":"的遗物")+
+        string source=drop.Owner==0?"无主遗物":Who(drop.Owner)+(kill?"，夺得其遗物":"的遗物");
+        string msg=(kill?"击败":inherited?"继承":"拾取")+source+
             $"，法器{b.Gear.Count+b.Swords.Count+b.Boats.Count}件、符箓{b.Papers.Sum(s=>s.Count)}张、丹{b.Pills}颗、抄本{b.Copies.Count}卷、灵石{stones}枚";
         if(b.Medicines is {Count:>0})msg+=$"、药材与丹品{b.Medicines.Count}份";
         if(b.AttireItems is {Count:>0})msg+=$"、穿戴装备{b.AttireItems.Count}件";
         if(b.SkyStones is {Count:>0})msg+=$"、补天石{b.SkyStones.Count}枚";
         p.Shop.Note(Tick,msg);FactOf(p,inherited?Deed.Inherit:Deed.Loot,msg,drop.Owner);RefreshOffers(p);
-        if(!kill&&!inherited)Windfall(p,stones,"拾得"+Who(drop.Owner)+"的遗物",drop.Owner);
+        if(!kill&&!inherited)Windfall(p,stones,"拾得"+source,drop.Owner);
         return true;
     }
 
@@ -110,7 +113,7 @@ public sealed partial class World {
                 Require(copy!=null&&(uint)copy.Law<Laws.Count&&copy.Source>0&&Laws[copy.Law] is {PrivateTeaching:false}&&
                     Laws[copy.Law]?.Lineage?.Any(t=>t!=null&&t.Person==copy.Source&&t.Kind!=Succession.Lost)==true);
             Require(b.Drawings.Length==Formula.All.Length&&b.Drawings.All(GoodCount)&&GoodCount(b.Ore)&&GoodCount(b.Hide)&&
-                GoodCount(b.Sheets)&&GoodCount(b.Ink)&&GoodCount(b.Brushes));
+                GoodCount(b.Sheets)&&GoodCount(b.Ink)&&GoodCount(b.Brushes)&&GoodCount(b.Timber));
             foreach(int n in b.Swords)Require(n>0&&n<=SwordSeq&&swords.Add(n));
             foreach(int n in b.Boats)Require(n>0&&n<=BoatSeq&&boats.Add(n));
             int worn=0;
@@ -144,6 +147,14 @@ public sealed partial class World {
             }
             ValidateSkill(j.Forge,Vocation.Forge);ValidateSkill(j.Scribe,Vocation.Scribe);
             if(!ValidMedicineWork(p))throw new InvalidDataException("修士采药、炼丹记录异常");
+            if(p.GatherLoad is {} load){
+                Require(!p.Child&&load.Court>0&&load.Court<NextSectId&&load.Retry>=0&&load.Retry<=Tick+Month);
+                if(load.Herbs is {} herbs){
+                    Require(load.Supply==-1&&load.Count==0&&herbs.Length is >=1 and <=3);
+                    foreach(var herb in herbs)Require(ValidDrug(herb)&&herb.Kind<Medicine.Spring&&
+                        herb.Formula==-1&&herb.Maker==p.Id&&drugIds.Add(herb.Id));
+                }else Require(load.Supply==-1?load.Count==TimberPerTree:load.Supply is >=0 and <4&&load.Count is >=1 and <=6);
+            }
             if(!ValidCraftWork(p))throw new InvalidDataException("百工入行记录或在制品异常");
             CheckBag(p.Bag,p);
         }

@@ -13,7 +13,7 @@ public sealed partial class World {
             Roots=1,Type=type,Goal=0,Woman=female,NatureIds=[names["质朴"]]
         };
         static void Tie(Actor a,Actor b,int like,int trust=30){
-            a.Links[b.Id]=new(){Like=like,Trust=trust};b.Links[a.Id]=new(){Like=like,Trust=trust};
+            a.Links[b.Id]=new(){Like=like,Trust=trust};b.Links[a.Id]=new(){Like=like,Trust=trust};a.PreviouslyMet(b);
         }
         using var summary=new StreamWriter(Path.Combine(output,"人际行为对照.csv"),false,System.Text.Encoding.UTF8);
         using var detail=new StreamWriter(Path.Combine(output,"人际逐种子.csv"),false,System.Text.Encoding.UTF8);
@@ -21,6 +21,7 @@ public sealed partial class World {
         detail.WriteLine("情境,统计动作,种子,人物序号,人格,甲心性,乙心性,甲行动,乙行动");
         // Reset to the same world and assign natures only after all births.
         // Vary the type with the seed, keeping it fixed within each pair.
+        var terrain=Region.Generate(418,0,64,64,pixels:Enumerable.Repeat((byte)Ground.Grass,4096).ToArray());
         void Pair(string scene,string action,string first,string second,Func<World,Actor,Actor,bool> decide,
             int site=0,bool children=false){
             int[] Ids(string s)=>s.Split('、').Select(x=>names[x]).ToArray();
@@ -29,8 +30,9 @@ public sealed partial class World {
             int taken=0,other=0,leftOnly=0,rightOnly=0,errors=0;
             int id=0,type=0;
             bool Run(int seed,int[] ids,bool zero=false){
-                var w=new World(seed,0,rules,zero?off:options){Tick=1};
+                var w=new World(seed,0,rules,zero?off:options,[terrain]){Tick=1};
                 var p=w.SpawnOnLand(0,Plan((seed-firstSeed)%16));var q=w.SpawnOnLand(site,Plan(female:true));
+                p.PreviouslyMet(q);p.ReconsiderRoad=q.ReconsiderRoad=true;
                 if(children){
                     w.Marry(p,q);w.Marry(q,p);
                     var a=w.NewChild(p,q);var b=w.NewChild(p,q);
@@ -65,7 +67,7 @@ public sealed partial class World {
             bool refusal=a.History.Any(x=>x.Type==Deed.TurnedAway);
             if(b.Mind.Tended==refusal||b.Mind.Request!=null||a.Alert!=null||
                 (refusal?b.Until!=900:b.Until>=900))
-                throw new Exception($"救护未落实或误记拒救 {w.Seed} {a.Temper.Name} {a.Act}");
+                throw new Exception($"救护未落实或误记拒救 {w.Seed} {a.Temper.Name} {a.Act} {a.Why} {b.Mind.Tended} {refusal} {b.Until} {a.Alert} {b.Mind.Request}");
             return b.Mind.Tended;
         }
         Pair("异地求援","赶到疗伤","无私","自私",Answer,1);
@@ -106,15 +108,16 @@ public sealed partial class World {
             return false;
         },1);
         Pair("师门相召","启程归门","顺从","桀骜",(w,a,b)=>{
-            b.Site=0;w.Apprentice(b,a,true);b.Site=1;
-            w.Reindex();
+            int home=b.Site;w.PlaceAt(b,a.Site);
+            if(!w.Apprentice(b,a,true))throw new Exception("师门相召前未能拜师");
+            w.PlaceAt(b,home);w.Reindex();
             var m=new Invitation(b.Id,a.Id,b.Site,w.Tick,"凝神吐纳",Purpose:Summon);
             b.Act=Summon;b.Invitation=a.Incoming=m;w.AnswerJoint(b,m);
             return a.Act==Keep&&a.Moving;
         },1);
         Pair("受邀探遗","结伴启程","依附","独立",(w,a,b)=>{
             var maker=w.SpawnOnLand(2,Plan());w.SeedHistoricalArt(maker);w.Die(maker,"寿尽");
-            var m=new Invitation(b.Id,a.Id,2,w.Tick,"凝神吐纳",Purpose:Invite,Art:0);
+            var m=new Invitation(b.Id,a.Id,maker.Site,w.Tick,"凝神吐纳",Purpose:Invite,Art:0);
             b.Act=Invite;b.Invitation=a.Incoming=m;w.AnswerJoint(b,m);
             return a.Act==Keep&&a.Moving&&b.Act==Invite&&b.Moving;
         },1);
@@ -138,7 +141,7 @@ public sealed partial class World {
         Pair("后辈抢先求授","请后辈稍候","公正","偏私",(w,a,b)=>{
             var junior=w.SpawnOnLand(0,Plan());w.Apprentice(a,b,true);w.Apprentice(a,junior,true);
             w.SeedHistoricalArt(a);a.Links[junior.Id].Like=w.Pick(101);
-            w.Attune(junior,Learn,1);w.Decide(junior);
+            junior.ReconsiderRoad=true;w.Attune(junior,Learn,1);w.Decide(junior);
             if(junior.Act==Learn)return false;
             if(junior.Mind.Failure[(int)Learn]!=(byte)Inhibit.WaitingTurn||a.Act==Teach||
                 b.Act==Learn||junior.Arts.Count!=0||b.Arts.Count!=0)
@@ -161,7 +164,7 @@ public sealed partial class World {
         });
         Pair("师友示警","联名相助","忠义","势利",(w,a,b)=>{
             var target=w.SpawnOnLand(0,Plan());Tie(a,b,50);
-            w.Resent(b,target,Offense.Assault,w.Tick,0,-1);
+            w.Resent(b,target,Offense.Assault,w.Tick,b.Site,-1);
             var d=b.Ties!.Cases![0];d.Asked=true;w.HearWarning(a,b.Id,d);
             return d.Support==a.Id;
         });
@@ -171,28 +174,60 @@ public sealed partial class World {
         });
         Pair("挚友与仇人交好","仍视为挚友","宽厚","狭隘",(w,a,b)=>{
             var friend=w.SpawnOnLand(0,Plan());Tie(a,friend,90+w.Pick(11));Tie(b,friend,98);
-            w.Resent(a,b,Offense.Assault,w.Tick,0,-1);w.Reconsider(a);
+            w.Resent(a,b,Offense.Assault,w.Tick,a.Site,-1);w.TellFriendship(a,friend);
             return w.IsCloseFriend(a,friend.Id);
         });
         Pair("亲遭袭击","主动和解","宽厚","狭隘",(w,a,b)=>{
-            w.Resent(a,b,Offense.Assault,w.Tick,0,-1);w.Decide(a);return a.Act==Reconcile;
+            w.Resent(a,b,Offense.Assault,w.Tick,a.Site,-1);w.Decide(a);return a.Act==Reconcile;
         });
         Pair("势弱追问","暂忍勤修","忍让","刚烈",(w,a,b)=>{
-            w.Promote(b,true);w.Resent(a,b,Offense.Assault,w.Tick,0,-1);
+            w.Promote(b,true);w.Resent(a,b,Offense.Assault,w.Tick,a.Site,-1);
             var d=a.Ties!.Cases![0];w.ResolveDispute(a,d,Revenge);return d.State==Response.Deferred;
         });
-        Pair("临近破境","争占吐纳之地","霸道","谦和",(w,a,b)=>{
+        static void Seat(World w,Actor a,Actor b,bool rich=true){
             w.Tick=100;b.Until=500;b.Act=Meditate;
+            var map=w.Maps[0];
+            int cell=Enumerable.Range(0,map.Cells.Length).First(c=>map.OpenGround(c)&&
+                (map.Qi(c,w.Tick)>=1.15)==rich&&!w.PassageCell(0,c));
+            int spot=w.Locate(0,cell);
+            w.PlaceAt(a,spot);w.PlaceAt(b,spot);w.Groups();
             a.Xp=w.Need(a)*.94;b.Xp=w.Need(b)*.96;
-            w.Attune(a,Meditate,1);w.Decide(a);
+            w.Attune(a,Meditate,1);
+        }
+        // A previously eligible target can become unavailable before the decision runs.
+        void Protected(string reason,Action<World,Actor,Actor> change){
+            var w=new World(firstSeed,0,rules,options,[terrain]){Tick=1};
+            var a=w.SpawnOnLand(0,Plan());var b=w.SpawnOnLand(0,Plan(female:true));
+            a.PreviouslyMet(b);Seat(w,a,b);
+            var frame=new MindFrame();w.Observe(a,frame);
+            if(frame.Partner!=b.Id||!frame.Available(Meditate))throw new Exception("争位前应能相见并吐纳");
+            change(w,a,b);ulong state=w.State;long until=b.Until;
+            check(!w.ContestSeat(a,frame)&&w.State==state&&!b.Mind.Interrupted&&until==b.Until&&
+                b.Ties?.Cases==null&&a.History.All(f=>f.Type!=Deed.Contest),reason+"不触发争位或消耗随机数");
+        }
+        Protected("灵气不足",(w,a,b)=>Seat(w,a,b,false));
+        Protected("同址相隔过远",(w,a,b)=>{
+            var map=w.Maps[0];
+            int far=(w.Cell(b.Site)+map.Width/2)%map.Cells.Length;
+            (b.X,b.Y)=map.Point(far);
+            if(w.InConversation(a,b))throw new Exception("应已离开交谈范围");
+        });
+        Protected("附身中",(w,a,b)=>{if(!w.Possess(a))throw new Exception(w.PossessionNote);});
+        Protected("私人洞府内",(w,a,b)=>{
+            w.Marry(a,b);w.Marry(b,a);
+            var cave=new Cave{Site=b.Site};w.Caves.Add(b.Site,cave);w.Own(b,cave,"安家");
+            if(!w.InConversation(a,b)||w.IndoorAt(a)==null)throw new Exception("道侣应在同一间洞府");
+        });
+        Pair("临近破境","争占吐纳之地","霸道","谦和",(w,a,b)=>{
+            Seat(w,a,b);w.Decide(a);
             return b.Mind.Interrupted&&b.Ties?.Cases?.Any(x=>x.Cause==Offense.Sabotaged)==true;
         });
         Pair("遭人追问","当面致歉","仁慈","残暴",(w,a,b)=>{
-            w.Resent(b,a,Offense.Assault,w.Tick,0,-1);
+            w.Resent(b,a,Offense.Assault,w.Tick,b.Site,-1);
             var d=b.Ties!.Cases![0];w.ResolveDispute(b,d,Revenge);return d.State==Response.Forgiven;
         });
         Pair("拒分后索还","补授旧法","公正","偏私",(w,a,b)=>{
-            w.SeedHistoricalArt(a);w.Resent(b,a,Offense.Refused,w.Tick,0,0);
+            w.SeedHistoricalArt(a);w.Resent(b,a,Offense.Refused,w.Tick,b.Site,0);
             var d=b.Ties!.Cases![0];w.ResolveDispute(b,d,Revenge);
             return d.State==Response.Paid&&b.Arts.Contains(0);
         });

@@ -62,10 +62,10 @@ internal readonly partial record struct AirPose {
     static readonly int Descent=Sitting+PoseCount+2*Tracks;
     const int SitSteps=8;
     // The original 779 keys (including both seated strips) are unchanged.
-    // BakeSocial appends one looping stride and four non-looping clips.
+    // BakeSocial appends one looping stride and five non-looping clips.
     static readonly int Procession=Descent+SitSteps-1;
-    const int WalkSamples=40,StairSamples=49,FoldSamples=33,SleeveSamples=17;
-    internal static readonly int SocialFrames=Procession+WalkSamples+2*StairSamples+FoldSamples+SleeveSamples;
+    const int WalkSamples=40,StairSamples=49,FoldSamples=33,SleeveSamples=17,InviteSamples=41;
+    internal static readonly int SocialFrames=Procession+WalkSamples+2*StairSamples+FoldSamples+SleeveSamples+InviteSamples;
     static AirPose MeetClip(int start,int count,double t,bool loop=false){
         var pose=Track(Procession+start,count,t*(loop?count:count-1),loop);
         return new(~pose.First,~pose.Next,pose.Mix);
@@ -78,6 +78,8 @@ internal readonly partial record struct AirPose {
         MeetClip(WalkSamples+(direction<0?StairSamples:0),StairSamples,t);
     internal static AirPose MeetFold(double t)=>MeetClip(WalkSamples+2*StairSamples,FoldSamples,t);
     internal static AirPose MeetSleeves(double t)=>MeetClip(WalkSamples+2*StairSamples+FoldSamples,SleeveSamples,t);
+    internal static AirPose FoundingInvite(double t)=>
+        MeetClip(WalkSamples+2*StairSamples+FoldSamples+SleeveSamples,InviteSamples,t);
     // Convert a standing social gesture or cross-fade. A seated pose or
     // descent is already in its correct strip and must not move twice.
     internal AirPose Seated(){

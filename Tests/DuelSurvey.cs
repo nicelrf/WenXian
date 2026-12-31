@@ -21,7 +21,17 @@ static class DuelSurvey {
             Matrix(rules,check,sub,forcedForm:Armory.Bow,bow:bow,far:far,firstSeed:firstSeed,seeds:seeds);
         }
     }
-    public static void Matrix(Rules rules,Action<bool,string> check,string output,int body=0,int spread=-1,int? forcedForm=null,Pattern? bow=null,bool far=false,int firstSeed=418,int seeds=100){
+    public static void Matrix(Rules rules,Action<bool,string> check,string output,int body=0,int spread=-1,int? forcedForm=null,Pattern? bow=null,bool far=false,int firstSeed=418,int seeds=100,bool freshTerrain=false){
+        if(seeds<1||seeds>int.MaxValue/12||firstSeed>int.MaxValue-seeds)throw new ArgumentOutOfRangeException(nameof(seeds));
+        // Generate once per seed within this survey only. World copies the pristine
+        // region before building its atlas. Never share actors, pathfinding or RNG.
+        var terrain=new Dictionary<int,Region[]>();
+        Region[]? Terrain(int seed){
+            if(freshTerrain||seeds>256)return null;
+            if(!terrain.TryGetValue(seed,out var map))terrain.Add(seed,map=[Region.Generate(seed,0,128,128)]);
+            return map;
+        }
+        long started=Stopwatch.GetTimestamp(),allocated=GC.GetTotalAllocatedBytes(true);
         int rank=bow?.Rank??1;
         // Challenge order is an input. Who actually lands a blow is observed separately.
         var rows=new List<string>{"seed,kit,left,right,challenger,winner,strikes,left_loss,right_loss,chase,death,first_contact,duration_ticks,misses,dodges"};
@@ -33,7 +43,7 @@ static class DuelSurvey {
             int l=0,r=0,draw=0,challengers=0,oneFirst=0,bothFirst=0,firstWins=0;
             for(int seed=firstSeed;seed<firstSeed+seeds;seed++)foreach(bool flip in new[]{false,true}){
                 var w=new World(seed,0,rules,new(rules.Default){["visitors"]=0,["sectChance"]=0,["shopChance"]=0,["artisanRate"]=0,
-                    ["bodyBoost"]=body==0?rules.Default["bodyBoost"]:body,["strikeSpread"]=spread<0?rules.Default["strikeSpread"]:spread});
+                    ["bodyBoost"]=body==0?rules.Default["bodyBoost"]:body,["strikeSpread"]=spread<0?rules.Default["strikeSpread"]:spread},maps:Terrain(seed));
                 Actor Make(Discipline path){
                     var p=w.SpawnOnLand();w.PlanPath(p,path);
                     for(int i=0;i<rank;i++)w.Promote(p,true);
@@ -94,6 +104,10 @@ static class DuelSurvey {
         string context=bow!=null?bow.Name+", ":forcedForm.HasValue?$"form {forcedForm}, ":"";
         check(rows.Count==expected+1&&strikes.Count==1+attempts,$"{context}{expected} matched fights at {Lore.Ranks[rank]}, both challengers, every resolved strike recorded");
         Console.WriteLine($"strikes={attempts} contacts={attempts-misses} misses={misses} dodges={dodges}");
+        File.WriteAllText(Path.Combine(output,"cost.json"),System.Text.Json.JsonSerializer.Serialize(new {
+            firstSeed,seeds,fights=expected,terrainBuilds=terrain.Count==0?expected:terrain.Count,
+            elapsedMs=Stopwatch.GetElapsedTime(started).TotalMilliseconds,allocatedBytes=GC.GetTotalAllocatedBytes(true)-allocated
+        }));
     }
     public static void Scale(Rules rules,Action<bool,string> check){
         var w=new World(418,0,rules,new(rules.Default){["visitors"]=0,["sectChance"]=0,["shopChance"]=0,

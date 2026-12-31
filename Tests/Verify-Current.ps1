@@ -47,6 +47,7 @@ try {
     }
 } finally { $reader.Dispose() }
 foreach ($name in 'Data/Arsenal.wxa','Data/Arsenal40.png','Data/Arsenal80.png','Data/Arsenal160.png','Data/RelicIcons.png','Data/SilkIcons.webp',
+                   'Data/SocialMotion.wxa','Art/Songling/FoundingTent.png','Art/Songling/FoundingMat.png',
                    'Data/ManualModels.wxa','Data/WolfKing.wxa','Data/RelicModels.wxa','Data/GroundModels.wxa','Data/FlightModels.wxa',
                    'Art/Folio/Attire.png','Art/Folio/Goods.png','Art/Folio/Frontispiece.png','Art/Folio/CloudRiver.png',
                    'Art/Songling/AlpineValley.png','Art/Songling/YunSilt.png','Art/Songling/CompassRose.png','Art/Songling/Shuttlecock.png','Art/Songling/TalkMark.png',

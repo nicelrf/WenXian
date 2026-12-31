@@ -80,7 +80,17 @@ public sealed partial class World {
             double strength=OutingStrength(o);
             bool fresh=o.Members.All(id=>Mountains!.Visits.GetValueOrDefault(id)?.Collected==0);
             bool gathering=o.Members.Any(id=>Get(id) is {} p&&!p.Withhold&&p.Available<StoneTarget(p));
-            if(gathering&&o.Stop<=2)target=WildHuntingGround(cell,strength,Sense(leader),
+            bool searchRim=gathering&&C("medicineEffort")>0&&EdgeDistance(m,cell)<=10&&
+                (leader.Rank==0||strength<WildGuard(8)*1.1);
+            if(searchRim){
+                NearbyHerbs(GreatWildMap,cell,Math.Min(12,HerbRange(leader)),expeditionHerbs,readyOnly:true);
+                foreach(var spot in expeditionHerbs){
+                    if(spot.Specialty<0||EdgeDistance(m,spot.Cell)>10||!m.Connected(cell,spot.Cell)||
+                        o.Route.Any(s=>Cell(s)==spot.Cell))continue;
+                    target=spot.Cell;break;
+                }
+            }
+            if(target<0&&gathering&&o.Stop<=2)target=WildHuntingGround(cell,strength,Sense(leader),
                 o.Members.Any(id=>NeedsWildBlood(Get(id)!)),o,out _);
             if(target<0&&fresh&&NativeQuarry(leader,cell,strength,o) is {} quarry){
                 o.Subject=quarry.Id;

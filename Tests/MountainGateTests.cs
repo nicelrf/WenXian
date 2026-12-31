@@ -36,6 +36,22 @@ public sealed partial class World {
                 survey.MountainGates.All(g=>EdgeDistance(m,survey.Cell(g))==0&&m.Connected(first,survey.Cell(g))),
                 $"种子 {seed} · 边缘门数、每界入口及全山步行连通");
         }
+        // An imported plain has no peak in the old three-cell sample.
+        // Both continents need an entrance, even if neither has a mountain.
+        var plain=Enumerable.Repeat((byte)Ground.Grass,320*256).ToArray();
+        for(int y=0;y<256;y++)Array.Clear(plain,y*320+156,8);
+        var islands=new World(84,0,rules,maps:[Region.Generate(84,0,320,256,pixels:plain)],greatWild:true);
+        var cells=islands.HumanMountainGates.Select(islands.Cell).ToArray();
+        check(cells.Length==2&&!islands.Maps[0].Connected(cells[0],cells[1])&&
+            cells.All(c=>islands.GateApproaches(0,c)==8),"无山峰的两片大岛各有可步行抵达、八方畅通的入口");
+        var valley=new World(418,0,rules,maps:[Region.Generate(418,0,512,512)],greatWild:true);
+        foreach(int site in valley.HumanMountainGates){
+            int c=valley.Cell(site);
+            int routes=valley.GateApproaches(0,c);
+            check(routes>=6&&MountainGateSpace(valley.Maps[0],c)>=46&&
+                valley.Mines.Values.All(v=>valley.Maps[0].DistanceSquared(c,valley.Cell(v.Mouth))>256),
+                $"山野 418 · 青玉门 ({c%512},{c/512}) 有 {routes} 条开阔进出方向，避开矿口");
+        }
         var rush=new World(418,0,rules,new(rules.Default){["gateTime"]=1200,["visitors"]=0},
             maps:[Region.Generate(418,0,128,128)],greatWild:true);
         int entrance=rush.HumanMountainGates[0],gate=rush.MountainGates[0];

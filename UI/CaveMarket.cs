@@ -59,6 +59,6 @@ public partial class Main {
         BuyOption(p,q.Site,p==null?"选买家":world.CavePurchaseBlock(p,q),()=>{
             if(p!=null)Ask($"花费 {q.Price:N0} 灵石买下{where}的{q.Level}级洞府？成交后洞府归{p.Name}。",
                 ()=>Traded(world.BuyCave(p,q),$"已买入洞府，支付 {q.Price:N0} 灵石"));
-        },true);
+        });
     }
 }

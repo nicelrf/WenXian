@@ -65,8 +65,10 @@ static class PossessionTests {
         noHerbs.Apply(rules,new(noHerbs.Config){["medicineEffort"]=0});
         b.Advance(1);
         check(q.VisitWho!=master&&(q.Mind.Recent.FirstOrDefault()?.Tick==b.Tick||
-            q.HerbTrip is {} trip&&q.Moving&&q.Since==b.Tick&&q.Target==trip.Site),"退出后能自主决断或动身采药");
-        b=noHerbs;q=b.Get(id)!;b.Advance(1);
+            q.HerbTrip is {} trip&&q.Moving&&q.Since==b.Tick&&q.Target==trip.Site||
+            q.BuildingUntil>b.Tick&&q.Since==b.Tick&&q.Stones==1400-price-100),"退出后能自主决断、动身采药或出资开府");
+        // Force reconsideration after a blocked field route to exercise a weighted decision too.
+        b=noHerbs;q=b.Get(id)!;q.ReconsiderRoad=true;b.Advance(1);
         check(q.Mind.Recent.Count>0&&q.Mind.Recent[0].Tick==b.Tick&&q.VisitWho!=master,"退出后自主决断重新生效");
 
         var life=New();var p=Add(life);var friend=Add(life);friend.Until=10*Year;
@@ -170,7 +172,9 @@ static class PossessionTests {
         Round(market,"当面交易");
 
         var sect=New();var founder=Add(sect);founder.Stones=5000;sect.Promote(founder,true);
-        check(sect.Possess(founder)&&sect.ControlLivelihood("开宗")==""&&sect.Leads(founder)!=null,"开立宗门");
+        check(sect.Possess(founder)&&sect.ControlLivelihood("开宗")==""&&sect.Funds is [{PublicCall:true}],"开宗先发起募捐大会");
+        check(sect.ControlLivelihood("开宗")==""&&sect.Funds.Single().Short==0&&
+            sect.ControlLivelihood("开宗")==""&&sect.Leads(founder)!=null,"收摊补足后到山门开宗");
         Round(sect,"宗主");
         var refining=New();var alchemist=Add(refining);alchemist.Stones=10000;
         check(refining.Possess(alchemist)&&refining.BuyPills(alchemist)&&alchemist.Refining&&refining.ControlStop()!="","不得用停步退还或抹消炼化");

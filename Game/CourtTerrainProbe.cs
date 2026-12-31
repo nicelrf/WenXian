@@ -96,8 +96,10 @@ public partial class Main {
             surveyStart=sect.Site;
             int expected=profile switch{0=>family%2==0?3:15,1=>7+family,2=>15,3=>3+family,
                 4=>12,5=>15,6=>8+family,7=>15,8=>10,_=>13};
-            while(sect.Buildings.Count<expected){
-                var plot=sect.Survey(m,sect.Next!.Value)??throw new Exception("No plot "+i);
+            Hall[] surveyHalls=[Hall.Alchemy,Hall.Forge,Hall.Library,Hall.Elder,Hall.Dorm,Hall.Dorm,
+                Hall.Dorm,Hall.Dorm,Hall.Dorm,Hall.Elder,Hall.Elder,Hall.Elder];
+            foreach(var kind in surveyHalls.Take(expected-sect.Buildings.Count)){
+                var plot=sect.Survey(m,kind)??throw new Exception("No plot "+i);
                 sect.Buildings.Add(plot);m.OccupiedPlots.Add(plot.Cell(m,sect.Site));
             }
             world.ConstructionRevision++;world.RebuildPaths(0);

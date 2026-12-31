@@ -29,6 +29,7 @@ public sealed class WildBeast {
 }
 public sealed class WildVisit {
     public int Origin,Collected,Slain;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int Rarities;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool SearchedDen;
     public long Arrived;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool Withdrawing;
@@ -60,6 +61,7 @@ public sealed class WildCountry {
     public SortedDictionary<int,WildVisit> Visits=[];
     public SortedDictionary<int,WildFighter> Fighters=[];
     public int Serial,Departures,Slain,Victims,Foraged,Returned,Broods,Aged;
+    public long RaritiesGathered,RaritiesHunted;
     public uint Random;
     // A separate saved stream keeps the motion of unobserved animals independent of actor draws.
     internal int Roll(int max)=>Draw(ref Random,max);
@@ -230,6 +232,10 @@ public sealed partial class World {
             p.MountainExit=0;
             p.NextWild=Tick+Year*2;w.Returned++;
             string gains=visit.Collected>0||visit.Slain>0?$"，此行亲手斩妖{visit.Slain}只，实收妖材{visit.Collected}份":"";
+            if(visit.Rarities>0){
+                int home=p.Bag.Medicines?.Count(u=>u.Map==GreatWildMap&&u.Tick>=visit.Arrived&&u.Formula==-1&&Medicine.Mountain(u.Kind))??0;
+                gains+=$"，获山中特产{visit.Rarities}份，带回{home}份";
+            }
             if(visit.ReturningWith is {Count:>0} companions&&(gains!=""||Tick-visit.Arrived>=6*Month))
                 LifeEvent(p,Deed.Expedition,"与"+string.Join("、",companions.Select(Who))+"同历山中，各自启程后回到人界"+gains,
                     "同伴各走各的归路，也不知这会儿到了哪里。",companions:companions);
@@ -270,9 +276,9 @@ public sealed partial class World {
         bool supplies=NeedsWildBlood(p);
         bool weak=WildStrength(p)<WildGuard(8)*1.1;
         double risk=weak?1.2:p.Rank==0?.55:0;
-        // A capable hunter who cannot fund the next purchase locally may
-        // take the risk. Unprepared travellers still pay full risk and distance.
-        double profit=!weak&&p.Rank>=1&&!p.Withhold?1.55*StonePressure(p,StoneTarget(p))/100d:0;
+        // Gathering at the edge pays even when the den itself is too dangerous.
+        bool fringe=gate>=0&&C("medicineEffort")>0;
+        double profit=p.Withhold?0:(fringe?2.3:!weak&&p.Rank>=1?1.55:0)*StonePressure(p,StoneTarget(p))/100d;
         return Math.Log(1+years*years*.45)+risk*.75+LeisureCost(p)*.5-profit-
             (supplies?.8:p.Aim is Aspiration.Travel or Aspiration.Duel?.35:0);
     }
@@ -347,9 +353,19 @@ public sealed partial class World {
     // Inexperienced visitors can gather a real herb near their landing.
     // No herb at this gate simply means an uneventful return.
     bool GatherOnFringe(Actor p){
-        if(!MountainGates.Contains(p.Site)||Tick<p.NextHerbs||C("medicineEffort")==0||MedicineBlock(p)!="")return false;
+        if(Tick<p.NextHerbs||C("medicineEffort")==0||MedicineBlock(p)!="")return false;
         int cell=ActualCell(p);
-        NearbyHerbs(GreatWildMap,cell,8,expeditionHerbs,readyOnly:true);
+        bool fringe=EdgeDistance(Maps[GreatWildMap],cell)<=10;
+        bool trade=!p.Withhold&&p.Available<StoneTarget(p);
+        NearbyHerbs(GreatWildMap,cell,Math.Min(HerbRange(p),fringe?12:9),expeditionHerbs,readyOnly:true);
+        if(trade)foreach(var spot in expeditionHerbs){
+            if(spot.Specialty<0||fringe&&EdgeDistance(Maps[GreatWildMap],spot.Cell)>10||
+                GatherMedicine(p,spot.Map,spot.Cell)!="")continue;
+            p.NextHerbs=Tick+4*Month;
+            if(!p.Moving)Set(p,Rest,8,"采得"+Medicine.Names[spot.Specialty]+"，准备带回出售");
+            return true;
+        }
+        if(!fringe)return false;
         // Attend to a real prescription first. Avoid repeatedly picking slow
         // growing herbs simply because their patch is closest to a gate.
         int plan=DesiredRecipe(p);
@@ -385,11 +401,13 @@ public sealed partial class World {
             }
             if(visit.Collected>0&&Tick-visit.Arrived<4*Month&&w.Fighters.GetValueOrDefault(p.Id)?.Loss is not >.4&&
                 WildThreat(p)==null&&GatherWildHerb(p))return true;
-            if(visit.Slain==0&&w.Fighters.GetValueOrDefault(p.Id)?.Loss is not >.4){
+            if(visit.Slain==0&&visit.Rarities==0&&!visit.Withdrawing&&w.Fighters.GetValueOrDefault(p.Id)?.Loss is not >.4){
                 int cell=ActualCell(p);
                 double strength=WildStrength(p);
                 if(visit.Collected==0&&GatherWild(p)==""){Set(p,Rest,8,"收好山中遗材，留神附近的妖兽");return true;}
                 if(Tick-visit.Arrived<6*Month&&WildThreat(p)==null){
+                    if(visit.Collected==0&&Tick-visit.Arrived<3*Month&&!p.Withhold&&p.Available<StoneTarget(p)&&
+                        (p.Rank==0||strength<WildGuard(8)*1.1||!MountainGates.Contains(p.Site))&&GatherOnFringe(p))return true;
                     if(visit.Collected==0&&Tick-visit.Arrived<3*Month&&!p.Withhold&&p.Available<StoneTarget(p)){
                         int cache=WildHuntingGround(cell,strength,Sense(p),NeedsWildBlood(p),null,out _);
                         if(cache>=0&&Go(p,Locate(GreatWildMap,cache),"循兽迹往兽巢采材，带回交易"))return true;
@@ -426,7 +444,9 @@ public sealed partial class World {
             // A failed gathering or blocked approach also costs preparation
             // time. Successful return still sets the full two-year interval.
             p.NextWild=Tick+Year;
-            return TryMountainOuting(p,entry)||Go(p,entry,"前往界门，赴十万大山历练");
+            string reason=!p.Withhold&&p.Available<StoneTarget(p)?
+                p.Rank==0?"赴十万大山外围采集珍材，带回出售":"赴十万大山采材猎妖，筹措灵石":"前往界门，赴十万大山历练";
+            return TryMountainOuting(p,entry)||Go(p,entry,reason);
         }
         if(p.Rank<2)return false;
         int depth=Math.Clamp(p.Rank-2+(w.Roll(100)<BehaviorNature(p).Curiosity*.4?1:0),0,3);

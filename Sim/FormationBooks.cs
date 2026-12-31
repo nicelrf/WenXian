@@ -110,37 +110,33 @@ public sealed partial class World {
             }
         }
     }
-    public bool ArrayOffer(Actor p,ArrayBook book)=>!p.Withhold&&OpenShop(p)&&!Locked(p,FirstCopy)&&
+    public bool ArrayOffer(Actor p,ArrayBook book)=>CanList(p)&&!Locked(p,FirstCopy)&&
         (book.Copied&&!book.Copy||MemberOf(p) is not {} s||s.ArrayLibrary.ContainsKey(book.Grade));
     int ArrayOffers(Actor buyer,List<MarketLine> lines){
-        if(ArraySeq==0||buyer.Moving)return 0;
+        if(ArraySeq==0||MarketOf(buyer)<0)return 0;
         int before=lines.Count;
-        foreach(var seller in People)if(seller.Site==buyer.Site&&seller.Bag.Arrays is {Count:>0} volumes)
+        foreach(var seller in People)if(seller.Bag.Arrays is {Count:>0} volumes&&MarketOf(seller)==MarketOf(buyer))
             foreach(var book in volumes)if(ArrayOffer(seller,book)){
                 string reason=seller==buyer?"自有":!OpenShop(buyer)?"忙碌":buyer.Shop.LastPurchase==Tick?"已购":buyer.Available<book.Price?"不足":"";
                 lines.Add(new(book.ProductId,book.Label,1,book.Price,seller==buyer?1:0,reason=="",reason));
             }
         return lines.Count-before;
     }
-    bool BuyArray(Actor p,int product,int expected,List<Actor>? local=null){
+    bool BuyArray(Actor p,int product,int expected,Actor? seller=null){
         if(!HasKit(p)||!OpenShop(p)||p.Available<expected||p.Shop.LastPurchase==Tick)return false;
-        foreach(var q in local??People)if(q.Site==p.Site&&q!=p&&q.Bag.Arrays?.Find(x=>x.ProductId==product) is {} book&&
-            book.Price==expected&&q.Stones<=int.MaxValue-expected&&ArrayOffer(q,book)){
-            q.Bag.Arrays.Remove(book);(p.Bag.Arrays??=[]).Add(book);
-            p.Stones-=expected;q.Stones+=expected;RememberPurchase(p,FirstCopy);
-            FactOf(p,Deed.Market,"购得"+book.Label+"，支出"+expected+"灵石",q.Id,personal:true);
-            FactOf(q,Deed.Market,"售出"+book.Label+"，得"+expected+"灵石",p.Id,personal:true);
-            RefreshOffers(q);RefreshOffers(p);
-            return true;
-        }
-        return false;
+        if(seller==null)seller=People.Find(q=>q.Bag.Arrays?.Exists(x=>x.ProductId==product)==true);
+        if(seller==null||seller==p||MarketOf(seller)!=MarketOf(p)||seller.Bag.Arrays?.Find(x=>x.ProductId==product) is not {} book||
+           book.Price!=expected||seller.Stones>int.MaxValue-expected||!ArrayOffer(seller,book))return false;
+        seller.Bag.Arrays.Remove(book);(p.Bag.Arrays??=[]).Add(book);
+        SettleSale(seller,p,expected,book.Label,FirstCopy,true);
+        return true;
     }
     void ArrayBookMonth(){
         if(ArraySeq==0)return;
-        bool grouped=false;
+        Dictionary<int,List<Actor>>? shoppers=null;
         foreach(var p in People){
-            if(p.Bag.Arrays is not {Count:>0} books||p.Child||p.Moving||IsPossessed(p))continue;
-            if(MemberOf(p) is {} s&&AtSect(p,s)){
+            if(p.Bag.Arrays is not {Count:>0} books||p.Child||IsPossessed(p))continue;
+            if(!p.Moving&&MemberOf(p) is {} s&&AtSect(p,s)){
                 var t=BehaviorNature(p);
                 double willingness=Math.Clamp(.5*p.Belonging+.2*t.Giving+.2*t.Loyalty+.1*(100-t.Independence),1,99);
                 foreach(var book in books){
@@ -150,14 +146,18 @@ public sealed partial class World {
                     }
                 }
             }
-            if(!OpenShop(p))continue;
+            if(!CanList(p))continue;
             foreach(var book in books){
                 if(!ArrayOffer(p,book)||book.Copied&&!book.Copy)continue;
-                if(!grouped){Groups();grouped=true;}
-                var buyer=Local[p.Site].FirstOrDefault(q=>q!=p&&q.Shop.LastPurchase!=Tick&&!q.Child&&!IsPossessed(q)&&OpenShop(q)&&
+                // Build a small-world buyer index only in months with an
+                // actual listing. Keep actor order for deterministic replays.
+                shoppers??=People.Where(q=>!IsPossessed(q)&&OpenShop(q)&&MemberOf(q)!=null)
+                    .GroupBy(MarketOf).ToDictionary(g=>g.Key,g=>g.ToList());
+                if(!shoppers.TryGetValue(MarketOf(p),out var candidates))break;
+                var buyer=candidates.Find(q=>q!=p&&q.Shop.LastPurchase!=Tick&&
                     MemberOf(q) is {} home&&!home.ArrayLibrary.ContainsKey(book.Grade)&&
                     q.Bag.Arrays?.Any(b=>b.Grade==book.Grade)!=true&&Appraise(q).FundsForGoods()>=book.Price);
-                if(buyer!=null&&BuyArray(buyer,book.ProductId,book.Price,Local[p.Site]))break;
+                if(buyer!=null&&BuyArray(buyer,book.ProductId,book.Price,p))break;
             }
         }
     }

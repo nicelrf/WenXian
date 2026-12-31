@@ -6,7 +6,7 @@ public enum ReportKind : byte { Warning, Witness, LastWish, Raid }
 public sealed record PersonReport(int Source,long Tick,ReportKind Kind,long CautionUntil);
 
 public sealed partial class Actor {
-    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public Dictionary<int,PersonReport>? Heard;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public SortedDictionary<int,PersonReport>? Heard;
     public bool KnowsPerson(int id)=>Links.TryGetValue(id,out var bond)&&bond.Talked!=null;
     public bool HasContacts(int count){
         foreach(var bond in Links.Values)if(bond.Talked!=null&&--count<=0)return true;

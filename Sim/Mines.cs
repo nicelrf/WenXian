@@ -8,6 +8,7 @@ public record Consent(int Applicant,int Respondent,int Leader,bool Yes,long Expi
 public sealed class Mine {
     public int Site,Mouth,Grade,Size,Remaining,Manager=-1,Quote,Last=-1;
     public long Refill,Confer;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int NewsRevision;
     public bool Placed;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool Claimed;
     public List<int> Workers=[],Queue=[],Flags=[],Guards=[],Banned=[];
@@ -32,23 +33,43 @@ public sealed partial class Actor {
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool MineExitPending;
     [JsonIgnore] internal long MineExitedAt {get;set{field=value;ChangedActivity();}}=-1;
     public List<Cargo> Cargo=[];
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int OreCredit;
     // Present only during the same-tick transaction. Navigation keeps the outside foot.
     [JsonIgnore] internal Interior? Unloading {get;set{field=value;ChangedActivity();}}
     public Dictionary<int,MiningDecision> Reports=[];
     public int Assault=-1;
 }
 public sealed partial class Region {
-    public int Entrance(int peak,HashSet<int> mouths){
+    public int Entrance(int peak,HashSet<int> mouths)=>MineValley(peak,mouths,false);
+    internal int MineValley(int peak,HashSet<int> mouths,bool paint,int preferred=-1,bool rescue=false,Foothills? foothills=null){
+        if((uint)peak>=Cells.Length)return -1;
+        if(OpenGround(preferred)&&DistanceSquared(peak,preferred) is 1 or 2&&!mouths.Contains(preferred)&&
+           !OccupiedPlots.Contains(preferred)&&TraceMineValley(peak,preferred,paint,foothills))return preferred;
         // The peak and seed choose a face, independent of the viewer. Preview,
         // placement and a replacement entrance use the same ordering.
         uint h=unchecked((uint)(peak*15485863+Seed));
         h=(h^(h>>16))*0x7feb352du;
         ReadOnlySpan<int> sides=[1,3,0,2,5,6,4,7];
+        int emergency=-1;
         for(int i=0;i<8;i++){
             int k=Adjacent(peak,sides[((int)(h>>29)+i)&7]);
-            if(OpenGround(k)&&!mouths.Contains(k)&&!OccupiedPlots.Contains(k))return k;
+            if(k==preferred||!OpenGround(k)||mouths.Contains(k)||OccupiedPlots.Contains(k))continue;
+            if(TraceMineValley(peak,k,paint,foothills))return k;
+            // When the player floods an existing mine, even a single dry
+            // foothold lets trapped workers out. Never seed a mine this way.
+            if(rescue&&emergency<0)emergency=k;
         }
-        return -1;
+        return emergency;
+    }
+    internal IEnumerable<Deposit> PlaceMines(IEnumerable<Deposit> proposals,HashSet<int> peaks,HashSet<int> mouths){
+        foreach(var d in proposals){
+            if((uint)d.Peak>=Cells.Length||Cells[d.Peak]!=(byte)Ground.Peak||
+                peaks.Contains(d.Peak)||OccupiedPlots.Contains(d.Peak))continue;
+            int door=MineValley(d.Peak,mouths,true,d.Entrance);
+            if(door<0)continue;
+            peaks.Add(d.Peak);mouths.Add(door);
+            yield return d with{Entrance=door};
+        }
     }
     public Deposit? SurveyMine(int peak,int grade,int size,IEnumerable<int>? reserved=null){
         if((uint)peak>=Cells.Length||Manual.Any(v=>v.Peak==peak)||OccupiedPlots.Contains(peak))return null;
@@ -61,6 +82,12 @@ public sealed partial class Region {
 public sealed partial class World {
     public SortedDictionary<int,Mine> Mines=[];
     internal int MineFlagRevision;
+    // The UI tracks all flags, but a late report must be ordered against
+    // changes to its own mine. Terrain edits can also replace the same peak.
+    void MineFlagChanged(Mine v){MineFlagRevision++;v.NewsRevision++;}
+    MineNews MineObservation(Mine v)=>new(v.Site,v.Mouth,v.Grade,v.Manager,Tick,[..v.Flags],
+        ((long)Maps[Area[v.Site]].Revision<<32)|(uint)v.NewsRevision);
+    static bool NewerMineNews(MineNews n,MineNews old)=>n.Seen>old.Seen||n.Seen==old.Seen&&n.Revision>old.Revision;
     // Count commitments before departure, including orders issued earlier this tick.
     long countedApproaches=-1;
     void CountMineTrips(){
@@ -163,31 +190,23 @@ public sealed partial class World {
         var v=new Mine{Site=Locate(map,d.Peak),Mouth=Locate(map,d.Entrance),Grade=d.Grade,Size=d.Size,Placed=placed};
         v.Remaining=v.Full;Mines.Add(v.Site,v);visibleOres=null;return v;
     }
-    void SeedOres(){
+    List<(int Map,Deposit Ore,bool Placed)> SeedOres(){
+        List<(int,Deposit,bool)> ores=[];
         for(int map=0;map<Maps.Length;map++){
             if(IsGreatWild(map))continue;
             var m=Maps[map];var rng=new Random(m.Seed^153019);
-            HashSet<int> mouths=[];
-            foreach(var d in m.Manual)if(m.Cells[d.Peak]==3&&m.Land(d.Entrance)&&mouths.Add(d.Entrance))AddOre(map,d);
-            int n=(int)Math.Round(m.Habitable/C("mineDensity"),MidpointRounding.AwayFromZero);
-            if(n==0)continue;
-            // Random permutation without allocating an array the size of the map.
-            int count=m.Cells.Length,k=rng.Next(count),stride=rng.Next(1,count);
-            while(System.Numerics.BigInteger.GreatestCommonDivisor(stride,count)!=1)stride++;
-            Dictionary<(int,int),List<int>> buckets=[];
-            for(int j=0;j<count&&n>0;j++,k=(k+stride)%count){
-                if(m.Cells[k]!=3||MineAt(map,k)!=null)continue;
-                int x=k%m.Width/30,y=k/m.Width/30;bool clear=true;
-                for(int u=x-1;u<=x+1&&clear;u++)for(int v=y-1;v<=y+1;v++)
-                    if(buckets.TryGetValue((u,v),out var group)&&group.Any(i=>m.DistanceSquared(i,k)<900)){clear=false;break;}
-                if(!clear)continue;
-                int entry=m.Entrance(k,mouths);if(entry<0)continue;
-                if(!buckets.TryGetValue((x,y),out var list))buckets[(x,y)]=list=[];
-                list.Add(k);mouths.Add(entry);
+            HashSet<int> mouths=[],placed=[];
+            if(m.Manual.Count!=0){
+                m.Manual=m.PlaceMines(m.Manual,placed,mouths).ToList();
+                foreach(var d in m.Manual)ores.Add((map,d,true));
+            }
+            foreach(var (k,entry,interior) in m.NaturalOreSites(C("mineDensity"),placed,mouths)){
                 int roll=rng.Next(100);
-                AddOre(map,new(k,entry,roll<60?0:roll<86?1:roll<97?2:3,rng.Next(3)),false);n--;
+                int grade=interior?(roll<77?2:3):(roll<60?0:roll<86?1:roll<97?2:3);
+                ores.Add((map,new(k,entry,grade,rng.Next(3)),false));
             }
         }
+        return ores;
     }
     public int MineBudget(Actor p){
         var n=p.Temper;
@@ -259,11 +278,11 @@ public sealed partial class World {
                 ChangeStanding(Relations(s.Site,site),$"议定共采{v.Name}，{p.Name}到场立旗",5);
         }
         v.Flags.Add(s.Site);
-        MineFlagRevision++;
+        MineFlagChanged(v);
         v.Replies.RemoveAll(r=>r.Applicant==s.Site);
         if(v.Flags.Count==1){v.Manager=s.Site;v.Quote=PriceFor(s,v);v.Confer=0;}
         BindManager(v);
-        var news=new MineNews(v.Site,v.Mouth,v.Grade,v.Manager,Tick,[..v.Flags]);LearnMine(p,news);ReportMine(p,s,news);
+        var news=MineObservation(v);LearnMine(p,news);ReportMine(p,s,news);
         string label=former.Length==0?"占矿":seize?"夺矿":"共采";
         string prior=string.Join("、",former.Select(id=>Dynasties[id].Name));
         bool first=former.Length==0&&!v.Claimed&&!Annals.Exists(e=>e.Site==v.Mouth&&e.Category==""&&e.Text.Contains("立旗占领"));
@@ -277,7 +296,7 @@ public sealed partial class World {
     }
     public void RemoveFlag(Sect s,Mine v){
         if(!v.Flags.Remove(s.Site))return;
-        MineFlagRevision++;
+        MineFlagChanged(v);
         v.Claimed=true;
         v.Guards.RemoveAll(id=>{
             if(!s.Roster.Contains(id))return false;
@@ -367,7 +386,7 @@ public sealed partial class World {
             if(v.Guards.Count>0)ExpireMineGuards(v);
             if(v.Confer>0&&Tick>=v.Confer&&v.Flags.Count>0){
                 v.Manager=v.Flags.OrderByDescending(i=>SectPower(Sects[i])).ThenByDescending(i=>Get(Sects[i].Leader) is {} leader?Ambition(leader):0).First();
-                v.Confer=0;v.Quote=PriceFor(Sects[v.Manager],v);BindManager(v);
+                MineFlagChanged(v);v.Confer=0;v.Quote=PriceFor(Sects[v.Manager],v);BindManager(v);
             }
             if(v.Refill>0&&v.Refill<=Tick){v.Remaining=v.Full;v.Refill=0;}
             if(v.Mouth<0)continue;
@@ -417,6 +436,22 @@ public sealed partial class World {
             }
         }
     }
+    // Unavoidable ore income must survive a full purse. Claim the balance after spending.
+    void CreditOre(Actor p,long amount){
+        long due=p.OreCredit+amount;
+        int paid=(int)Math.Min(due,int.MaxValue-p.Stones);
+        p.Stones+=paid;due-=paid;
+        // A second full purse is the maximum retained credit. Keep any excess at this site.
+        if(due>int.MaxValue)LeaveOre(p.Site,due-int.MaxValue);
+        p.OreCredit=(int)Math.Min(int.MaxValue,due);
+    }
+    void LeaveOre(int site,long amount){
+        if(!Estates.TryGetValue(site,out var here))Estates[site]=here=[];
+        while(amount>0){
+            int part=(int)Math.Min(int.MaxValue,amount);
+            here.Add(new Estate(0,site,part,new()));amount-=part;
+        }
+    }
     // Flood and air rescue set the miner down at their own safe destination.
     void CompleteMineShift(Actor p,Mine v){
         if(p.InMine!=v.Site)return;
@@ -435,12 +470,12 @@ public sealed partial class World {
                     (witness>0?12:0)+Math.Clamp(Math.Log(Power(p)/(SectPower(Sects[recipient])+1)),-10,10);
                 if(Chance(PersonalChance(opportunity,50,100-integrity)))theft=Chance(50)?due:due/2;
             }
-            p.Stones+=total-due+theft;
+            CreditOre(p,(long)total-due+theft);
         }
         if(theft>0)Shape(p,Experience.Interest,"贪婪",$"私吞应交矿款{theft}枚",other:Sects[recipient].Leader);
         if(due+wage>0)p.Cargo.Add(new(v.Site,recipient,due-theft,wage,theft,witness));
         LeaveMine(p);p.ShiftStones=0;p.MineRetryAt=0;
-        Set(p,Work.Rest,1,$"出洞，采得{total}枚灵石"+(due>0?"，准备送缴":"，收入行囊"));
+        Set(p,Work.Rest,1,$"出洞，采得{total}枚灵石"+(due>0?"，准备送缴":p.OreCredit>0?$"。行囊已满，尚有{p.OreCredit}枚待领":"，收入行囊"));
         FactOf(p,Deed.Craft,p.Why);
     }
     double Strictness(Actor leader){
@@ -453,7 +488,7 @@ public sealed partial class World {
         if(recipient<0&&Mines.TryGetValue(load.Mine,out var mine)){
             recipient=mine.Manager;if(recipient<0&&mine.Flags.Count>0)return false;
         }
-        if(!Sects.TryGetValue(recipient,out var s)){p.Stones+=load.Amount+load.Wage;p.Cargo.Remove(load);return true;}
+        if(!Sects.TryGetValue(recipient,out var s)){CreditOre(p,(long)load.Amount+load.Wage);p.Cargo.Remove(load);return true;}
         int site=VaultSite(s);if(site<0)return false;
         if(p.Site!=site){
             if(p.MineRetryAt>Tick||p.Plan!=null)return false;
@@ -497,7 +532,7 @@ public sealed partial class World {
         p.Step=null;
     }
     void PayOre(Actor p,Cargo load,Sect s){
-        s.Stones+=load.Amount;p.Stones+=load.Wage;p.Cargo.Remove(load);
+        s.Stones+=load.Amount;CreditOre(p,load.Wage);p.Cargo.Remove(load);
         PostVault(s,load.Amount,"矿款交割",p.Id);
         if(load.Amount>0&&MemberOf(p)==s)s.Service[p.Id]=s.Service.GetValueOrDefault(p.Id)+load.Amount;
         FactOf(p,Deed.Craft,$"向{s.Name}库房交付{load.Amount}枚，领得{load.Wage}枚");
@@ -518,12 +553,15 @@ public sealed partial class World {
                 (punish?"禁止再采":"从宽免究"),p.Id,personal:true);
         }
     }
-    static bool SameMine(MineNews a,MineNews b)=>a.Owner==b.Owner&&a.Mouth==b.Mouth&&a.Flags.SequenceEqual(b.Flags);
+    static bool SameMine(MineNews a,MineNews b)=>a.Owner==b.Owner&&a.Mouth==b.Mouth&&a.Grade==b.Grade&&a.Flags.SequenceEqual(b.Flags);
+    // Old and new flags may even look identical after a claim and withdrawal.
+    // Do not drop the last correction while the intervening notice is in transit.
+    static bool CoversMineNews(MineNews old,MineNews n)=>!NewerMineNews(n,old)||old.Revision==n.Revision&&SameMine(old,n);
     void ReportMine(Actor p,Sect s,MineNews n){
         // A year-old observation already in the archive is not fresh news.
         // Re-report only if there is a newer sighting or a changed flag.
-        if(s.Intel.TryGetValue(n.Site,out var known)&&(known.Seen>n.Seen||
-            (known.Seen==n.Seen||known.Seen>=Tick-Year)&&SameMine(known,n)))return;
+        if(s.Intel.TryGetValue(n.Site,out var known)&&(!NewerMineNews(n,known)||
+            known.Seen>=Tick-Year&&known.Revision==n.Revision&&SameMine(known,n)))return;
         if(p.Id==s.Leader){Broadcast(s,n);return;}
         if(Get(s.Leader) is not {} leader)return;
         if(!p.Reports.TryGetValue(n.Site,out var decision)||decision.Sect!=s.Site||decision.Leader!=s.Leader||!SameMine(n,decision.News)||decision.Next<=Tick){
@@ -536,12 +574,12 @@ public sealed partial class World {
         if(!decision.Willing)return;
         if(AtSect(p,s))Broadcast(s,n);
         else if(CanMessage(p,leader.Site)){
-            if(!FieldMail.Any(l=>l.Report==s.Site&&l.Mine?.Site==n.Site&&SameMine(l.Mine,n)))
+            if(!FieldMail.Any(l=>l.Report==s.Site&&l.Mine?.Site==n.Site&&CoversMineNews(l.Mine,n)))
                 FieldMail.Add(new(leader.Id,Tick+HelpDelay(p,leader),Mine:n,Report:s.Site,From:p.Id));
         }else if(Free(p)&&p.Cargo.Count==0)Go(p,s.Site,"回宗禀报灵石矿脉");
     }
     void Broadcast(Sect s,MineNews n,bool relay=true){
-        if(s.Intel.TryGetValue(n.Site,out var old)&&(old.Seen>n.Seen||old.Seen==n.Seen&&SameMine(old,n)))return;
+        if(s.Intel.TryGetValue(n.Site,out var old)&&!NewerMineNews(n,old))return;
         if(old!=null&&old.Flags.Contains(s.Site)&&!n.Flags.Contains(s.Site)&&Sects.TryGetValue(n.Owner,out var rival))Conflict(s,rival,"夺矿换旗",n.Mouth);
         s.Intel[n.Site]=n;
         // The sect archive is not every disciple's personal memory.
@@ -549,14 +587,14 @@ public sealed partial class World {
         LearnMine(sender,n);
         foreach(int id in s.Roster){
             if(id==sender.Id||Get(id) is not {} p||!CanMessage(sender,p.Site)||
-                p.Prospects.TryGetValue(n.Site,out var seen)&&SameMine(n,seen)||
-                FieldMail.Any(l=>l.Bulletin==s.Id&&l.To==id&&l.Mine?.Site==n.Site&&SameMine(l.Mine,n)))continue;
+                p.Prospects.TryGetValue(n.Site,out var seen)&&CoversMineNews(seen,n)||
+                FieldMail.Any(l=>l.Bulletin==s.Id&&l.To==id&&l.Mine?.Site==n.Site&&CoversMineNews(l.Mine,n)))continue;
             FieldMail.Add(new(id,Tick+HelpDelay(sender,p),Mine:n,From:sender.Id,Bulletin:s.Id));
         }
         if(relay&&LeagueOf(s) is {} alliance){
             foreach(int peer in alliance.Members.Keys)
                 if(peer!=s.Id&&CourtById(peer) is {} ally&&Get(ally.Leader) is {} chief&&CanMessage(sender,chief.Site)&&
-                    (!ally.Intel.TryGetValue(n.Site,out var known)||known.Seen<n.Seen))
+                    (!ally.Intel.TryGetValue(n.Site,out var known)||NewerMineNews(n,known)))
                     FieldMail.Add(new(chief.Id,Tick+HelpDelay(sender,chief),Mine:n,Report:ally.Site,From:sender.Id,Relay:false));
         }
         // A newer observation of the same flag is not a fresh provocation.
@@ -565,8 +603,10 @@ public sealed partial class World {
             Conflict(s,other,"领地内被立外旗",n.Mouth);
     }
     void GovernMines(Sect s,Actor leader){
-        foreach(int id in s.Roster)if(Get(id) is {} reporter)
+        foreach(int id in s.Roster)if(Get(id) is {} reporter){
             foreach(var n in reporter.Prospects.Values.ToArray())ReportMine(reporter,s,n);
+            ConsultSurveyBook(s,reporter);
+        }
         foreach(var owned in Mines.Values.Where(m=>m.Manager==s.Site)){
             owned.Quote=PriceFor(s,owned);
             if(owned.Remaining==0&&Chance(8)&&s.Stones<50)RemoveFlag(s,owned);
@@ -623,10 +663,10 @@ public sealed partial class World {
             Set(p,Work.Rest,Month,"奉命在炼器房赶制"+order.Name);return true;
         }
         if(HandleMineIntent(p))return true;
-        if(p.LastSurvey>0&&Tick-p.LastSurvey<3*Month||InCampaign(p)||s.Declining)return false;
+        if(p.LastSurvey>0&&Tick-p.LastSurvey<3*Month||InCampaign(p)||s.Declining||SkipOreSurvey(p))return false;
         int dest=ExploreField(p,false);
         if(dest<0||!Go(p,dest,"奉命巡山探矿",JourneyPurpose.Mining))return false;
-        p.LastSurvey=Tick;return true;
+        p.LastSurvey=Tick;p.Errand=FieldErrand.Prospect;return true;
     }
     bool HandleMineIntent(Actor p,bool allowSurvey=true){
         if(p.QueueMine>=0){Set(p,Work.Rest,1,"抵达矿口，登记本班矿位");return true;}
@@ -667,7 +707,7 @@ public sealed partial class World {
             // An exit can lie in the adjacent cell. Use the actual foot,
             // never a second trip through the exact centre of the doorway.
             if(AtMineDoor(p,v.Mouth,p.X,p.Y)&&!p.Guard&&!p.Seize&&(MemberOf(p) is not {} court||v.Flags.Contains(court.Site))){
-                LeaveDesk(p);p.Site=v.Mouth;KeepFoot(p);
+                p.Site=v.Mouth;KeepFoot(p);
                 if(!p.Settled)p.Home=WildHome(p);
             }else{
                 string motive=p.Guard||p.Seize||MemberOf(p)!=null||p.Available>=StoneTarget(p)?"":"为"+SavingsPurpose(p)+"筹资，";

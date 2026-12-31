@@ -12,7 +12,7 @@ public sealed partial class World {
     sealed class PlacementGround {
         readonly ulong[] blocks;
         uint generation;
-        int terrain,land,suppressed;
+        int terrain,land,suppressed,forest;
         TreeLayout? obstacleTrees;
         internal readonly Region Map;
         internal TreeLayout? Trees;
@@ -28,9 +28,10 @@ public sealed partial class World {
             Trees=trees;Houses=houses;
             // LandVersion also changes when steps move without changing count.
             if(obstacleTrees==trees&&terrain==Map.Revision&&land==Map.LandVersion&&
-               suppressed==Map.SuppressedTrees.Count)return;
+               suppressed==Map.SuppressedTrees.Count&&forest==Map.ForestRevision)return;
             obstacleTrees=trees;terrain=Map.Revision;land=Map.LandVersion;
             suppressed=Map.SuppressedTrees.Count;
+            forest=Map.ForestRevision;
             if(++generation==0){Array.Clear(blocks);generation=1;}
         }
         internal int Next(int cell,int end,TreeLayout trees){
@@ -68,9 +69,9 @@ public sealed partial class World {
     // Scan only the strip touched by the line. One unprojected cell edge
     // measures sqrt(2048), and even the outermost trunk is within .62 cells.
     internal static TerrainContact NaturalHit(Region m,TreeLayout trees,double x,double y,double tx,double ty,
-        double pad=3,bool cut=false)=>NaturalHit(m,trees,x,y,tx,ty,pad,cut,null);
+        double pad=3,bool cut=false,bool ignoreFelling=false)=>NaturalHit(m,trees,x,y,tx,ty,pad,cut,null,ignoreFelling);
     static TerrainContact NaturalHit(Region m,TreeLayout trees,double x,double y,double tx,double ty,
-        double pad,bool cut,PlacementGround? placement){
+        double pad,bool cut,PlacementGround? placement,bool ignoreFelling=false,HashSet<int>? planting=null,HashSet<int>? blocked=null){
         double col=(x+2*y)/64+(m.Width-1)*.5,row=(2*y-x)/64+(m.Height-1)*.5;
         double dx=tx-x,dy=(ty-y)*2,dc=(dx+dy)/64,dr=(dy-dx)/64;
         double margin=.65+Math.Max(0,pad-3)/Math.Sqrt(2048);
@@ -86,6 +87,7 @@ public sealed partial class World {
             int offset=j*m.Width,end=offset+right;
             for(int cell=offset+left;cell<=end;cell++){
                 if(placement!=null){cell=placement.Next(cell,end,trees);if(cell>end)break;}
+                if(planting!=null&&!planting.Contains(cell))continue;
                 int i=cell-offset;
                 if(m.Cells[cell]==3&&!m.Steps.Contains(cell)){
                     if(cut)continue;
@@ -94,10 +96,10 @@ public sealed partial class World {
                         var center=m.Point(cell);
                         best=new(lo,cell,false,center.X,center.Y);
                     }
-                }else if(trees.TryCollisionRoot(cell,out var root)){
+                }else if(trees.TryCollisionRoot(cell,out var root,ignoreFelling)){
                     double t=Trunk(x-root.X,2*(y-root.Y),dx,dy,Math.Min(4.7,root.Scale*2.8)+pad);
                     if(t>=best.Fraction)continue;
-                    if(cut)m.SuppressedTrees.Add(cell);
+                    if(cut)(blocked??m.SuppressedTrees).Add(cell);
                     else best=new(t,cell,true,root.X,root.Y);
                 }
             }
@@ -137,21 +139,36 @@ public sealed partial class World {
     // New planting and user edits must respect non-grid movement which is
     // already in progress. Eight ordinary centre-to-centre edges have a
     // guaranteed trunk clearance of at least 8 map units by construction.
-    void ProtectFeet(int map){
+    void ProtectFeet(int map,HashSet<int>? planting=null,HashSet<int>? blocked=null){
         if(!Wild)return;
         var m=Maps[map];var trees=Trees(map);
+        void Check(double x,double y,double tx,double ty,double pad=3)=>
+            NaturalHit(m,trees,x,y,tx,ty,pad,true,null,planting:planting,blocked:blocked);
         foreach(var p in People){
             if(OnMap(p)!=map||p.InMine>=0||p.InRealm||p.Water!=null)continue;
             var foot=MotionAt(p);
-            if(!foot.Airborne)NaturalHit(m,trees,foot.X,foot.Y,foot.X,foot.Y,cut:true);
+            if(!foot.Airborne)Check(foot.X,foot.Y,foot.X,foot.Y);
             if(!foot.Airborne&&p.Encounter is {Chase:{} chase} d){
                 var end=chase.At(p,d.Winner,chase.End);
-                NaturalHit(m,trees,foot.X,foot.Y,end.X,end.Y,cut:true);
+                Check(foot.X,foot.Y,end.X,end.Y);
             }
+            if(planting!=null&&p.Step is {} step&&!foot.Airborne)Check(foot.X,foot.Y,step.NextX,step.NextY);
             if(!p.Moving||p.Route is not {Cells.Length:>0} route)continue;
             var from=m.Point(route.Cells[0]);var to=m.Point(route.Cells[^1]);
-            if(!route.FromFoot&&from!=(p.FromX,p.FromY))NaturalHit(m,trees,p.FromX,p.FromY,from.X,from.Y,cut:true);
-            if(to!=(p.ToX,p.ToY))NaturalHit(m,trees,to.X,to.Y,p.ToX,p.ToY,cut:true);
+            if(!route.FromFoot&&from!=(p.FromX,p.FromY))Check(p.FromX,p.FromY,from.X,from.Y);
+            if(to!=(p.ToX,p.ToY))Check(to.X,to.Y,p.ToX,p.ToY);
+        }
+        if(planting==null)return;
+        long cachedWolves=wolfIndexTick;
+        BuildWolfIndex();
+        if(solidWolves[map] is {} wolves)foreach(var wolf in wolves){
+            var from=wolf.At(Tick,0);
+            Check(from.X,from.Y,wolf.X,wolf.Y,wolf.Radius);
+        }
+        if(cachedWolves!=Tick)wolfIndexTick=cachedWolves;
+        foreach(var beast in BeastsOn(map))if(beast.Dead<0){
+            var from=BeastPosition(m,beast,Tick);var to=m.Point(beast.Cell);
+            Check(from.X,from.Y,to.X,to.Y,Math.Max(4,BossCore(beast)));
         }
     }
 }

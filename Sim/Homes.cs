@@ -3,6 +3,8 @@ namespace WenXian.Sim;
 
 public sealed record CaveSuccession(int Site,int Heir);
 public sealed class Cave {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool Inlaid;
+    [JsonIgnore] public double Efficiency=>(6+Level)/10d+(Inlaid?.10:0);
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int AwaitingEstate;
     public int Site,Owner,Heir,Level=1,Donated=-1,Decay;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int Ask;
@@ -52,6 +54,7 @@ public sealed partial class World {
         return new(s.Site,room,Math.Max(0,room.Residents.IndexOf(p.Id)));
     }
     bool OutdoorPost(Actor p){
+        if(p.HostingAssembly!=0)return true;
         if(InCampaign(p))return true;
         if(!Wild)return false;
         foreach(var fair in Fairs)
@@ -108,7 +111,7 @@ public sealed partial class World {
     public double Efficiency(Actor p){
         if(InResidence(p))return 1;
         if(!p.Moving&&Caves.TryGetValue(p.Site,out var c)&&CaveAccess(p,c))
-            return (6+c.Level)/10d;
+            return c.Efficiency;
         return C("wild")/100;
     }
     public bool AtSect(Actor p,Sect s)=>p.Site==s.Site||Wild&&Area[p.Site]==Area[s.Site]&&s.Land.Contains(Cell(p.Site));
@@ -131,7 +134,10 @@ public sealed partial class World {
         var c=Caves[p.Cave];int bill=(c.Level+1)*100;
         var at=Sites[c.Site];
         if(c.Level>=4||p.Available<bill||!PlotFree(Area[c.Site],CaveBase(c.Level+1,at.X,at.Y)))return false;
-        p.Stones-=bill;c.Level++;ConstructionRevision++;ProtectFeet(Area[c.Site]);FactOf(p,Deed.Move,$"耗资{bill}灵石，将洞府扩为{c.Level}级");return true;
+        p.Stones-=bill;c.Level++;ConstructionRevision++;ProtectFeet(Area[c.Site]);
+        bool inlay=!c.Inlaid&&SpendMountainGood(p.Bag,Medicine.VeinEssence,"洞府聚灵");
+        if(inlay){c.Inlaid=true;RefreshOffers(p);}
+        FactOf(p,Deed.Move,$"耗资{bill}灵石，将洞府扩为{c.Level}级"+(inlay?"，嵌入地脉灵髓，修炼效率提高十个百分点":""));return true;
     }
     void SyncHome(Actor p){
         var s=MemberOf(p);p.Settled=p.Cave>=0||s!=null;
@@ -274,7 +280,7 @@ public sealed partial class World {
         void Consider(int id){
             if(id==0||Get(id) is not {Cave:>=0} q||Area[q.Cave]!=Area[p.Site]||!Caves.TryGetValue(q.Cave,out var c)||
                !CaveAccess(p,c)||Shuns(p,id)||Shuns(q,p.Id)||Next(p,c.Site)<0)return;
-            double value=Aura(c.Site)*(6+c.Level)/(1+Distance(p.Site,c.Site)*.08);
+            double value=Aura(c.Site)*c.Efficiency/(1+Distance(p.Site,c.Site)*.08);
             if(value>score){score=value;best=c.Site;}
         }
         Consider(k.Mate);Consider(k.Father);Consider(k.Mother);
@@ -288,31 +294,27 @@ public sealed partial class World {
     bool ConsiderFounding(Actor p){
         long year=Tick/Year+1;
         if(p.FoundingYear>=year||p.Rank<1||IsPossessed(p)||!Free(p)||p.Plan!=null||
-            p.End<=Tick||MemberOf(p)!=null||Funds.Any(f=>f.Founders.Contains(p.Id))||
+            p.End<=Tick||MemberOf(p)!=null||HasFoundingCommitment(p)||
             C("sectChance")<=0)return false;
         p.FoundingYear=year;
         if(!FoundingMotive(p)||!NeedsCourt(Area[p.Site]))return false;
         var n=p.Temper;
         double basis=C("sectChance")*(1+.5*(p.Rank-1))*(p.Aim==Aspiration.FoundCourt?2.5:p.Goal==3?2:1)*
-            (1+HousingPressure(p)/100d+(p.Available>=1000?2:0));
+            (1+HousingPressure(p)/100d+(p.Available>=FoundingCost?2:0));
         if(!Chance(PersonalChance(basis,50+.3*(p.Values[5]-50),(n.Drive+n.Authority)/2)))return false;
         int site=ChooseCourtSite(p);
         if(site<0)return false;
-        if(site==p.Site&&p.Available>=1000&&FoundSect(p)){
-            Shape(p,Experience.Interest,"进取","出资千枚灵石开宗立业",2);
-            return true;
-        }
         if(!CanBuild(p,site))return false;
-        var f=new Fund{Site=site,Leader=p.Id,Founders=[p.Id],Autonomous=true};
+        var f=new Fund{Site=site,Leader=p.Id,Founders=[p.Id],Autonomous=true,Organizer=p.Id};
         Funds.Add(f);
-        if(p.Available>=1000)PledgeTo(f,p,1000);
-        FactOf(p,Deed.FoundSect,"选定"+Place(site)+(f.Short==0?"，备足千枚灵石，待亲赴开山":"，着手筹备山门"),tag:FactTag.Routine);
+        FactOf(p,Deed.FoundSect,"选定"+Place(site)+"为山门，筹办募捐大会",tag:FactTag.Routine);
+        PublishFoundingCall(f,p);
         return true;
     }
     bool ReturnForPractice(Actor p){
         if(!p.Settled||p.Site==p.Home||!Willing(p,Work.Return)||p.Cargo.Count>0||
            AccompanyFamily(p)||InCampaign(p)||p.TaskMine>=0)return false;
-        double shelter=Residence(p)!=null?1:p.Cave==p.Home?(6+Caves[p.Cave].Level)/10d:0;
+        double shelter=Residence(p)!=null?1:p.Cave==p.Home?Caves[p.Cave].Efficiency:0;
         if(shelter<=0)return false;
         int bill=HousingBill(p);
         bool expand=bill>0&&p.Available>=bill;
@@ -331,7 +333,7 @@ public sealed partial class World {
         var n=p.Temper;
         int housing=HousingPressure(p);
         if(MemberOf(p)==null&&p.LeftSectUntil<=Tick&&Sects.Count>0&&
-            FoundingProject(p)==null&&Chance(JoinWill(p,C("settle")*((p.Goal==2?2.25:1)+housing/65d+
+            !HasFoundingCommitment(p)&&Chance(JoinWill(p,C("settle")*((p.Goal==2?2.25:1)+housing/65d+
                 (housing==100?StonePressure(p,StoneTarget(p))/100d:0))))){
             foreach(var s in Sects.Values){
                 if(s.Leader==0||s.Declining||Area[s.Site]!=Area[p.Site]||Distance(s.Site,p.Site)>Sense(p)||
@@ -360,7 +362,7 @@ public sealed partial class World {
         }
         if(p.Rank>=1&&p.Cave<0&&MemberOf(p)==null&&!Funds.Any(f=>f.Founders.Contains(p.Id))){
             if(TakeCave(p))return false;
-            if(ConsiderFounding(p))return false;
+            if(ConsiderFounding(p))return p.Moving||p.HostingAssembly!=0;
             double settle=C("settle")*(p.Goal switch{1=>.8,3=>1,4=>2.5,_=>1.5})*(1+housing/50d)*(.65+Math.Min(.9,Aura(p.Site)));
             if((p.Available>=100||p.Available>0&&HasCaveListings(Area[p.Site]))&&
                 Chance(PersonalChance(settle,50+.3*(p.Values[2]-50),(2*n.Independence+n.Prudence)/3))){

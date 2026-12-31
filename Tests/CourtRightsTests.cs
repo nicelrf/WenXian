@@ -11,7 +11,8 @@ static class CourtRightsTests {
             if(mountain)m.Manual.Add(new(c-1,c,1,1));
             return new(418,0,rules,new(rules.Default){
                 ["visitors"]=0,["sectChance"]=0,["settle"]=0,["shopChance"]=0,["artisanRate"]=0,
-                ["insight"]=0,["findWear"]=0,["annual"]=5,["courtShare"]=0,["buildMonths"]=120
+                ["insight"]=0,["findWear"]=0,["annual"]=5,["courtShare"]=0,["buildMonths"]=120,
+                ["produceEffort"]=0,["medicineEffort"]=0
             },[m]);
         }
         Actor Person(World w,int cell,int roots=3){
@@ -83,13 +84,15 @@ static class CourtRightsTests {
         }
         {
             var w=Make();var s=Found(w);var disciple=Join(w,s);
-            // Let the chief take the building job. The disciple receives no construction wages.
+            // Isolate the yearly payroll from discretionary construction and pill production.
+            w.Config["expandCost"]=100000;
             StartIndoors(w,disciple);disciple.Act=Work.Calm;w.Config["courtShare"]=20;
             s.Stones=5000;w.Advance(Year-1);
             long before=s.Stones,expense=s.Expense;
-            check(disciple.Stones==0&&s.Distributed==0,"岁末前未领俸");
+            check(s.Distributed==0,"岁末前未领俸");
             Replay(w,1,"岁末发俸");
-            check(s.LastShare==Year&&s.Distributed>0&&disciple.Stones==s.Distributed&&
+            var payroll=s.Accounts.Single(e=>e.Tick==Year&&e.Reason=="岁末发俸");
+            check(s.LastShare==Year&&s.Distributed>0&&payroll.Name==disciple.Name&&-payroll.Change==s.Distributed&&
                 before-s.Stones==s.Distributed&&s.Expense-expense==s.Distributed,
                 $"自然跨年只从本宗公库领俸 {s.Distributed} 枚");
         }
@@ -111,10 +114,12 @@ static class CourtRightsTests {
             Replay(w,Month,"100 people");
         }
         {
-            // Exercise normal paid construction as well as the instant test setup.
+            // Fill the first dorm through real admissions, with plentiful cash for optional buildings too.
             var w=Make();var s=Found(w);s.Stones=10000;w.Config["buildMonths"]=1;
-            while(s.Next!=Hall.Dorm&&w.Tick<3*Year)w.Advance(1);
-            check(s.Next==Hall.Dorm&&s.Count(Hall.Dorm)==1,"court ready to build a second dorm");
+            for(int i=0;i<Building.DormBeds-1;i++)Join(w,s);
+            check(w.NextConstruction(s)==Hall.Alchemy,"one empty bed leaves facilities ahead of expansion");
+            Join(w,s);
+            check(w.NextConstruction(s)==Hall.Dorm&&s.Count(Hall.Dorm)==1,"a full first dorm takes priority over facilities");
             var next=s.Survey(w.Maps[0],Hall.Dorm)!;
             check(FloorIsOpen(w,s,next),"future dorm footprint open before construction");
             Replay(w,Month,"normal dorm expansion");
@@ -122,6 +127,16 @@ static class CourtRightsTests {
             for(int i=0;i<Year&&s.Count(Hall.Dorm)==1;i++)w.Advance(1);
             check(s.Count(Hall.Dorm)==2&&!FloorIsOpen(w,s,next),"new dorm blocks placement on the completion tick");
             Replay(w,Month,"completed dorm");
+        }
+        {
+            var w=Make();var s=Found(w);s.Stones=10000;
+            for(int i=0;i<Building.DormBeds;i++)Join(w,s);
+            // Retain the occupied plots, as after selling the rest of the original grant.
+            s.Land=new();
+            foreach(var b in s.Buildings)s.Land.Add(b.Cell(w.Maps[0],s.Site));
+            check(s.Survey(w.Maps[0],Hall.Dorm)==null,"full dorm with no building site within the remaining holdings");
+            Replay(w,Year,"necessary expansion of the land grant");
+            check(s.SquareRadius==11&&s.Survey(w.Maps[0],Hall.Dorm)!=null,"housing shortage opens one further ring when the yard has no plot");
         }
         {
             var w=Make();w.Config["directSize"]=6;var s=Found(w);
@@ -135,6 +150,7 @@ static class CourtRightsTests {
             s.Stones=2000;w.Tick+=Year;w.CourtPayday(s);
             check(elder.Stones==100&&pupil.Stones==20&&s.Distributed==100+s.Seats*20&&w.Austerity(s),"2000 snapshot pays entire roster, immediately returns to duty");
             long before=s.Stones;w.CourtPayday(s);check(s.Stones==before,"no double pay");
+            while(s.Vacancy(Hall.Dorm)!=null)Join(w,s);
             s.Stones=2000;w.Config["expandCost"]=1950-w.I("buildWage");w.Tick+=Year;w.CourtPayday(s);
             long debt=s.Due.Values.Sum();
             check(s.FixedPaid==50&&debt==w.FixedCost(s)-50,"reserve first, proportional fixed shortfall");

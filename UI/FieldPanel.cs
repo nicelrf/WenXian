@@ -5,6 +5,7 @@ namespace WenXian.Game;
 public partial class Main {
     int fieldSite=-1;
     void OpenField(int tab=0,int site=-1){
+        foundingDetail=null;
         Open(Page.Field);sub=tab==0&&world.Get(selected)==null?1:tab;fieldSite=site;
     }
     static readonly string[] fieldTabs=["修士行止","个人洞府","灵石矿脉","临时集市","筹资与领地","药庐  U","山野妖兽","山野物产"];
@@ -108,7 +109,16 @@ public partial class Main {
                 }
                 Score(288,"修仙压力",needs.Total,"取居所、灵石和寿限三项的平均值。压力大时更看重修炼，少约人出游、入山。");
                 Score(510,"居所压力",needs.Housing,"露宿缺少庇护，打坐也慢。借住可暂缓压力，洞府越好越安心，有宗门床位也能安居。");
-                Score(732,"灵石压力",needs.Stones,world.SavingFor(p)+"\n按尚缺的比例计算，缺钱时更愿探矿、下矿。");
+                string oreView=world.LocalOreDoubt(p) switch{
+                    98=>"多方勘察未见矿脉，转谋生计，偶尔复勘。",
+                    80=>"多处勘察未果，认为此地少矿，减少探矿。",
+                    40=>"几次探矿扑空，开始怀疑此地少矿。",
+                    _=>"山脉外围容易出矿，具体矿口要亲自发现或打听。"};
+                if(p.RidgeSearch is {Ridge:>=0} survey&&survey.Map==location&&survey.Revision==world.Maps[location].Revision&&
+                   !p.Prospects.Values.Any(n=>n.Mouth>=0&&world.Area[n.Mouth]==location&&
+                       world.Maps[location].Connected(world.Cell(p.Site),world.Cell(n.Mouth))))
+                    oreView+="\n已选定山脉，正准备沿山脚逐段勘察。";
+                Score(732,"灵石压力",needs.Stones,world.SavingFor(p)+"\n按尚缺的比例计算。\n"+oreView);
                 Score(954,"寿限压力",needs.Time,"按此地修炼速度，比较修到下一次冲关所需的时间与余寿，预留闭关时间。");
                 y=450;
             }
@@ -124,6 +134,7 @@ public partial class Main {
                     $"本次剩余航程 {left}    {(ore?"赴库":"返岸")}预留 {flight.ReturnSpan*(1-flight.Back(world.Tick)):0.##} 格",flight.Bank,()=>Select(other),"同行者");
             }
             else if(p.Water is {} w)Row("落水求救",$"体力 {w.Stamina:F1}   气血 {w.Health:F1}   响应 {w.Help.Count} 人",p.Site,urgent:true);
+            else if(p.Stranded)Row("孤岛呼救",$"岛上无处落脚，等待修士飞来接应    响应 {p.IslandCalls?.Count??0} 人",p.Site,urgent:true);
             else if(p.InMine>=0)Row(p.Trapped?"矿洞封闭，原地求救":"洞内采矿",$"本次所得 {p.ShiftStones}   本年已采 {p.Worked} 刻   意愿参考 {world.MineBudget(p)} 刻",p.InMine,()=>OpenField(2,p.InMine),urgent:p.Trapped);
             else if(p.Cargo.Count>0){
                 var shipment=p.Cargo[0];
@@ -145,7 +156,7 @@ public partial class Main {
             if(entries.Count==0)Empty("本界还没有洞府。筑基后才可开辟，一级需一百枚灵石。");
             foreach(var c in entries.Skip(index*6).Take(6)){
                 string status=c.Empty?$"无主 · 距降级尚余 {20-c.Decay/1200d:0.#} 空置年":c.Donated>=0?"宗门公产":world.Who(c.Owner)+"  ·  "+(c.Heir==0?"未指定继承人":"留给"+world.Who(c.Heir));
-                Row(c.Level+"级洞府  ·  "+status,$"{world.Place(c.Site)}   灵气 {world.Aura(c.Site):F2}   打坐 {60+10*c.Level}%"+(c.Owner>0?"   道侣、父母、子女可同修":""),c.Site,c.Owner>0?()=>Select(c.Owner):null,"洞主");
+                Row(c.Level+"级洞府  ·  "+status,$"{world.Place(c.Site)}   灵气 {world.Aura(c.Site):F2}   打坐 {100*c.Efficiency:0}%"+(c.Inlaid?"   灵髓聚灵":"")+(c.Owner>0?"   道侣、父母、子女可同修":""),c.Site,c.Owner>0?()=>Select(c.Owner):null,"洞主");
             }
             Pager(entries.Count,6,720,771);return;
         }
@@ -193,8 +204,9 @@ public partial class Main {
             }
             Pager(entries.Count,6,720,771);return;
         }
+        if(foundingDetail is {} detail){FoundingDetail(detail);return;}
         var lines=new List<Action>();
-        foreach(var f in world.Funds.Where(f=>world.Area[f.Site]==current))
+        foreach(var f in world.Funds.Where(f=>world.Area[f.Site]==fieldMap))
             lines.Add(()=>{
                 var leader=world.Get(f.Leader);
                 string stage=f.LandShort>0?$"购地款尚缺 {f.LandShort}":f.Short>0?"筹资中":
@@ -202,9 +214,10 @@ public partial class Main {
                     leader.Site!=f.Site||leader.Moving?(f.RecheckPlot<0?"已另择山门":"待主事归位")+" · "+leader.Action():
                     f.RecheckPlot>0?"上次地基被占 · 待复勘":
                     "主事在场 · 待勘定空地并动工";
-                Row("筹备开宗  ·  "+world.Who(f.Leader)+" 等 "+f.Founders.Count+" 人",
-                    $"已预留 {1000-f.Short} / 1000    {stage}",f.Site,
-                    leader==null?null:()=>Select(leader.Id,true),"看主事");
+                string title=f.PublicCall&&f.Short>0?"建宗募捐大会":"筹备开宗";
+                Row(title+"  ·  "+world.Who(f.Leader),
+                    $"已筹 {World.FoundingCost-f.Short:N0} / {World.FoundingCost:N0}    实收捐款 {f.Received}    {stage}",f.Assembly?.Site??f.Site,
+                    ()=>OpenFoundingDetail(f),"筹资详情");
             });
         foreach(var s in world.Sects.Values.Where(s=>world.Area[s.Site]==current))
             lines.Add(()=>Row(s.Name+"   ·   "+(s.Declining?"衰败":s.Broken?"断路":"山门安定")+"   ·   战力 "+world.SectPower(s).ToString("0.##"),

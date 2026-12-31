@@ -429,6 +429,20 @@ def meet_sleeves(r,t):
     v[6:12]+=sin(pi*t)*np.array([7,18,-4,1,0,6])
     return solve(r,v)
 
+def founding_invite(r,t):
+    # A slight lead of the right wrist, then a joined, asymmetrical grip.
+    # The chest carries both hands through the bow. Heels stay planted.
+    v=poses['Rest'].copy()
+    bow=smooth((t-.28)/.16)*(1-smooth((t-.53)/.17))
+    head=smooth((t-.24)/.19)*(1-smooth((t-.55)/.18))
+    for i in (0,1):
+        up=smooth((t-.028*i)/.228)*(1-smooth((t-.699-.024*(1-i))/.238))
+        target=np.array([10+i,136-6*i+8*bow,-20+7*i-29*bow])
+        sl=slice(3*i,3*i+3)
+        v[sl]=v[sl]*(1-up)+target*up+sin(pi*up)*np.array([24,62,-8])
+    v[6:13]+=np.array([14*bow,22*head,0,0,0,4*bow,.6*head**3])
+    return solve(r,v)
+
 def meet_frames(r):
     yield from (meet_walk(r,k/40,0) for k in range(40))
     for sign in (1,-1):
@@ -436,13 +450,20 @@ def meet_frames(r):
     yield from (meet_fold(r,k/32) for k in range(33))
     yield from (meet_sleeves(r,k/16) for k in range(17))
 
-extra=np.empty((16,188,97,4),'<f4')
-contacts=np.empty((16,188,2,3),'<f4')
+    yield from (founding_invite(r,k/40) for k in range(41))
+
+extra=np.empty((16,229,97,4),'<f4')
+contacts=np.empty((16,229,2,3),'<f4')
 for r in range(16):
     for k,(bones,points) in enumerate(meet_frames(r)):
         extra[r,k]=bones
         contacts[r,k]=points
-    assert k==187
+    assert k==228
+    assert np.allclose(extra[r,188],joints[r,0]) and np.allclose(extra[r,-1],joints[r,0])
+    gap=np.linalg.norm(contacts[r,199:216,0]-contacts[r,199:216,1],axis=1)
+    assert np.max(gap)<26,(r,gap)
+    assert np.allclose(extra[r,188:,11*3+6:11*3+9],extra[r,188,11*3+6:11*3+9])
+    assert np.allclose(extra[r,188:,22*3+6:22*3+9],extra[r,188,22*3+6:22*3+9])
 assert np.isfinite(extra).all() and np.isfinite(contacts).all()
 assert np.max(np.abs(np.linalg.det(extra[:,:,:96,:3].reshape(-1,3,3))-1))<.001
 assert (len(frames)+extra.shape[1])*8<=8192

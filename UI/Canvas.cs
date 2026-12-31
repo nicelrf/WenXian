@@ -66,8 +66,11 @@ public partial class Main
     void Map(){
         pinCount=0;overPin=false;
         var region=terrainBrush?.Draft??world.Maps[current];
+        largeRun?.Mark(0);
         GatherPeople();
+        largeRun?.Mark(1);
         Terrain(region);
+        largeRun?.Mark(2);
         if(world.IsGreatWild(current)&&terrainBrush==null&&!Arena)DrawWildBeds(region);
         if(!Arena)Indicators(region);
         if(view==Page.Game&&world.Get(selected) is {OwnJourney:true} traveler&&world.OnMap(traveler)==current){
@@ -94,7 +97,9 @@ public partial class Main
             DrawCircle(to,3,gold);
             DrawArc(to,10,0,Mathf.Tau,24,new Color("fff6af"),2,true);
         }
+        largeRun?.Mark(3);
         DrawScene();
+        largeRun?.Mark(4);
         if(region.Wild&&!Arena&&terrainBrush==null)
             foreach(var s in world.Sects.Values)if(s.Formation!=null&&world.Area[s.Site]==current)DrawArray(region,s,true);
         if(world.IsGreatWild(current)&&terrainBrush==null&&!Arena)DrawMountainAir();
@@ -204,7 +209,7 @@ public partial class Main
                     T(x+12,y+46,(b==null||b.Beds>0?detail+"   ":"")+"点击查看宗门",15,ink);
                 }
                 if(target is {Site:<0} prop){
-                    string name=prop.MeetProp!=0?"双击查看斗法大会":
+                    string name=prop.MeetProp==3?"点击查看开山募捐大会":prop.MeetProp!=0?"双击查看斗法大会":
                         prop.Mark?.Hint??(prop.Market>=0?"临时集市 · 查看摊主":prop.Ore?.Name??"个人洞府");
                     float x=Math.Min(pointer.X+16,Inspecting?ProfileLeft-240:1190);
                     Frame(x,pointer.Y-39,234,32);T(x+12,pointer.Y-16,name,16,ink,212);

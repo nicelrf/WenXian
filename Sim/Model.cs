@@ -49,6 +49,8 @@ public sealed class Rules
             throw new InvalidDataException("自主采矿意愿须为 0 至 100 的整数百分比");
         if(!ById.TryGetValue("passageRadius",out var passage)||passage.Min!=1||passage.Max!=16||passage.Step!=1)
             throw new InvalidDataException("通路禁停半径须为 1 至 16 的整数格");
+        if(!ById.TryGetValue("idleYears",out var idle)||idle.Min!=1||idle.Max!=10||idle.Step!=1)
+            throw new InvalidDataException("无效等待上限须为 1 至 10 的整数年");
         if(!ById.TryGetValue("stoneFloor",out var floor)||floor.Min!=0||floor.Max!=10000||floor.Step!=1)
             throw new InvalidDataException("随身灵石目标须为 0 至 10000 的整数");
         foreach(string key in new[]{"produceGrowth","produceDuration","produceEffort"})
@@ -299,16 +301,18 @@ public sealed partial class World
         Maps=maps?.Select(m=>m.Copy()).ToArray()??[Region.Generate(seed,0,128,128)];StartMap=start;
         if(greatWild)AppendGreatWild();
         Bearings=Compass.Arrange(seed,HumanMaps,greatWild);
-        BuildAtlas();
+        BuildAtlas(creating:true);
         var origin=Maps[start];
         if(origin.Habitable==0)throw new InvalidDataException("开局地图没有可居住陆地，请修正地貌或另选地图");
         initialPopulation=true;
-        if(Wild)SeedOres();
         if(Mountains!=null){SeedMountainGates();SeedWilds();}
         PrepareMountainLife();
-        for(int i=0;i<size;i++)SpawnAt(start,origin.FindLand(Pick(origin.Cells.Length)));
+        for(int i=0;i<size;i++){
+            int roll=Pick(origin.Cells.Length),ground=ArrivalGround(start,roll);
+            SpawnAt(start,ground<0?origin.FindLand(roll):ground);
+        }
         initialPopulation=false;
-        foreach(var a in People)if(a.TalkWith==0)Decide(a);
+        foreach(var a in People)if(a.TalkWith==0&&!a.Stranded)Decide(a);
         Groups();
         foreach(var a in People)if(OpenShop(a))RefreshOffers(a);
         if(GatesEnabled&&linkMaps&&Maps.Length>1)LinkAtCreation();
@@ -351,47 +355,73 @@ public sealed partial class World
         }
     }
     long groupedAt=-1;
-    int[] previousLocal=[],siteSeen=[];
-    bool[] changedSite=[];
-    int localSeq=-1,localCount=-1,groupNumber;
-    void RemoveLocal(Actor p){
-        if(Local[p.Site].Remove(p)&&localCount>=0&&p.Site<changedSite.Length)changedSite[p.Site]=true;
+    int[] previousLocal=[];
+    ulong[] localEdits=[],firstLocals=[];
+    int localSeq=-1,localCount=-1;
+    void LocalEdited(int i){
+        if(localCount>=0&&i<localCount)localEdits[i>>6]|=1UL<<i;
     }
-    // Rebuild just the changed lists. The first occupant and all other
-    // occupants still follow population order, including after departures.
+    void RemoveLocal(Actor p){
+        if(!Local[p.Site].Remove(p)||localCount<0)return;
+        // Even an immediate return to this site must restore the original
+        // ordering. The snapshot's first occupant is kept until Groups.
+        LocalEdited(p.ActivitySlot);
+    }
+    // Local is sorted by the stable population slot. Maintain its first
+    // occupants as a bit set, so occupied still follows population order.
     void GroupChanges(){
-        if(++groupNumber==int.MaxValue){Array.Clear(siteSeen);groupNumber=1;}
-        for(int i=0;i<rowCount;i++){
-            ref readonly var row=ref rows[i];
-            int next=row.Local?row.Site:-1;
-            int old=previousLocal[i];
-            if(old==next)continue;
-            if(old>=0){Local[old].Clear();changedSite[old]=true;}
-            if(next>=0)changedSite[next]=true;
-            previousLocal[i]=next;
+        void First(int site,bool present){
+            var list=Local[site];
+            if(list.Count==0)return;
+            int i=list[0].ActivitySlot;
+            if(present)firstLocals[i>>6]|=1UL<<i;
+            else firstLocals[i>>6]&=~(1UL<<i);
+        }
+        for(int j=0;j<localEdits.Length;j++){
+            var edits=localEdits[j];localEdits[j]=0;
+            for(;edits!=0;edits&=edits-1){
+                int i=(j<<6)+System.Numerics.BitOperations.TrailingZeroCount(edits);
+                ref readonly var row=ref rows[i];
+                int old=previousLocal[i],next=row.Local?row.Site:-1;
+                if(old==next&&(old<0||Local[old].Contains(row.Person)))continue;
+                firstLocals[j]&=~(1UL<<i);
+                if(old>=0){
+                    Local[old].Remove(row.Person);
+                    First(old,true);
+                }
+                previousLocal[i]=next;
+                if(next<0)continue;
+                First(next,false);
+                var list=Local[next];
+                int at=list.Count;
+                while(at>0&&list[at-1].ActivitySlot>i)at--;
+                list.Insert(at,row.Person);
+                First(next,true);
+            }
         }
         occupied.Clear();
-        for(int i=0;i<rowCount;i++){
-            int site=previousLocal[i];
-            if(site<0)continue;
-            if(siteSeen[site]!=groupNumber){
-                occupied.Add(site);siteSeen[site]=groupNumber;
-                if(changedSite[site])Local[site].Clear();
-            }
-            if(changedSite[site])Local[site].Add(People[i]);
-        }
-        Array.Clear(changedSite);
+        for(int j=0;j<firstLocals.Length;j++)
+            for(ulong bits=firstLocals[j];bits!=0;bits&=bits-1)
+                occupied.Add(previousLocal[(j<<6)+System.Numerics.BitOperations.TrailingZeroCount(bits)]);
     }
     void Groups(bool prepared=false){
         groupedAt=Tick;
         if(prepared&&Wild){
-            if(siteSeen.Length<Local.Count){
-                Array.Resize(ref siteSeen,Local.Count*2);
-                Array.Resize(ref changedSite,siteSeen.Length);
+            if(localSeq==Seq&&localCount==People.Count){
+                int changes=0;
+                foreach(ulong bits in localEdits)changes+=System.Numerics.BitOperations.PopCount(bits);
+                // Mass arrivals can shift an entire crowd at once. Rebuild
+                // linearly instead of inserting thousands of individual seats.
+                if(changes<=Math.Max(32,localCount/8)){GroupChanges();return;}
             }
-            if(localSeq==Seq&&localCount==People.Count){GroupChanges();return;}
             localSeq=Seq;localCount=People.Count;
-            if(previousLocal.Length<localCount)Array.Resize(ref previousLocal,localCount*2);
+            if(previousLocal.Length<localCount){
+                Array.Resize(ref previousLocal,localCount*2);
+                localEdits=new ulong[(previousLocal.Length+63)>>6];
+                firstLocals=new ulong[localEdits.Length];
+            }else{
+                Array.Clear(localEdits);Array.Clear(firstLocals);
+            }
         }else localCount=-1;
         if(!Wild){foreach(var g in Local)g.Clear();}
         else {
@@ -406,7 +436,10 @@ public sealed partial class World
             if(prepared&&Wild)previousLocal[i]=site;
             if(site<0)continue;
             var here=Local[site];
-            if(Wild&&here.Count==0)occupied.Add(site);
+            if(Wild&&here.Count==0){
+                occupied.Add(site);
+                if(prepared)firstLocals[i>>6]|=1UL<<i;
+            }
             here.Add(p);
         }
     }

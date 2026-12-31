@@ -109,6 +109,7 @@ public partial class Main {
         footWidth=dense?19.5f:21.5f*scale;
         footDepth=dense?14f:(FairCounter.Lane-.5f)*scale;
         V centre=new(720,450);
+        if(dotsOnly)return;
         // At atlas scale the entire footprint is below one screen pixel.
         // Pick map dots at their actual positions, without walking the house
         // grid and tree canopy to decide which shoulder a model stands on.

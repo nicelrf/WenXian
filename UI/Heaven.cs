@@ -101,7 +101,7 @@ public partial class Main {
         if(StoneGiftOpen){
             T(x,536,"赐予数量",16,mute);
             GiftQuantity("stones-"+p.Id,stoneDraft,x,550,w,int.MaxValue-p.Stones,"赐灵石",v=>stoneDraft=v,_=>GrantCustomStones(p));
-        }else T(x,548,"点选灵石，自定数量后确认赐予。",17,mute,w);
+        }else T(x,548,p.OreCredit>0?$"待领矿款 {p.OreCredit:N0} 枚，月末有余额空间时自动入账。":"点选灵石，自定数量后确认赐予。",17,mute,w);
         Line(x,609,w,line);
         T(x,646,"随身物品",21,ink,-1,0,true);
         Btn(x,664,136,44,"赐材料  ›",()=>OpenTreasury("材料"),0,17);

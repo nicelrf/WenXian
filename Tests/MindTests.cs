@@ -5,7 +5,8 @@ using static WenXian.Sim.World;
 static class MindTests {
     public static void Run(Rules schema,Action<bool,string> check,string output){
         World Round(World w)=>Storage.Decode(Storage.Encode(w),schema);
-        World New()=>new World(714,0,schema);
+        Region GroundMap()=>Region.Generate(714,0,96,96,pixels:Enumerable.Repeat((byte)Ground.Grass,96*96).ToArray());
+        World New()=>new World(714,0,schema,maps:[GroundMap()]);
         MindFrame Read(World w,Actor p){var f=new MindFrame();w.Observe(p,f);return f;}
         void Reject(Action action,string note){
             try{action();throw new Exception("accepted "+note);}catch(InvalidDataException){check(true,note);}
@@ -35,11 +36,11 @@ static class MindTests {
         w.Attune(a,Talk,1);check(Read(w,a).Priority[talk]==2&&Read(w,b).Priority[talk]==1,"individual override is local");
         // A completed exchange requires the other person to stay available.
         // The case of leaving early is exercised separately by FeedbackTests.
-        b.Until=Year;
+        b.Until=Year;a.ReconsiderRoad=true;
         w.Apply(schema,new(w.Config){["mindCTalk"]=6,["sparRate"]=0});
         w.Advance(Month);
         check(a.Act==Talk&&a.Mind.Recent.Count==1&&a.Mind.Recent[0].Choice==Talk,"higher priority really wins over heavier choices");
-        w.Advance(a.Until-w.Tick);
+        a.ReconsiderRoad=true;w.Advance(a.Until-w.Tick);
         check(a.Act!=Talk&&Read(w,a).Block(Talk)==Inhibit.Cooling&&a.Mind.Ready[talk]==w.Tick+6*Month&&
             a.Mind.Again[talk]==0&&a.Mind.Practice[talk]==1,"cooldown starts on completion and prevents immediate repetition");
         w.Apply(schema,new(w.Config){["mindCTalk"]=0});
@@ -52,6 +53,7 @@ static class MindTests {
         a.Mind.Ready=new long[Mind.Size];a.Mind.Recent[0].Choice=(Work)100;Reject(()=>Round(w),"unknown neuron in history rejected");
         w=New();a=w.SpawnOnLand();
         foreach(var k in Mind.Nodes)w.Attune(a,k,2);
+        a.ReconsiderRoad=true;
         w.Advance(Month);check(a.Act==Rest&&a.Until>w.Tick,"all voluntary actions suppressed yields safe rest");
         a.Scar=a.DarkPath=a.Devil=true;a.Stress=100;w.Advance(Month);
         check(a.Act==Calm&&a.Mind.Recent[0].Priority[(int)Calm]==5,"acute demon overrides inhibition");
@@ -66,16 +68,17 @@ static class MindTests {
         w=New();a=w.SpawnOnLand();b=w.SpawnOnLand();w.SeedHistoricalArt(a);w.Apprentice(a,b,true);
         w.Attune(b,Learn,2);
         check(!Read(w,a).Available(Teach)&&!Read(w,b).Available(Learn),"muted pupil cannot be forced by automatic teaching");
-        w.Attune(b,Learn,0);w.Advance(Month);
+        w.Attune(b,Learn,0);a.ReconsiderRoad=b.ReconsiderRoad=true;w.Advance(Month);
         check(a.Act==Teach&&b.Act==Learn&&b.Mind.Recent[0].Choice==Learn,"teacher and student both record lesson");
         w.Advance(a.Until-w.Tick);
         check(a.Mind.Practice[(int)Teach]==1&&b.Mind.Practice[(int)Learn]==1&&b.Arts.Count==1,"lessons commit once at completion");
-        var crisis=new World(714,0,schema,new(schema.Default){["risk"]=100,["heal"]=12});
+        var crisis=new World(714,0,schema,new(schema.Default){["risk"]=100,["heal"]=12,["messageNear"]=120},[GroundMap()]);
         var faithful=new BirthPlan{NatureIds=[1,6,20]};
         var master=crisis.SpawnOnLand();var pupil=crisis.SpawnOnLand(0,faithful);var other=crisis.SpawnOnLand(0,faithful);
         crisis.Apprentice(master,pupil,true);crisis.Apprentice(master,other,true);
         pupil.Until=other.Until=10000;crisis.Attune(other,Aid,2);
-        crisis.Attune(master,Plea,1);crisis.Send(master,1,false);
+        crisis.Attune(master,Plea,1);
+        check(crisis.Send(master,crisis.Locate(0,48*96+56),false),"travel to a connected site within message range");
         var together=Round(crisis);
         together.Attune(together.Get(other.Id)!,Aid,0);
         together.Advance(master.Until);
@@ -122,17 +125,20 @@ static class MindTests {
         contest.SpawnOnLand().Until=10000; // A listener stays in town if the first actor leaves.
         contest.Apply(schema,new(contest.Config){["mindPTalk"]=4,["mindCTalk"]=8,["sparRate"]=0});
         foreach(var trip in new[]{Away,Wander,Stroll,Visit})contest.Attune(b,trip,2);
-        contest.Attune(a,Talk,2);contest.Advance(Month);
+        contest.Attune(a,Talk,2);a.ReconsiderRoad=b.ReconsiderRoad=true;contest.Advance(Month);
         check(a.Act!=Talk&&b.Act==Talk,"personal suppression beats highest configurable priority");
-        contest.Advance(b.Until-contest.Tick);long ready=b.Mind.Ready[talk];
+        b.ReconsiderRoad=true;contest.Advance(b.Until-contest.Tick);long ready=b.Mind.Ready[talk];
         contest.Attune(b,Talk,1);check(ready>contest.Tick&&Read(contest,b).Block(Talk)==Inhibit.Cooling,
             "personal boost never bypasses an active cooldown");
-        contest.Advance(ready-contest.Tick);
+        check(ready==contest.Tick+8*Month,"talk deadline includes exactly eight months");
+        // Keep the speaker at the meeting place while the timer runs.
+        b.Until=ready+1;contest.Advance(ready-contest.Tick);
         // The initial listener now takes part and can leave after the talk.
         contest.Spawn(b.Site).Until=ready+Year;
-        check(Read(contest,b).Available(Talk),"cooldown clears exactly at its deadline");
+        check(contest.Tick==ready&&Read(contest,b).Wait[talk]==0&&Read(contest,b).Available(Talk),
+            "cooldown clears exactly at its deadline");
         var blocked=new World(44,0,schema,maps:[Region.Generate(44,0,64,64),Region.Generate(44,1,64,64)]);
-        var friend=blocked.Spawn(blocked.LandSpot(1));a=blocked.SpawnOnLand();a.Friend=friend.Id;
+        var friend=blocked.Spawn(blocked.LandSpot(1));a=blocked.SpawnOnLand();a.Friend=friend.Id;friend.PreviouslyMet(a);a.ReconsiderRoad=true;
         blocked.Attune(a,Visit,1);blocked.Advance(Month);
         check(a.Act!=Visit&&a.Mind.Recent[0].Block(Visit)==Inhibit.Road&&a.Mind.Ready[(int)Visit]==0&&a.Mind.Again[(int)Visit]==0,
             "disconnected friend filtered before drawing a destination");

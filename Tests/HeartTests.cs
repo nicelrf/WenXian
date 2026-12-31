@@ -4,8 +4,7 @@ using static WenXian.Sim.World;
 static class HeartTests
 {
     const int W=128,Start=64*W+12,End=Start+100;
-    static Region Plain()=>new(){Name="中州",Height=W,Width=W,Wild=true,
-        Cells=Enumerable.Repeat((byte)Ground.Grass,W*W).ToArray()};
+    static Region Plain(int seed=418)=>Region.Generate(seed,0,W,W,pixels:Enumerable.Repeat((byte)Ground.Grass,W*W).ToArray());
 
     public static void Run(Rules rules,Action<bool,string> check,string output){
         World Round(World w)=>Storage.Decode(Storage.Encode(w),rules);
@@ -61,8 +60,7 @@ static class HeartTests
         walk.Advance(remaining);saved.Advance(remaining);
         check(Storage.Hash(saved)==Storage.Hash(walk)&&!a.Moving&&a.Trips==0&&a.Footpath==null&&walk.Maps[0].CellAt(a.X,a.Y)==Start,
             "return replay and no fictitious trip or injury from a local walk");
-        var maps=new[]{Plain()};
-        walk=new World(418,0,rules,maps:maps);
+        walk=new World(418,0,rules,maps:[Plain()]);
         a=walk.SpawnAt(0,Start);
         int offroad=Start+35*W+16;
         var state=walk.State;
@@ -85,18 +83,28 @@ static class HeartTests
         }
         var calm=new Dictionary<string,double>(rules.Default){["risk"]=0,["short"]=0,["long"]=0,["visit"]=0,
             ["farm"]=1,["stroll"]=200,["radius"]=20};
-        var crowd=new World(418,100,rules,calm,maps);
+        World OpenCrowd(int seed){
+            // A road reconsideration reaches the weighted travel draw before optional field chores.
+            var world=new World(seed,0,rules,calm,[Plain(seed)]);
+            for(int i=0;i<100;i++){
+                var actor=world.SpawnAt(0,(i/10*10+12)*W+i%10*10+12);
+                actor.Until=1;actor.ReconsiderRoad=true;
+            }
+            world.Advance(1);
+            return world;
+        }
+        var crowd=OpenCrowd(418);
         var strolling=crowd.People.Where(p=>p.Act==Work.Stroll).ToList();
         check(strolling.Count>=90&&strolling.Select(p=>p.Footpath![^1]).Distinct().Count()>60&&
             strolling.All(p=>p.Footpath!.All(c=>crowd.Maps[0].Land(c))),"autonomous excursions spread across open terrain");
         calm["stroll"]=0;
-        var quiet=new World(418,100,rules,calm,maps);
+        var quiet=OpenCrowd(418);
         check(!quiet.People.Any(p=>p.WalkingOut),"zero stroll weight suppresses autonomous excursions");
         calm["short"]=100;
-        var travelers=new World(45,100,rules,calm,maps);
+        var travelers=OpenCrowd(45);
         var routes=travelers.People.Where(p=>p.Mode==Way.Field).Select(p=>p.Footpath!).ToList();
         check(routes.Count>60&&routes.Select(c=>string.Join(",",c)).Distinct().Count()>5&&
-            routes.Count(c=>c.Any(cell=>cell/W!=Start/W))>routes.Count/2,"distinct field routes on open land");
+            routes.Count(c=>c.Any(cell=>cell/W!=c[0]/W))>routes.Count/2,"distinct field routes on open land");
         copy=Round(travelers);travelers.Advance(Year*4);copy.Advance(Year*4);
         check(Storage.Hash(copy)==Storage.Hash(travelers),"long trails deterministic with warm and rebuilt caches");
         var natural=new World(418,300,rules,maps:Enumerable.Range(0,3).Select(i=>Region.Generate(418,i,128,128)).ToArray(),linkMaps:true);

@@ -11,6 +11,9 @@ public sealed partial class World {
             if(path!=Discipline.None){w.PlanPath(p,path);w.Promote(p,true);}
             p.Until=100*Year;p.End=200*Year;p.Stones=5000;return p;
         }
+        static string Pair(World w,Actor p,Actor q){
+            p.PreviouslyMet(q);return w.EditTie(p,q,DivineTie.Pair);
+        }
         static void Know(Actor p,SecretArt book)=>(p.Manuals??=new()).Known|=1<<(int)book;
         static bool Give(World w,Actor p,SecretArt id)=>w.GiveTreasure(p,BookOf(id).Key);
         static bool Close(double a,double b)=>Math.Abs(a-b)<1e-6;
@@ -29,7 +32,7 @@ public sealed partial class World {
             var p=Add(w,art switch{Swords or Giant=>Discipline.Body,Marsh or Waves=>Discipline.Spell,WolfGod=>Discipline.Spirit,_=>Discipline.None});
             if(art==Waves)w.Promote(p,true);
             var mate=art==Lovers?Add(w,female:true):null;
-            if(mate!=null)check(w.EditTie(p,mate,DivineTie.Pair)=="","结为道侣后再传卷");
+            if(mate!=null)check(Pair(w,p,mate)=="","结为道侣后再传卷");
             string before=Storage.Hash(w);
             check(w.InstantSecret(p,art)!=""&&Storage.Hash(w)==before,"无卷不能直接学会 "+book.Name);
             check(Give(w,p,art)&&p.Reading(art)!=null,"普通赐卷依然需要研习 "+book.Name);
@@ -137,7 +140,7 @@ public sealed partial class World {
             check(w.Catalogue().Values.Count(t=>t.Category=="秘籍"&&t.GiftOnly)==7,"seven gift-only manuals in the treasury");
             RejectPurchase(w,p,Yin);
             var mate=Add(w,female:true);
-            check(w.EditTie(p,mate,DivineTie.Pair)=="","pair eligible for secret purchase check");
+            check(Pair(w,p,mate)=="","pair eligible for secret purchase check");
             RejectPurchase(w,p,Lovers);
             p.NatureIds=[HeartId("善良")];int slow=w.StudyYears(p,Yin);
             p.NatureIds=[HeartId("邪恶")];int fast=w.StudyYears(p,Yin);
@@ -200,11 +203,12 @@ public sealed partial class World {
             Actor Reader(){
                 var p=Add(w,art switch{Swords or Giant=>Discipline.Body,WolfGod=>Discipline.Spirit,Marsh or Waves=>Discipline.Spell,_=>Discipline.None});
                 if(art==Waves)w.Promote(p,true);
-                if(art==Lovers&&w.EditTie(p,Add(w,female:true),DivineTie.Pair)!="")throw new Exception("manual market spouse");
+                if(art==Lovers&&Pair(w,p,Add(w,female:true))!="")throw new Exception("manual market spouse");
                 return p;
             }
             var seller=Reader();var buyer=Reader();var recipient=Reader();
             seller.Links[recipient.Id]=new(){Like=72,Trust=35};recipient.Links[seller.Id]=new(){Like=72,Trust=35};
+            seller.PreviouslyMet(recipient);
             check(Give(w,seller,art)&&w.OfferedManuals(seller,art)==0&&!w.CanOfferGift(seller,recipient),"reserve sole study copy "+art);
             check(w.GiveTreasure(seller,book.Key,2)&&w.OfferedManuals(seller,art)==2,"post only two surplus volumes "+art);
             var lines=new List<MarketLine>();
@@ -244,6 +248,7 @@ public sealed partial class World {
         {
             var w=Make();var seller=Add(w,Discipline.Body);var buyer=Add(w,Discipline.Spell,16);var unfit=Add(w,Discipline.Body);
             seller.Links[buyer.Id]=new(){Like=72,Trust=35};seller.Links[unfit.Id]=new(){Like=72,Trust=35};
+            seller.PreviouslyMet(buyer);seller.PreviouslyMet(unfit);
             check(Give(w,seller,Marsh)&&w.OfferedManuals(seller,Marsh)==1&&!w.CanOfferGift(seller,unfit)&&w.CanOfferGift(seller,buyer),
                 "seller offers the only unusable volume to a compatible friend");
             var lines=new List<MarketLine>();w.ReadMarket(unfit,lines);
@@ -255,7 +260,7 @@ public sealed partial class World {
         }
         {
             var w=Make();var p=Add(w);var q=Add(w,female:true);
-            check(w.EditTie(p,q,DivineTie.Pair)==""&&Give(w,p,Lovers)&&q.Reading(Lovers)==null,"one couple starts one shared volume");
+            check(Pair(w,p,q)==""&&Give(w,p,Lovers)&&q.Reading(Lovers)==null,"one couple starts one shared volume");
             w.Advance(Year*15);
             check(p.Knows(Lovers)&&!q.Knows(Lovers)&&q.Reading(Lovers)?.Due==30*Year,"hand-off at year 15");
             p.Act=q.Act=Work.Meditate;
@@ -328,7 +333,7 @@ public sealed partial class World {
         }
         {
             var w=Make();var p=Add(w);var q=Add(w,female:true);
-            w.EditTie(p,q,DivineTie.Pair);q.Act=Work.Meditate;
+            Pair(w,p,q);q.Act=Work.Meditate;
             var before=new MindFrame();w.Observe(p,before);
             Know(p,Lovers);Know(q,Lovers);var after=new MindFrame();w.Observe(p,after);
             check(after.Weight[(int)Work.Meditate]>before.Weight[(int)Work.Meditate],"actual meditation decision weight increases with partner");
@@ -450,6 +455,8 @@ public sealed partial class World {
             var w=global::WorldCollisionTests.Field(rules);
             var p=w.SpawnAt(0,mid);
             w.PlanPath(p,Discipline.Body);w.Promote(p,true);Know(p,Giant);w.AutoSecret(p);
+            // Keep the intended journey free until the scheduled departure.
+            p.Until=Year;
             w.InvokeSecret(p,p.X,p.Y,p.X,p.Y);
             w.Advance(95);
             check(w.GuideWalk(p,0,mid+30)==""&&p.Leg is {GiantTicks:5,Flight:0}&&p.Until>w.Tick+10,

@@ -173,7 +173,7 @@ public sealed partial class World {
                     // Mountain visits have their own decision and gate selection.
                     if(map==Area[a.Site]||IsGreatWild(map)||other.Habitable==0)continue;
                     int cell=other.FindLand(Pick(other.Cells.Length));
-                    if(cell>=0&&CanReachByFlight(a,map,cell))return Locate(map,cell);
+                    if(cell>=0&&OutingGround(a,map,cell)&&CanReachByFlight(a,map,cell))return Locate(map,cell);
                 }
             }
         }
@@ -183,7 +183,7 @@ public sealed partial class World {
                 if(info.Qi<=Aura(a.Site)*1.02)break;
                 // A companion can tell us how rich our current clearing used to be.
                 // That older reading cannot be a new destination.
-                if(info.Map!=Area[a.Site]||info.Cell==origin)continue;
+                if(info.Map!=Area[a.Site]||info.Cell==origin||!OutingGround(a,info.Map,info.Cell))continue;
                 if(m.Connected(origin,info.Cell)||LocalFlight(a)&&Barrier(a,info.Cell).Error=="")return Locate(info.Map,info.Cell);
             }
         }
@@ -192,7 +192,7 @@ public sealed partial class World {
             int x=origin%m.Width+Pick(2*radius+1)-radius,y=origin/m.Width+Pick(2*radius+1)-radius;
             if((uint)x>=m.Width||(uint)y>=m.Height)continue;
             int k=y*m.Width+x;
-            if(k!=origin&&(m.Land(k)||m.Cells[k]==3&&LocalFlight(a))&&(m.Connected(origin,k)||LocalFlight(a)&&Barrier(a,k).Error==""))return Locate(Area[a.Site],k);
+            if(k!=origin&&OutingGround(a,Area[a.Site],k)&&(m.Connected(origin,k)||LocalFlight(a)&&Barrier(a,k).Error==""))return Locate(Area[a.Site],k);
         }
         return -1;
     }

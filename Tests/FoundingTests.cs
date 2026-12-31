@@ -15,7 +15,9 @@ public sealed partial class World {
         var quiet=Candidate(world,k+80,0);
         check(!world.ConsiderFounding(quiet)&&quiet.Stones==1000&&world.Funds.Count==0,"有钱但无开宗动机，不立宗也不筹款");
         var teacher=Candidate(world,k);
-        check(world.ConsiderFounding(teacher)&&world.Sects.Count==1&&teacher.Stones==0,"首宗有志、有资、本人到场才开宗");
+        check(world.ConsiderFounding(teacher)&&world.Funds is [{PublicCall:true}]&&teacher.Reserved==0&&teacher.Stones==1000,"富裕发起人仍公开办会");
+        var first=world.Funds.Single();
+        check(world.PackAssembly(first,teacher)&&world.CompleteFund(first)&&world.Sects.Count==1&&teacher.Stones==0,"首宗收摊补款，本人到场才开宗");
         check(!world.FoundingRoom(0,k+63)&&world.FoundingRoom(0,k+64)&&world.FoundingRoom(1,k),"同界六十三格拒绝，六十四格允许，异界互不占位");
         check(!world.FoundingRoom(0,k+45+45*w)&&world.FoundingRoom(0,k+46+46*w),"按欧氏距离判断斜角");
         var next=Candidate(world,k+40);
@@ -29,8 +31,8 @@ public sealed partial class World {
         int far=k+140;
         world.Remember(pioneer,new(0,far,1,world.Tick));
         check(world.ChooseCourtSite(pioneer)==world.Locate(0,far),"已探明的安全远址优先于近邻");
-        check(world.ConsiderFounding(pioneer)&&world.Funds is [{Autonomous:true,Short:0}]&&
-            world.Sects.Count==1&&pioneer.Reserved==1000&&pioneer.Stones==1000,"远址先预留资金，不隔空建宗");
+        check(world.ConsiderFounding(pioneer)&&world.Funds is [{Autonomous:true,Short:1000}]&&
+            world.Sects.Count==1&&pioneer.Reserved==0&&pioneer.Stones==1000,"远址先办会，不隔空建宗");
         var fund=world.Funds.Single();
         check(!world.FoundingRoom(0,far+63)&&world.FoundingRoom(0,far+64)&&!world.NeedsCourt(0),"筹建中的山门占用间距与本界需求");
         check(!world.CompleteFund(fund),"本人未到不得动工");

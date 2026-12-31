@@ -70,6 +70,7 @@ public sealed partial class World {
             foreach(var wall in CourtWalls(Maps[map],den))yield return wall;
         var m=Maps[map];
         if(!m.Wild)yield break;
+        foreach(var f in Funds)if(f.Assembly is {Open:true} a&&Area[a.Site]==map)yield return AssemblyBase(a.Site);
         if(MeetAt(map) is {Site:>=0} venue&&ValidSite(venue.Site)&&Area[venue.Site]==map)
             yield return MeetStele(m,Cell(venue.Site));
         foreach(var c in Caves.Values){

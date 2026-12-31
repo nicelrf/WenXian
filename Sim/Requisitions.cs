@@ -94,6 +94,10 @@ public sealed partial class World {
             int excess=ExtraStock(p);
             bool hoard=direct&&IdentityRoll(Seed,id,unchecked(73901+(int)(Tick/Month)))%100<Math.Clamp(excess-40,0,95);
             if(p.Rank==0&&MissingPills(p)>0&&s.Pills>0){MovePill(s,p,false);return;}
+            if(AtSect(p,s)&&b.Medicines is {Count:>0} medicine&&RefusedUntil(s,p,"丹药")<=Tick){
+                var dose=medicine.Find(item=>item.Kind>=Medicine.Spring&&NeedsDrug(p,item.Kind));
+                if(dose!=null&&MoveDrug(s,p,dose,false))return;
+            }
             if(p.Rank==3&&p.RootCount+(p.Bag.SkyStones?.Count??0)<5&&b.SkyStones is {Count:>0} gems){
                 MoveSkyStone(s,p,gems[0],false);return;
             }

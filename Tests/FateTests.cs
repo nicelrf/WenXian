@@ -149,7 +149,7 @@ public sealed partial class World {
             }
             var cruel=Weight("残暴");var kind=Weight("仁慈");
             check(cruel>kind,$"同人格换心性，追索与放下权重比 残暴 {cruel:0.00}，仁慈 {kind:0.00}");
-            w.Attune(p,Revenge,2);w.Attune(p,Reconcile,1);p.Until=1;w.Advance(1);
+            w.Attune(p,Revenge,2);w.Attune(p,Reconcile,1);p.ReconsiderRoad=true;p.Until=1;w.Advance(1);
             check(Cases(p).Single().State==Response.Forgiven&&w.Feuds==0&&Same(w),"自主选择放下后不再寻仇");
         }
         {
@@ -214,7 +214,10 @@ public sealed partial class World {
             check(leg.Disability==original&&Same(w),"再次重伤不叠加、不重抽部位");
             check(Reject(w,c=>c.Get(chest.Id)!.Disability=chest.Disability! with{Months=61})&&
                 Reject(w,c=>c.Get(leg.Id)!.Disability=leg.Disability! with{Kind=(LastingInjury)99}),"篡改调养进度或部位拒读");
-            w.Advance(due);
+            w.Advance(due-w.Tick);
+            // Individual care can run a few ticks longer. Never overwrite a pending Heal.
+            for(int i=0;i<Month&&found.Values.Any(q=>q.SevereWound);i++)w.Advance(1);
+            check(found.Values.All(q=>!q.SevereWound),"各自疗伤结束后再安排调养");
             foreach(var p in found.Values){
                 if(p.Moving&&!w.HaltOnRoad(p))throw new Exception("调养前无法就地停步");
                 w.Set(p,Rest,3*Year,"原地调养");

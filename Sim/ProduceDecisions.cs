@@ -42,7 +42,7 @@ public sealed partial class World {
         return notes.Count>0?string.Join("，",notes):"暂无缺料";
     }
     bool BuyNearbySupply(Actor p,int i,int reserved){
-        if(!desks.TryGetValue(p.Site,out var desk)||desk.Prices.Supplies[i]<=0||IsPossessed(p))return false;
+        if(!desks.TryGetValue(MarketOf(p),out var desk)||desk.Prices.Supplies[i]<=0||IsPossessed(p))return false;
         int price=desk.Prices.Quote(Exchange.FirstSupply+i,I(supplyPrices[i]));
         if(p.Available-reserved<price)return false;
         var offer=OfferFor(Catalogue()[SupplyKey(i)]);

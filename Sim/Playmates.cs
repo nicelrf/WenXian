@@ -111,22 +111,23 @@ public sealed partial class World {
         // Grant the encounter only after both have reached the meeting point.
         foreach(var p in People)if(p.Playmate>p.Id&&Get(p.Playmate) is {} q){
             if(!CanMeetNearby(p,q)){EndPastime(p);continue;}
-            MeetChild(p,q);MeetChild(q,p);
+            MeetChild(p,q);
         }
     }
     void MeetChild(Actor p,Actor q){
-        if(!p.KnowsPerson(q.Id)){
-            if(!Converse(p,q))return;
-            FactOf(p,Deed.Meet,"与"+q.Name+"互通姓名",q.Id,personal:true);
-            FactOf(q,Deed.Meet,"与"+p.Name+"互通姓名",p.Id,personal:true);
-        }
+        bool introduced=!p.KnowsPerson(q.Id);
+        if(introduced&&!Converse(p,q)){EndPastime(p);return;}
+        RecordChildMeeting(p,q,introduced);
+        RecordChildMeeting(q,p,introduced);
+    }
+    void RecordChildMeeting(Actor p,Actor q,bool introduced){
         var bond=Link(p,q);
         if(bond.ChildhoodMeetings>=FriendsAfter)return;
         bond.ChildhoodMeetings++;
         bond.Like=Math.Min(100,bond.Like+5);bond.Trust=Math.Min(100,bond.Trust+3);
         bool game=p.Pastime==Pastime.Play;
         if(bond.ChildhoodMeetings==1){
-            FactOf(p,Deed.Meet,"在"+Place(p.Site)+"与"+q.Name+(game?"一道踢毽子":"闲聊山中见闻"),q.Id,personal:true);
+            FactOf(p,Deed.Meet,"在"+Place(p.Site)+"与"+q.Name+(introduced?"互通姓名，":"")+(game?"一道踢毽子":"闲聊山中见闻"),q.Id,personal:true);
             Think(p,game?q.Name+"教我用脚背接住毽子，果然能多踢两下。":q.Name+"说，山那边的云上住着仙人。");
         }else if(bond.ChildhoodMeetings==FriendsAfter){
             FactOf(p,Deed.Ally,"与"+q.Name+"结为儿时好友",q.Id,personal:true,tag:FactTag.ChildhoodFriend);

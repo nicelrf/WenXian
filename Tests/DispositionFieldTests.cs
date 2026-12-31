@@ -57,7 +57,8 @@ public sealed partial class World {
 
         // Same lesson and participants. An actual crisis interrupts one
         // branch. The other must wait for the last tick to count as teaching.
-        var school=new World(710,0,rules,new(rules.Default){["insight"]=0,["risk"]=0});
+        var lessonGround=Region.Generate(710,0,64,64,pixels:Enumerable.Repeat((byte)Ground.Grass,64*64).ToArray());
+        var school=new World(710,0,rules,new(rules.Default){["insight"]=0,["risk"]=0},[lessonGround]);
         var master=school.SpawnOnLand(0,new BirthPlan{Values=Enumerable.Repeat(100,8).ToArray()});
         var pupil=school.SpawnOnLand();
         check(school.SeedHistoricalArt(master)&&school.Apprentice(master,pupil,true)&&school.BeginLesson(master,pupil,0),

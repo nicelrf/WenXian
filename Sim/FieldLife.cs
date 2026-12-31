@@ -4,9 +4,11 @@ using System.Runtime.CompilerServices;
 namespace WenXian.Sim;
 
 public readonly record struct Sighting(int Map,int Cell,double Qi,long Seen);
-public record MineNews(int Site,int Mouth,int Grade,int Owner,long Seen,int[] Flags);
+public record MineNews(int Site,int Mouth,int Grade,int Owner,long Seen,int[] Flags,long Revision=0);
 public record FieldLetter(int To,long Due,Sighting? Land=null,MineNews? Mine=null,int Report=-1,int Market=-1,int Inviter=0,ProduceNews? Produce=null,
-    int From=0,bool InPerson=false,int Obituary=0,int Bulletin=0,bool Relay=true);
+    int From=0,bool InPerson=false,int Obituary=0,int Bulletin=0,bool Relay=true,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] OreSurvey? Survey=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] long Assembly=0);
 public sealed partial class Actor {
     public bool Settled,Hidden;
     public SightContacts Pierced=new();
@@ -19,12 +21,12 @@ public sealed partial class Actor {
     public Dictionary<int,MineNews> Prospects=[];
     public int Reserved;
     [JsonIgnore] public int Available=>Stones-Reserved;
-    [JsonIgnore] public bool BusyField=>Pilot!=null||MeetWaiting||MeetWatching||Furnace!=null||ProduceWork!=null||Act==Work.Construct&&Target<0||InRealm||QueueMine>=0||InMine>=0||BuildingUntil>0||Water!=null||Rescuing!=0||Rescue!=null;
-    [JsonIgnore] public string FieldAction=>ProduceWork is {} job?World.ProduceTypes[(int)job.Kind].Action:ProduceTrip!=null?"前往取材":
-        Pilot!=null?World.WayName(Mode):MeetWaiting?"大会候场":MeetWatching?"驻足观战":Furnace!=null?"炼丹":HerbTrip!=null?"采药":InRealm?"秘境历练":Rescuing!=0?"飞行施救":Rescue!=null?"飞行接应中":Water!=null?"落水求救":Trapped?"困在矿洞":InMine>=0?"洞内采矿":
+    [JsonIgnore] public bool BusyField=>Stranded||Pilot!=null||MeetWaiting||MeetWatching||Furnace!=null||ProduceWork!=null||Act==Work.Construct&&Target<0||InRealm||QueueMine>=0||InMine>=0||BuildingUntil>0||Water!=null||Rescuing!=0||Rescue!=null;
+    [JsonIgnore] public string FieldAction=>HostingAssembly!=0?"主持募捐大会":ProduceWork is {} job?World.ProduceTypes[(int)job.Kind].Action:ProduceTrip!=null?"前往取材":
+        Pilot!=null?World.WayName(Mode):MeetWaiting?"大会候场":MeetWatching?"驻足观战":Furnace!=null?"炼丹":HerbTrip!=null?"采药":InRealm?"秘境历练":Rescuing!=0?"飞行施救":Rescue!=null?"飞行接应中":Stranded?"孤岛呼救":Water!=null?"落水求救":Trapped?"困在矿洞":InMine>=0?"洞内采矿":
         Act==Work.Construct?(Target>=0?"前往工地":"营建宗门"):BuildingUntil>0?"开辟洞府":GiftFrom!=null?"宗门送礼":Cargo.Count>0?"运送灵石":QueueMine>=0?"登记矿班":
         Act!=Work.Wander||!Moving?"":TaskMine>=0?"赶赴矿口":Errand switch{
-            FieldErrand.Prospect=>"探矿",FieldErrand.Home=>"寻访居所",FieldErrand.Sell=>"携货交易",FieldErrand.Salvage=>"寻取妖材",_=>""};
+            FieldErrand.Prospect=>"探矿",FieldErrand.Home=>"寻访居所",FieldErrand.Salvage=>"寻取妖材",_=>""};
 }
 public sealed class Fair {
     public int Site,Host;
@@ -70,7 +72,7 @@ public sealed partial class World {
         if(!exists||old.Seen<l.Seen)old=l;
     }
     void LearnMine(Actor p,MineNews n){
-        if(!p.Prospects.TryGetValue(n.Site,out var old)||old.Seen<n.Seen||old.Seen==n.Seen&&!SameMine(old,n))p.Prospects[n.Site]=n;
+        if(!p.Prospects.TryGetValue(n.Site,out var old)||NewerMineNews(n,old))p.Prospects[n.Site]=n;
     }
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     void ObserveField(Actor p,bool monthly=false,bool privateOnly=false){
@@ -98,11 +100,18 @@ public sealed partial class World {
                 Remember(p,keyBase+zone,new(map,k,m.Wild?m.ZoneQi(zone,year):m.Qi(k,Tick),Tick));
             }
         }
+        // A vanished peak is only disproved by revisiting its location.
+        // Old reports held by people elsewhere do not update remotely.
+        if(m.Revision>0&&p.Prospects.Count>0){
+            foreach(var known in p.Prospects.Values)
+                if(Area[known.Site]==map&&m.DistanceSquared(c,Cell(known.Site))<=radius&&!Mines.ContainsKey(known.Site))
+                    p.Prospects.Remove(known.Site);
+        }
         foreach(var spot in MineCandidates(map,x,y,r)){
             int dx=x-spot.X,dy=y-spot.Y;
             if(dx*dx+dy*dy>radius)continue;
             var mine=spot.Ore;
-            var note=new MineNews(mine.Site,mine.Mouth,mine.Grade,mine.Manager,Tick,[..mine.Flags]);
+            var note=MineObservation(mine);
             LearnMine(p,note);
             if(!privateOnly&&MemberOf(p) is {} sect)ReportMine(p,sect,note);
         }
@@ -125,7 +134,7 @@ public sealed partial class World {
     }
     void ShareField(Actor p,Actor q,bool here){
         if(!KnownGuest(p,q)||here&&!InConversation(p,q)||Solitary(p)||Solitary(q))return;
-        if(here)ExchangeHerbNews(p,q);
+        if(here){ExchangeHerbNews(p,q);DiscussSurveys(p,q);}
         if(!WillTell(p,q)||!here&&!CanMessage(p,q.Site))return;
         var letter=FieldReport(p,q,here);
         if(here)ReadField(letter);else FieldMail.Add(letter);
@@ -137,7 +146,7 @@ public sealed partial class World {
         Sighting? sight=null;
         foreach(var o in p.Sights.Values)if(sight==null||o.Qi>sight.Value.Qi)sight=o;
         var f=Fairs.Find(f=>f.Informed.Contains(p.Id));
-        return new(q.Id,here?Tick:Tick+HelpDelay(p,q),sight,news,Market:f?.Site??-1,Produce:ShareProduce(p,q),From:p.Id,InPerson:here);
+        return new(q.Id,here?Tick:Tick+HelpDelay(p,q),sight,news,Market:f?.Site??-1,Produce:ShareProduce(p,q),From:p.Id,InPerson:here,Survey:SurveyLetter(p,q),Assembly:AssemblyReport(p,q));
     }
     void ReadField(FieldLetter l){
         if(l.Report>=0){
@@ -157,6 +166,7 @@ public sealed partial class World {
             if(p.KnowsPerson(l.From)&&Past.TryGetValue(l.Obituary,out var lost))LearnDeath(p,lost,l.From,"传讯告知");
             return;
         }
+        if(l.Assembly>0)ReadAssemblyReport(p,l);
         if(l.From>0&&KnownId(l.From)&&l.From!=p.Id){
             string report="";
             if(l.Land is {} land&&!p.Sights.ContainsKey(((long)land.Map<<32)+Maps[land.Map].Zone(land.Cell)))
@@ -172,6 +182,7 @@ public sealed partial class World {
         }
         if(l.Land is {} spot)Remember(p,spot);
         if(l.Mine!=null)LearnMine(p,l.Mine);
+        if(l.Survey is {} note)LearnSurvey(p,note,l.From,l.InPerson);
         if(l.Produce is {} produceTip)RememberProduce(p,produceTip);
         if(l.Market>=0&&Fairs.Find(f=>f.Site==l.Market) is {} f){
             if(l.Inviter!=0&&(f.Host!=l.Inviter||Solitary(p)))return;
@@ -184,7 +195,7 @@ public sealed partial class World {
         }
     }
     bool Go(Actor p,int dest,string why,JourneyPurpose purpose=JourneyPurpose.Routine){
-        if(dest==p.Site||!Free(p)||p.Plan!=null||Next(p,dest)<0)return false;
+        if(dest==p.Site||!Free(p)||p.Plan!=null||purpose==JourneyPurpose.Routine&&AvoidRoad(p,dest)||Next(p,dest)<0)return false;
         p.Journey=2;p.Focus=dest;Travel(p,dest,Work.Wander,why,true,purpose);
         return p.Moving;
     }
@@ -236,6 +247,7 @@ public sealed partial class World {
         if(forced&&p.Cargo.Count==0&&FieldDuty(duty!,p))return true;
         bool assigned=p.TaskMine>=0;
         if(!forced&&assigned&&HandleMineIntent(p))return true;
+        if(!forced&&!assigned&&AssemblyChoice(p))return true;
         if(!forced&&p.Demon>0&&I("mindPMalice")==4&&Willing(p,Work.Malice))return false;
         // A named grievance can be acted on while the two parties are
         // together. Preserve that choice before optional earning trips.
@@ -244,6 +256,8 @@ public sealed partial class World {
                 (d.Master==0||p.KnowsDeath(d.Master))&&Get(d.Target) is {} rival&&InConversation(p,rival))return false;
         if(p.Rank==0&&Willing(p,Work.Retreat)&&CanAffordPills(p)&&RefiningBlock(p)=="")return false;
         if(p.Rank<4&&p.Xp>=Need(p)&&p.Retry<=Tick)return false;
+        if(!forced&&!assigned&&p.Appointment==null&&ConsiderCrossing(p))return true;
+        if(!forced&&p.Cargo.Count==0&&p.Appointment==null&&LeaveIslet(p))return true;
         foreach(var f in Funds)if(f.Leader==p.Id&&f.Short==0&&f.LandShort==0){
             if(p.Site==f.Site&&CompleteFund(f))return false;
             if(p.Site!=f.Site&&p.Id==f.Leader&&Go(p,f.Site,"赴开宗之约"))return true;
@@ -258,7 +272,8 @@ public sealed partial class World {
         bool shortfall=p.Available<StoneTarget(p);
         if(!forced&&!assigned&&HandleMineIntent(p,allowSurvey:false))return true;
         if(!forced&&shortfall&&!InCampaign(p)){
-            if(SeekCustomer(p))return true;
+            // Direct consignment doesn't consume a trip or the rest of this decision.
+            if(!p.Withhold)RefreshOffers(p);
             if(SeekPlunder(p))return true;
             if(Mountains!=null&&WildChoice(p))return true;
             bool scout=p.MineRetryAt<=Tick&&duty==null;
@@ -323,11 +338,30 @@ public sealed partial class World {
     static readonly ParallelOptions fieldWorkers=new(){MaxDegreeOfParallelism=4};
     bool IndependentObserver(Actor p)=>p.Guardian==0&&p.Encounter==null&&
         (members.Count==0||!members.ContainsKey(p.Id));
+    // Per-block scratch, reused by the next month's cohort. A worker can
+    // inspect terrain but never see or update another observer's knowledge.
+    sealed class LocalSurvey {
+        internal readonly List<ProduceSpot> Produce=new(16);
+        internal readonly List<HerbSpot> Herbs=new(8);
+    }
+    readonly List<List<LocalSurvey>> surveyBlocks=[];
+    LocalSurvey?[] surveys=[];
     void ObserveRange(int block){
-        int end=Math.Min(People.Count,(block+1)*256);
+        var pool=surveyBlocks[block];
+        int end=Math.Min(People.Count,(block+1)*256),used=0;
         for(int i=block*256;i<end;i++){
             var p=People[i];
-            if(!p.Child&&!p.BusyField&&IndependentObserver(p))ObserveField(p,true,privateOnly:true);
+            surveys[i]=null;
+            if(p.Child||p.BusyField||!IndependentObserver(p))continue;
+            ObserveField(p,true,privateOnly:true);
+            if(p.Id%12!=Tick/Month%12||!Wild||p.CrossingId!=0||p.ObservedPass!=sensePass||p.ObservedCell<0)continue;
+            int map=OnMap(p),cell=p.ObservedCell;
+            if(map<0||!houseMaps.ContainsKey(map)||!Maps[map].HabitatReady(cell,8))continue;
+            if(pool.Count==used)pool.Add(new());
+            var sample=pool[used++];
+            NearbyProduce(map,cell,Math.Min(8,ProduceRange(p)),sample.Produce);
+            NearbyHerbs(map,cell,Math.Min(8,HerbRange(p)),sample.Herbs);
+            surveys[i]=sample;
         }
     }
     void FieldMonth()=>FieldMonth(People.Count-members.Count>=2048&&Environment.ProcessorCount>=4);
@@ -339,12 +373,24 @@ public sealed partial class World {
         bool renew=Tick%Year==Month;
         if(split){
             MapOres(0); // Build the shared read-only mine index on the owner thread.
+            // Refresh existing collision indexes before any worker reads
+            // them. A never-visited map stays on the ordered path.
+            for(int map=0;map<Maps.Length;map++)if(houseMaps.ContainsKey(map))Houses(map);
+            while(surveyBlocks.Count<(People.Count+255)/256)surveyBlocks.Add([]);
+            if(surveys.Length<People.Count)Array.Resize(ref surveys,People.Count);
             Parallel.For(0,(People.Count+255)/256,fieldWorkers,ObserveRange);
         }
-        foreach(var p in People){
+        for(int i=0;i<People.Count;i++){
+            var p=People[i];
             if(p.Child||p.BusyField)continue;
             int map=OnMap(p);if(map<0)continue;
-            if(p.Id%12==Tick/Month%12){NoteLocalProduce(p,map);ObserveLocalHerbs(p);}
+            if(p.Id%12==Tick/Month%12){
+                // Earlier mail can change these memories even on the same tick.
+                if(split&&surveys[i] is {} sample){
+                    RecordLocalProduce(p,map,sample.Produce);
+                    RecordHerbGround(p,map,p.ObservedCell,Math.Min(8,HerbRange(p)),sample.Herbs);
+                }else{NoteLocalProduce(p,map);ObserveLocalHerbs(p);}
+            }
             bool ready=split&&IndependentObserver(p);
             if(ready){
                 if(Fairs.Count>0&&p.ObservedCell>=0)ObserveFairs(p,map,p.ObservedCell,Sense(p));
@@ -622,12 +668,41 @@ public sealed partial class World {
         }
     }
     SightContacts.Location[] sightCells=[];
+    // Positions remain immutable during observation. Each block owns its
+    // output slice and only independent travellers' personal sightings.
+    // All inverse contacts, sect reports and fairs stay on the owner thread.
+    int[] fieldCells=[];
+    ulong[] fieldChecks=[];
+    void PrepareFieldBlock(int block){
+        int end=Math.Min(rowCount,(block+1)*256),watch=(int)(Tick%10);
+        for(int start=block*256;start<end;start+=64){
+            ulong checks=0;
+            int limit=Math.Min(end,start+64);
+            for(int i=start;i<limit;i++){
+                ref readonly var row=ref rows[i];
+                if(row.Child||row.Special){
+                    checks|=1UL<<i;continue;
+                }
+                int c=row.FootCell(this);
+                fieldCells[i]=c;
+                var p=row.Person;
+                if(row.Moving&&row.Id%10==watch){
+                    if(IndependentObserver(p))ObserveField(p,privateOnly:true);
+                    if(Fairs.Count!=0||members.Count!=0)checks|=1UL<<i;
+                }
+                if(row.Building||row.NeedsRescue||c!=row.CheckedCell&&
+                    (p.Pierced.Count!=0||p.Observers.Count!=0))checks|=1UL<<i;
+            }
+            fieldChecks[start>>6]=checks;
+        }
+    }
     void FieldTick(){
         ++sensePass;
         PrepareSightRows();
         int low=Math.Max(0,Seq-12287);
-        bool prepared=false;
+        bool prepared=false,batch=false;
         int Position(Actor a){
+            if(batch&&rows[a.ActivitySlot] is {Special:false,Child:false})return fieldCells[a.ActivitySlot];
             if(a.ObservedPass!=sensePass){a.ObservedPass=sensePass;a.ObservedCell=ActualCell(a);}
             return a.ObservedCell;
         }
@@ -656,14 +731,40 @@ public sealed partial class World {
         bool buildingDue=false,rescueDue=false;
         int watch=(int)(Tick%10);
         SyncActivity();
+        batch=rowCount>=2048&&Environment.ProcessorCount>=4;
+        if(batch){
+            if(fieldCells.Length<rowCount){
+                fieldCells=new int[rows.Length];
+                fieldChecks=new ulong[rows.Length>>6];
+            }
+            MapOres(0);
+            Parallel.For(0,(rowCount+255)/256,fieldWorkers,PrepareFieldBlock);
+        }
+        int word=-1;
+        ulong checks=0;
         for(int i=0;i<rowCount;i++){
+            if(batch){
+                while(checks==0&&++word<fieldChecks.Length)checks=fieldChecks[word];
+                if(checks==0)break;
+                i=(word<<6)+System.Numerics.BitOperations.TrailingZeroCount(checks);
+                if(i>=rowCount)break;
+                checks&=checks-1;
+            }
             ref var row=ref rows[i];
             var p=row.Person;
             if(row.Building&&p.BuildingUntil<=Tick)buildingDue=true;
-            if(row.NeedsRescue&&(p.Water!=null||p.Trapped||p.Rescue?.Store!=null))rescueDue=true;
+            if(row.NeedsRescue&&(p.Stranded||p.Water!=null||p.Trapped||p.Rescue?.Store!=null))rescueDue=true;
             if(row.Child)continue;
-            if(row.Moving&&row.Id%10==watch)ObserveField(p);
-            int cell=row.FootCell(this);
+            bool preparedRow=batch&&!row.Special;
+            int cell=preparedRow?fieldCells[i]:row.FootCell(this);
+            if(row.Moving&&row.Id%10==watch){
+                if(cell>=0&&Funds.Count>0)foreach(var f in Funds){
+                    if(f.Assembly is {Open:true} a&&Area[a.Site]==row.Map&&!p.InRealm&&
+                       Maps[row.Map].DistanceSquared(cell,Cell(a.Site))<=row.Radius*row.Radius)a.Heard.Add(p.Id);
+                }
+                if(!preparedRow||!IndependentObserver(p))ObserveField(p);
+                else if(Fairs.Count!=0&&cell>=0)ObserveFairs(p,row.Map,cell,row.Radius);
+            }
             if(!row.Special&&cell==row.CheckedCell)continue;
             if(p.Pierced.Count==0&&p.Observers.Count==0)continue;
             int map=OnMap(p),r=row.Radius;

@@ -9,7 +9,8 @@ public enum Gesture : byte {
     Learned, Gift, Pills, Scroll, Trade, Tend, Reconcile, Apology, Confront,
     Explore, Introduce, Spar, Rescue, Refuse
 }
-public readonly record struct SocialMoment(Gesture Kind,int Lead,int Peer,long Start,int Duration);
+public readonly record struct SocialMoment(Gesture Kind,int Lead,int Peer,long Start,int Duration,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool AtTent=false);
 
 public sealed partial class Actor {
     [field:JsonInclude,JsonPropertyName("moment"),JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
@@ -56,7 +57,8 @@ public sealed partial class World {
             m.Duration!=MomentLength(m.Kind)||
             m.Lead==m.Peer||Get(p.Id)!=p)return false;
         bool lead=p.Id==m.Lead;
-        return (lead||p.Id==m.Peer)&&Get(lead?m.Peer:m.Lead) is {} q&&q.Moment==m&&p.Site==q.Site&&
+        return (lead||p.Id==m.Peer)&&Get(lead?m.Peer:m.Lead) is {} q&&q.Moment==m&&
+            (m.AtTent?OnMap(p)==OnMap(q)&&(lead?AtFoundingTent(p,q):AtFoundingTent(q,p)):p.Site==q.Site)&&
             CanPerform(p,m.Kind,lead)&&CanPerform(q,m.Kind,!lead);
     }
     void EndMoment(Actor p){
@@ -65,12 +67,12 @@ public sealed partial class World {
         p.Moment=default;
         if(Get(m.Lead==p.Id?m.Peer:m.Lead) is {} q&&q.Moment==m)q.Moment=default;
     }
-    internal void ShowMoment(Gesture kind,Actor lead,Actor peer){
-        if(kind==Gesture.None||lead==peer||lead.Site!=peer.Site||Get(lead.Id)!=lead||Get(peer.Id)!=peer||
+    internal void ShowMoment(Gesture kind,Actor lead,Actor peer,bool atTent=false){
+        if(kind==Gesture.None||lead==peer||!atTent&&lead.Site!=peer.Site||Get(lead.Id)!=lead||Get(peer.Id)!=peer||
             !CanPerform(lead,kind,true)||!CanPerform(peer,kind,false))return;
         bool Busy(Actor p)=>TryMoment(p,out var prior)&&MomentOrder(prior.Kind)>=MomentOrder(kind);
         if(Busy(lead)||Busy(peer))return;
         EndMoment(lead);EndMoment(peer);
-        lead.Moment=peer.Moment=new(kind,lead.Id,peer.Id,Tick,MomentLength(kind));
+        lead.Moment=peer.Moment=new(kind,lead.Id,peer.Id,Tick,MomentLength(kind),atTent);
     }
 }

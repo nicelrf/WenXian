@@ -47,6 +47,12 @@ public partial class Main {
                     CheckTotals();Snapshot("layer");
                     Expect(visible.Any(p=>p.Sign==MapSign.Pine)&&visible.Any(p=>p.Sign==MapSign.Lotus),"forest and ripe herb signs");
                     Expect(visible.Where(p=>p.Sign==MapSign.Lotus).All(p=>p.Herb.Ready(world.Tick)),"no dormant herb signs");
+                    // A small wilderness can legitimately have only isolated
+                    // deposits. Exercise grouping on the generated 1000-cell map.
+                    SwitchMap(3);Smallest();break;
+                case 8:
+                    CheckTotals();
+                    Expect(visible.Any(p=>p.Count>1),"natural ore cluster at overview");
                     pointer=visible.First(p=>p.Count>1).Bounds.GetCenter();break;
                 case 9:Expect(overPin&&hintTitle.Contains("矿群"),"group tooltip");Snapshot("hover");InspectPin(visible.First(p=>p.Count>1));break;
                 case 10:

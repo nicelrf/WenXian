@@ -81,10 +81,11 @@ public partial class Main {
     string BuildStatus(Sect s){
         if(s.Leader==0)return "宗主空缺，暂停营建";
         if(s.SiteWork is {} w)return $"{Sect.Title(w.Plot.Kind)} · {WorkPhase(s,w)}  {w.Percent}%";
-        if(s.WildCourt&&s.Next is {} plan)return $"{Sect.Title(plan)} · {s.BuildWait??"待派工"}";
+        if(s.WildCourt&&world.NextConstruction(s) is {} plan)return $"{Sect.Title(plan)} · {s.BuildWait??"待派工"}";
         if(s.Declining)return "大殿被毁 · 暂停招募与扩张";
         if(s.Broken)return "山路已断 · 等待宗主处置";
-        if(s.Next is not {} k)return "诸院已齐备，弟子房住满后继续扩建";
+        if(s.WildCourt&&world.MissingFacility(s)!=null)return "房舍够用 · 功能建筑待公库有余款";
+        if(world.NextConstruction(s) is not {} k)return "房舍够用 · 按入住需求扩建";
         if(s.Progress>=world.I("buildMonths"))return "等待可用地块或营建资金";
         return $"在建  {Sect.Title(k)}  {s.Progress}/{world.I("buildMonths")} 月";
     }
@@ -102,7 +103,8 @@ public partial class Main {
             if(Hit(169,577,312,42,()=>Select(p.Id)))Fill(169,577,312,42,new Color(jade,.12f));
             T(325,606,$"{world.PositionInSect(p)}  {p.Name}   ›",20,jade,303,1,true);
         }else T(325,606,job.Done==job.Duration?"等候交付":"暂无承建人",17,mute,302,1);
-        T(325,642,$"材料 {job.Materials:N0} 灵石    ·    工期 {job.Duration/World.Month} 月",16,mute,301,1);
+        string materials=job.Timber>0?$"木料 {job.Timber} 根 + {job.Materials:N0} 灵石":$"材料 {job.Materials:N0} 灵石";
+        T(325,642,$"{materials}    ·    工期 {job.Duration/World.Month} 月",16,mute,301,1);
         string fee=p?.Id==s.Leader&&job.Paid==0?"宗主亲建，免工钱":
             $"已付工钱 {job.Paid:N0}  ·  余款 {(job.Funded?job.Remaining:0):N0}";
         T(325,675,fee,16,ink,302,1);

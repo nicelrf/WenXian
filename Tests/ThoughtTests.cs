@@ -92,8 +92,9 @@ static class ThoughtTests {
             senior.History.Count(f=>f.Type==Deed.Grief&&f.Other==youth.Id)==1,
             "a teacher keeps a factual record of losing a pupil");
         var friend=w.SpawnOnLand();
-        senior.Friend=friend.Id;friend.Links[senior.Id]=new Bond{Like=90};senior.Links[friend.Id]=new Bond{Like=90};
-        senior.History.Add(new(++w.Serial,w.Tick,Deed.Ally,0,friend.Id,-1,"与"+friend.Name+"结为挚友"));
+        senior.PreviouslyMet(friend);
+        check(w.EditBond(senior,friend,new(90,40,90,40))==""&&w.IsCloseFriend(senior,friend.Id),
+            "second loss concerns an established mutual friend");
         w.Die(friend,"寿元已尽");
         check(senior.Voice is {Topic:VoiceTopic.LostFriend} farewell&&farewell.Text.Contains(friend.Name)&&
             senior.History.Any(f=>f.Type==Deed.Grief&&f.Other==friend.Id)&&senior.History.Any(f=>f.Type==Deed.Grief&&f.Other==youth.Id),

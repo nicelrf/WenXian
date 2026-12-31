@@ -47,9 +47,15 @@ public partial class Main {
             return;
         }
         if(syncBlocked||submitted==0||!VSyncEnabled||!WindowOnDesktop())return;
-        if(Time.GetTicksUsec()-submitted>=20000)syncSlow++;
+        ulong now=Time.GetTicksUsec();
+        // A 12-18 ms swap can already miss 60 Hz after drawing a large
+        // world. Only count it if the frame also ran past the budget.
+        if(now-submitted>=20000||Engine.MaxFps is 0 or >=60&&now-submitted>=11000&&
+           previousProcessAt!=0&&now-previousProcessAt>=18500)syncSlow++;
         if(++syncSamples<16)return;
-        bool delayed=syncSlow>=8;
+        // A missed present on one frame in four is already visible during
+        // camera movement. An isolated long frame does not switch modes.
+        bool delayed=syncSlow>=4;
         syncSamples=syncSlow=0;
         if(!delayed)return;
         int screen=DisplayServer.WindowGetCurrentScreen();

@@ -54,10 +54,13 @@ public partial class Main {
         return !(Math.Max(a.X,b.X)<ViewLeft-100||Math.Min(a.X,b.X)>ViewRight+100||
                  Math.Max(a.Y,b.Y)<ViewTop-40||Math.Min(a.Y,b.Y)>ViewBottom+200);
     }
-    void ProjectWalker(Actor a,WalkingStep s,double t){
+    V WalkerFoot(WalkingStep s,double t){
         double x=t==1?s.NextX:s.X+(s.NextX-s.X)*t;
         double y=t==1?s.NextY:s.Y+(s.NextY-s.Y)*t;
-        var foot=Screen(x,y);
+        return Screen(x,y);
+    }
+    void ProjectWalker(Actor a,WalkingStep s,double t){
+        var foot=WalkerFoot(s,t);
         if(!VisibleFigure(foot)){
             RememberFringe(a,foot);return;
         }

@@ -112,6 +112,8 @@ public sealed partial class World {
     public string ControlLivelihood(string key){
         if(ControlBlock() is {Length:>0} busy)return busy;
         var p=Get(PossessedId)!;
+        if(key=="开宗"&&p.HostingAssembly!=0&&Funds.Find(f=>f.Assembly?.Host==p.Id) is {} current)
+            return PackAssembly(current,p)?"":"暂不能收摊";
         if(p.Child||!Free(p)||p.Plan!=null||p.TalkWith!=0)return "须成年且手头空闲";
         switch(key){
             case "百工":
@@ -126,6 +128,10 @@ public sealed partial class World {
                 if(!QueueShift(p,mine,true))return "此处暂无采矿资格";
                 break;
             case "交货":
+                if(p.GatherLoad!=null){
+                    if(!ReturnCourtGathering(p))return "库房或交货路线暂不可用";
+                    break;
+                }
                 if(p.Cargo.Count==0)return "没有待送的矿款";
                 if(!DeliverCargo(p,p.Cargo[0]))return "库房或交货路线暂不可用";
                 break;
@@ -139,9 +145,11 @@ public sealed partial class World {
                 if(!Recruit(sect,p)||!Admit(sect,p))return "宗门暂未接纳";
                 break;
             case "开宗":
-                if(Funds.FirstOrDefault(f=>f.Leader==p.Id) is {} fund){
-                    if(!CompleteFund(fund))return "请核对筹资进度及开宗地点";
-                }else if(!FoundSect(p)&&StartFund(p)==null)return "须筑基、无宗门且当地可立山门";
+                if(Funds.Find(f=>f.Founders.Contains(p.Id)) is {} fund){
+                    if(fund.Short>0){
+                        if(!PublishFoundingCall(fund,p))return "须由发起人在有空地时办会";
+                    }else if(fund.Leader!=p.Id||!CompleteFund(fund))return "须当选主事亲赴山门，且地基可建";
+                }else if(ArrangeFounding(p)==null)return "须筑基、无宗门且当地可立山门";
                 break;
             case "探遗":
                 if(shrines.FirstOrDefault(l=>l.Shrine==p.Site&&l.RuinOpen&&CanStudy(p,l)) is {} law){

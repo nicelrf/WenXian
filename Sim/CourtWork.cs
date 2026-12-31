@@ -28,6 +28,8 @@ public sealed partial class World {
             string missing=MissingForge(s.Stock,law,b.Alternative,null);if(missing!="")return missing;
         }
         var goods=Catalogue();long bill=law?.Fee??0;
+        bool makeBrush=!forge&&s.Stock.Brushes==0&&s.Stock.Ore>0&&s.Stock.Hide>0;
+        if(makeBrush)needs[4]=0;
         for(int i=0;i<5;i++){
             int n=needs[i]=(int)Math.Max(0,needs[i]-Supply(s.Stock,i));
             if(n==0)continue;
@@ -40,6 +42,11 @@ public sealed partial class World {
         for(int i=0;i<5;i++)if(needs[i]>0){
             string key=SupplyKey(i);RecordSale(key,OfferFor(goods[key]),needs[i]);
             Supply(s.Stock,i)+=needs[i];AuditSupply(i,needs[i],"宝阁");
+        }
+        if(makeBrush){
+            s.Stock.Ore--;s.Stock.Hide--;s.Stock.Brushes++;
+            AuditSupply(0,-1,"公库制笔");AuditSupply(1,-1,"公库制笔");AuditSupply(4,1,"公库制笔");
+            LogCourt(s.Ledger,p.Name,"用公库玄铁和兽皮各一份，扎成符笔");
         }
         if(law!=null)SpendForge(s.Stock,law,b.Alternative);
         s.Stones-=bill;PostVault(s,-bill,"百工备料",p.Id);

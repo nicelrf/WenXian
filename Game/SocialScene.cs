@@ -162,7 +162,7 @@ public partial class Main {
             int peer=young?a.Playmate:lesson?a.Focus:talk?a.TalkWith:m.Peer;
             if((moment&&id!=m.Lead)||peer==id||!socialFeet.TryGetValue(peer,out var at)||
                world.Get(peer) is not {} b||b.Moving||b.Encounter!=null||b.BusyField||b.Cargo.Count!=0||
-               Distant(b)||formation.ContainsKey(peer)||socialParts.ContainsKey(peer)||a.Site!=b.Site||
+               Distant(b)||formation.ContainsKey(peer)||socialParts.ContainsKey(peer)||a.Site!=b.Site&&!(moment&&m.AtTent)||
                WatchingInside(a)!=WatchingInside(b))continue;
             if(moment){
                 if(!WatchingInside(a)&&!NearEnough(a,v,at,m.Kind==Gesture.Spar?178:132))continue;
@@ -180,7 +180,28 @@ public partial class Main {
             }
         }
         GatherRoadTalk();
+        GatherFoundingInvites();
         GatherWayside();
+    }
+    void GatherFoundingInvites(){
+        if(world.Funds.Count==0)return;
+        foreach(var (v,a,_,_) in agents){
+            if(a.HostingAssembly==0||a.Moving||a.Encounter!=null||a.Act!=Work.Rest||socialParts.ContainsKey(a.Id))continue;
+            float reach=224*zoom,best=reach*reach;
+            V delta=default;
+            int guest=0;
+            foreach(var (foot,b,_,_) in agents){
+                if(b==a||b.Child||b.Encounter!=null||b.AirStep>=0||foot.Y<v.Y-9*zoom||WatchingInside(b))continue;
+                var d=foot-v;
+                float r=d.X*d.X+4*d.Y*d.Y;
+                if(r>=best||!NearEnough(a,v,foot,224))continue;
+                best=r;delta=d;guest=b.Id;
+            }
+            if(guest==0)continue;
+            double t=((FieldTime-a.Since)%42)/42;
+            var pose=AirPose.FoundingInvite(Math.Min(1,t*1.17));
+            socialParts[a.Id]=new(guest,delta,pose,"拱手相邀");
+        }
     }
     string SocialDetail(SocialPart part)=>part.Verb+"  ·  "+world.Who(part.Other);
     string SocialResponse(Actor actor,SocialPart part){

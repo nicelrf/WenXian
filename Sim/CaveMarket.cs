@@ -68,7 +68,7 @@ public sealed partial class World {
             var cave=Caves[site];
             int rebuild=cave.Level*(cave.Level+1)*50;
             if(cave.Ask>Math.Min(p.Available,rebuild))continue;
-            double value=(6+cave.Level)*Aura(site)/(cave.Ask*(1+Distance(p.Site,site)*.08));
+            double value=cave.Efficiency*Aura(site)/(cave.Ask*(1+Distance(p.Site,site)*.08));
             if(value<=bestValue||CavePurchaseBlock(p,Quote(cave))!=""||Next(p,site)<0)continue;
             best=cave;bestValue=value;
         }
