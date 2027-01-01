@@ -10,10 +10,43 @@ namespace WenXian.Sim {
 }
 
 static class NarrowTests {
+    // Ordinary trips may give up after one year, even if the head of the
+    // queue is moving. Check that rule separately from bridge capacity.
+    static void OrdinaryQueue(Rules rules,Action<bool,string> check){
+        var w=Create(rules,64);
+        var goals=w.People.Select(p=>p.Target).ToArray();
+        var from=new long[goals.Length];
+        int arrived=0,expired=0;
+        w.PreviewFirstStep();
+        for(int t=1;t<=4000&&arrived+expired<goals.Length;t++){
+            for(int i=0;i<goals.Length;i++)from[i]=w.People[i].IdleFoot?.From??-1;
+            w.Advance(1);
+            for(int i=0;i<goals.Length;i++){
+                var p=w.People[i];
+                if(goals[i]<0||p.Moving&&p.Target==goals[i])continue;
+                if(!p.Moving&&p.Act==Work.Rest&&p.Site==goals[i])arrived++;
+                else if(from[i]>=0&&t==from[i]+World.Year+1&&p.History.Any(f=>f.Type==Deed.Blocked&&f.Tick==t))
+                    expired++;
+                else throw new Exception($"意外丢失原行程 t={t} id={p.Id} from={from[i]}");
+                goals[i]=-1;
+                if(!p.Moving)p.Until=t+4001;
+            }
+            if(t==World.Year)check(expired==0,"满一年仍未超过普通行程的等待上限");
+            if(t==World.Year+1)check(expired==10,"第一批 10 人按个人停步时间放弃受阻的路线");
+        }
+        check(arrived==47&&expired==17,"单格窄桥普通行程 47 人到达，17 人先后超时");
+    }
+    // Capacity probes require everyone to stay on task, some for more
+    // than ten years. Use the existing order to reach an assigned bank.
+    // It follows the same ground trail and has no ordinary idle deadline.
+    internal static void AssignBanks(World w){
+        foreach(var p in w.People)p.RescueBank=p.Target;
+    }
     internal static void Regression(Rules rules,Action<bool,string> check){
-        Run(rules,64,4000,7,4000,64,166,false);
+        OrdinaryQueue(rules,check);
+        Run(rules,64,4000,7,4000,64,166,false,assigned:true);
         check(true,"one-cell bottleneck keeps queued journeys, exact occupied feet and saved continuation");
-        Run(rules,256,2500,100,2500,256,719,true);
+        Run(rules,256,2500,100,2500,256,719,true,assigned:true);
         check(true,"crowded far bank, 256 distinct destinations reached without displacing anyone");
         var w=Create(rules,16);
         var post=w.SpawnAt(0,Row*Size+128);
@@ -24,9 +57,10 @@ static class NarrowTests {
         var clear=w.MotionAt(post);
         check(!w.InPassage(0,clear.X,clear.Y),"idle guard clears the natural bridge and both approaches");
     }
-    public static void Run(Rules rules,int count,int ticks,int pace10,int report,int require,int save,bool packed){
+    public static void Run(Rules rules,int count,int ticks,int pace10,int report,int require,int save,bool packed,bool assigned=false){
         var clock=Stopwatch.StartNew();
         var w=Create(rules,count,pace10*.1,packed);
+        if(assigned)AssignBanks(w);
         var goals=w.People.Select(p=>p.Target).ToArray();
         var m=w.Maps[0];
         var sweep=new NarrowSweep(count);

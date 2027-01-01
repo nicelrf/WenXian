@@ -110,6 +110,7 @@ public sealed partial class World {
            (long)Math.Min(I("ransom"),mark.Available)+a.Available<people.Count-1){
             Fail("人手或酬劳不足，放弃围攻"+mark.Name);return;
         }
+        TraceParty(o,"engaged","");
         Outings.Remove(o);
         foreach(var p in people){
             p.Party=null;

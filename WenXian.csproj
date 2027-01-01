@@ -5,19 +5,26 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <InvariantGlobalization>false</InvariantGlobalization>
-    <!-- Avoid upgrading hot loops mid-frame on the exported game. -->
-    <TieredCompilation Condition="'$(Configuration)' == 'ExportRelease'">false</TieredCompilation>
+    <TieredCompilation Condition="'$(Configuration)' == 'ExportRelease'">true</TieredCompilation>
+    <TieredPGO Condition="'$(Configuration)' == 'ExportRelease'">true</TieredPGO>
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <!-- Parallel collection in the standalone game. Keep a fixed upper bound
        on heap count even on machines with many logical processors. -->
   <ItemGroup Condition="'$(Configuration)' == 'ExportRelease'">
+    <!-- A monthly pass is already thousands of calls. Begin profiling
+         immediately so hot loops can be optimized while the game runs. -->
+    <RuntimeHostConfigurationOption Include="System.Runtime.TieredCompilation.CallCountingDelayMs" Value="0" />
+    <RuntimeHostConfigurationOption Include="System.Runtime.TieredCompilation.CallCountThreshold" Value="3" />
     <RuntimeHostConfigurationOption Include="System.GC.Server" Value="true" />
     <RuntimeHostConfigurationOption Include="System.GC.HeapCount" Value="4" />
     <RuntimeHostConfigurationOption Include="System.GC.NoAffinitize" Value="true" />
     <RuntimeHostConfigurationOption Include="System.GC.DynamicAdaptationMode" Value="0" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Play and editor share Godot's Debug path. Recompile when switching
+         modes even if no source file changed between launches. -->
+    <CoreCompileCache Include="Optimize=$(Optimize)" />
     <Compile Remove="Tests/**" />
     <!-- Keep the unfinished portrait renderer and its probes out of both test builds. -->
     <Compile Remove="Game/Portrait*.cs;UI/Portrait.cs" />

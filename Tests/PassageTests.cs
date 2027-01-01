@@ -1,7 +1,128 @@
 namespace WenXian.Sim;
 
 public sealed partial class World {
+    sealed partial class FootTraffic {
+        internal void CheckPostBoundary(Actor p,Action<bool,string> check){
+            width=19.55;depth=15.05;
+            Reserve(1);
+            people[0]=new(){Person=p,Map=0,X=-257,Y=255};
+            Insert(0);MarkPost(in people[0]);
+            check(!Free(0,-253,257,true)&&!Free(0,-253,257,true,bodyOnly:true),
+                "跨过负坐标和正坐标的分区边界仍能撞到固定人物");
+            check(Free(0,-237,257,true)&&Free(1,-253,257,true),
+                "同区仍按真实距离避让，异界同一位置互不阻挡");
+        }
+    }
+    static void CheckRestingTraffic(Rules rules,Action<bool,string> check){
+        const int side=128,cell=side*32+32;
+        var maps=Enumerable.Range(0,2).Select(id=>Region.Generate(418,id,side,side,
+            pixels:Enumerable.Repeat((byte)Ground.Grass,side*side).ToArray())).ToArray();
+        var w=new World(418,0,rules,maps:maps);
+        var sitter=w.SpawnAt(0,cell);sitter.Act=Work.Meditate;sitter.Until=Year;
+        var host=w.SpawnAt(1,cell);host.Until=Year;
+        new FootTraffic().CheckPostBoundary(sitter,check);
+        void Plan(){w.Tick++;w.PlanWalks();}
+        void Build(int site){
+            w.Caves.Add(site,new(){Site=site,Owner=host.Id});
+            w.Maps[w.Area[site]].OccupiedPlots.Add(w.Cell(site));
+            w.StructureChanged(w.Area[site],addedHomes:1);
+        }
+        void Remove(int site){
+            w.Caves.Remove(site);
+            w.Maps[w.Area[site]].OccupiedPlots.Remove(w.Cell(site));
+            w.StructureChanged(w.Area[site],addedHomes:-1);
+        }
+        Plan();Plan();
+        var step=sitter.Step!;var lanes=w.Passages(0);var trees=w.Trees(0);var houses=w.Houses(0);
+        var other=w.Passages(1);
+        check(step.CheckedPassage==lanes&&w.CommittedFoot(0,out int map,out bool local)==step&&map==0&&local,
+            "静止打坐者有可复用的室外落脚点");
+        int before=w.ConstructionRevision;
+        Build(host.Site);Plan();
+        check(!w.NeedsFootProtection(0,before)&&w.NeedsFootProtection(1,before),
+            "洞府所在地图重新保护脚下地面，其他地图跳过整图复查");
+        check(w.Trees(0)==trees&&w.Houses(0)==houses&&w.Passages(0)==lanes&&w.Passages(1)!=other&&
+            host.Step==null&&sitter.Step==step&&step.Start==w.Tick&&step.CheckedPassage==lanes,
+            "异界开辟洞府只刷新当地索引，室内外分别处理");
+        w.Tick++;
+        check(!w.walking.ClearWalkers(w,0,step.X-60,step.Y,step.X+60,step.Y,null),
+            "高速横穿两端都在身外，途中仍撞到静止修士");
+        w.PlanWalks();
+        sitter.Act=Work.Rest;
+        check(w.CommittedFoot(0,out _,out _)==null,"活动变化后画面不得读旧位置索引");
+        Plan();
+        check(step.CheckedPassage==null,"改变行为后重验落脚和通道");
+        Plan();
+        check(step.CheckedPassage==lanes,"稳定后再次复用通行判断");
+        before=w.ConstructionRevision;
+        Remove(host.Site);
+        w.FamilyOf(sitter).Mate=host.Id;w.FamilyOf(host).Mate=sitter.Id;
+        Build(sitter.Site);Plan();
+        check(w.NeedsFootProtection(0,before)&&w.NeedsFootProtection(1,before),
+            "同刻在两处建拆均触发当地保护");
+        check(sitter.Step==null&&w.IndoorAt(sitter)?.Site==sitter.Site,"亲属在原地建成洞府后转为室内落座");
+        Remove(sitter.Site);Plan();Plan();
+        check(sitter.Step?.CheckedPassage==w.Passages(0)&&w.IndoorAt(sitter)==null,"拆除后重新占用室外落脚点");
+        int nearby=w.Locate(0,cell+3);
+        Build(nearby);Plan();
+        check(w.SteppingAside(sitter)&&w.OnPassage(sitter),"附近新入口使原先的静止位置失效并触发让路");
+        before=w.ConstructionRevision++;
+        check(w.NeedsFootProtection(0,before)&&w.NeedsFootProtection(1,before),
+            "无法定位地图的世界编辑仍对所有地图复查");
+    }
+    static void CheckCaveCrowd(Rules rules,Action<bool,string> check,bool atMonth){
+        // Exercise the worker path. Everyone has a settled, cached foot
+        // before the new door turns the gathering place into a passage.
+        const int n=128,center=64*n+64;
+        var land=Region.Generate(418,0,n,n,pixels:Enumerable.Repeat((byte)Ground.Grass,n*n).ToArray());
+        var w=new World(418,0,rules,new(rules.Default){
+            ["visitors"]=0,["risk"]=0,["settle"]=0,["sectChance"]=0,["mineWill"]=0
+        },[land]);
+        if(!atMonth)w.Advance(1);
+        var owner=w.SpawnAt(0,center);
+        w.Promote(owner,true);owner.Stones=1000;
+        check(w.BuildCave(owner),"开工时门外还不是禁停区");
+        List<Actor> visitors=[];
+        for(int dy=-1;dy<=1;dy++)for(int dx=3;dx<=6;dx++)foreach(int sign in new[]{-1,1}){
+            var a=w.SpawnAt(0,center+dy*n+sign*dx);
+            a.Act=Work.Meditate;a.Until=Year;visitors.Add(a);
+        }
+        for(int i=0;i<2048;i++)w.SpawnAt(0,(1+i/64)*n+2*(i%64)+1).Until=Year;
+        w.Advance(owner.BuildingUntil-w.Tick-1);
+        check(visitors.All(p=>p.Act==Work.Meditate&&p.Step?.CheckedPassage==w.Passages(0)),
+            "洞府落成前，24 人均在原地打坐并已复用落脚");
+        w.Advance(1);
+        check(owner.Cave==owner.Site&&w.IndoorAt(owner)?.Site==owner.Site&&owner.Step==null,
+            "真实落成当刻，业主进入洞府，不在门外占位");
+        bool Inside(Actor p){
+            var foot=w.MotionAt(p);
+            return w.InPassage(0,foot.X,foot.Y);
+        }
+        // At settlement, Monthly redirects practice directly to open land.
+        // Between settlements ClearPassages starts a short walk instead.
+        check(visitors.All(p=>p.Act!=Work.Meditate&&Inside(p)&&(atMonth
+            ?p.Moving&&p.Target>=0&&!w.PassageCell(0,w.Cell(p.Target))
+            :p.Step?.Passage!=null&&w.SteppingAside(p))),
+            atMonth?"月结落成，24 人立刻改往禁停区外打坐":"平日落成，24 人立刻起身让开通路");
+        owner.Until=Year;
+        int cleared=0;
+        for(int i=1;i<=4*Month;i++){
+            w.Advance(1);
+            if(visitors.Any(p=>Inside(p)&&p.Act==Work.Meditate))throw new Exception("让路途中重新占道打坐");
+            if(cleared==0&&!visitors.Any(Inside))cleared=i;
+        }
+        check(cleared>0&&visitors.All(p=>!Inside(p)&&p.Step?.Passage==null)&&w.IndoorAt(owner)!=null,
+            $"24 人在 {cleared} 刻后全部走出禁停范围，业主仍在室内");
+        var next=w.SpawnAt(0,center);
+        next.Act=Work.Meditate;next.Until=Year;
+        w.Advance(1);
+        check(w.IndoorAt(next)==null&&next.Act!=Work.Meditate&&next.Step?.Passage!=null,
+            "人群散去后，新来者仍不能占住洞府门口");
+    }
     internal static void CheckPassages(Rules rules,Action<bool,string> check){
+        CheckRestingTraffic(rules,check);
+        CheckCaveCrowd(rules,check,true);
+        CheckCaveCrowd(rules,check,false);
         const int n=128,peak=64*n+63,mouth=peak+1;
         World New(bool natural=false,int seed=418){
             Region land;

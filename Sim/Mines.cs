@@ -24,7 +24,15 @@ public sealed partial class Actor {
     [JsonIgnore,JsonPropertyName(nameof(InMine))] public int InMine {get;set{field=value;ChangedActivity();}}=-1;
     [field:JsonInclude,JsonPropertyName("queueMine")]
     [JsonIgnore,JsonPropertyName(nameof(QueueMine))] public int QueueMine {get;set{field=value;ChangedActivity();}}=-1;
-    public int TaskMine=-1,Shift,Percent,Employer=-1,Worked,ShiftStones;
+    [field:JsonInclude,JsonPropertyName("taskMine")]
+    [JsonIgnore,JsonPropertyName(nameof(TaskMine))] public int TaskMine {
+        get;
+        set{
+            field=value;
+            if(value>=0&&Activity is {} watch)watch.MineTrips[ActivitySlot>>6]|=1UL<<ActivitySlot;
+        }
+    }=-1;
+    public int Shift,Percent,Employer=-1,Worked,ShiftStones;
     public long MineFraction,LastSurvey;
     public long MineRetryAt;
     [field:JsonInclude,JsonPropertyName("trapped")]
@@ -80,7 +88,7 @@ public sealed partial class Region {
     }
 }
 public sealed partial class World {
-    public SortedDictionary<int,Mine> Mines=[];
+    public SortedList<int,Mine> Mines=[];
     internal int MineFlagRevision;
     // The UI tracks all flags, but a late report must be ordered against
     // changes to its own mine. Terrain edits can also replace the same peak.
@@ -90,11 +98,27 @@ public sealed partial class World {
     static bool NewerMineNews(MineNews n,MineNews old)=>n.Seen>old.Seen||n.Seen==old.Seen&&n.Revision>old.Revision;
     // Count commitments before departure, including orders issued earlier this tick.
     long countedApproaches=-1;
+    readonly Dictionary<int,Mine> shiftMines=new();
     void CountMineTrips(){
         if(countedApproaches==Tick)return;
-        foreach(var m in Mines.Values)m.Approaching=0;
-        foreach(var a in People){
-            if(a.TaskMine>=0&&Mines.TryGetValue(a.TaskMine,out var m))m.Approaching++;
+        // Rebuild from the current mine roster while resetting counts.
+        // Thousands of walkers can be heading to the same few mouths.
+        shiftMines.Clear();
+        foreach(var (site,m) in Mines){m.Approaching=0;shiftMines.Add(site,m);}
+        // Assignments set a bit immediately. Retire stale bits on this
+        // ordered pass, retaining the live count and same-tick reservations.
+        // Births or deaths may have shifted slots since the last activity sync.
+        if(rowCount!=People.Count||rowSeq!=Seq){
+            foreach(var a in People)
+                if(a.TaskMine>=0&&shiftMines.TryGetValue(a.TaskMine,out var m))m.Approaching++;
+        }else for(int word=0;word<activity.MineTrips.Length;word++){
+            ulong bits=activity.MineTrips[word];
+            while(bits!=0){
+                int slot=(word<<6)+System.Numerics.BitOperations.TrailingZeroCount(bits);
+                bits&=bits-1;
+                if(slot>=rowCount||People[slot].TaskMine<0)activity.MineTrips[word]&=~(1UL<<slot);
+                else if(shiftMines.TryGetValue(People[slot].TaskMine,out var mine))mine.Approaching++;
+            }
         }
         countedApproaches=Tick;
     }
@@ -277,6 +301,7 @@ public sealed partial class World {
             foreach(int site in v.Flags)
                 ChangeStanding(Relations(s.Site,site),$"议定共采{v.Name}，{p.Name}到场立旗",5);
         }
+        TraceMineStage(p,v,former.Length==0?"claim":seize?"seize":"share");
         v.Flags.Add(s.Site);
         MineFlagChanged(v);
         v.Replies.RemoveAll(r=>r.Applicant==s.Site);
@@ -330,7 +355,7 @@ public sealed partial class World {
             (MemberOf(p) is {} s?!v.Flags.Contains(s.Site):v.Flags.Count>0&&!accept))return false;
         var foot=MotionAt(p);var door=Sites[v.Mouth];
         if(foot.Airborne||CellsApart(foot.X-door.X,foot.Y-door.Y)>1.5)return false;
-        p.QueueMine=v.Site;p.Percent=v.Quote;v.Queue.Add(p.Id);Set(p,Work.Rest,1,"抵达矿口，登记本班矿位");return true;
+        p.QueueMine=v.Site;p.Percent=v.Quote;v.Queue.Add(p.Id);TraceMineStage(p,v,"queue");Set(p,Work.Rest,1,"抵达矿口，登记本班矿位");return true;
     }
     double QuoteWill(Actor p,double basis){
         var n=p.Temper;
@@ -359,6 +384,7 @@ public sealed partial class World {
             v.Queue.Remove(id);v.Workers.Add(id);
             p.QueueMine=-1;p.InMine=v.Site;p.Employer=MemberOf(p)?.Site??-1;
             p.Percent=p.Employer<0?v.Flags.Count==0?0:v.Quote:70;p.Shift=p.ShiftStones=0;
+            TraceMineStage(p,v,"work");
             Set(p,Work.Rest,3*Month,"从山脚入洞采矿");
         }
         // Only simultaneous applications compete, retaining the joint
@@ -366,6 +392,7 @@ public sealed partial class World {
         foreach(int id in v.Queue){
             var p=Get(id)!;p.QueueMine=-1;
             if(!IsPossessed(p))RestMineRoute(p);
+            TraceMineStage(p,v,"full");
             Set(p,Work.Rest,1,"这班矿位已满，另谋生计");
         }
         v.Queue.Clear();
@@ -418,6 +445,7 @@ public sealed partial class World {
     }
     public void FinishShift(Actor p,Mine v){
         if(p.InMine!=v.Site)return;
+        TraceMineStage(p,v,"finish");
         p.MineExitPending=true;
         if(!p.Trapped)p.Why="采掘已结束，准备出洞交割";
     }
@@ -474,6 +502,7 @@ public sealed partial class World {
         }
         if(theft>0)Shape(p,Experience.Interest,"贪婪",$"私吞应交矿款{theft}枚",other:Sects[recipient].Leader);
         if(due+wage>0)p.Cargo.Add(new(v.Site,recipient,due-theft,wage,theft,witness));
+        TraceOrePayment(p,v,total,due,wage,theft);
         LeaveMine(p);p.ShiftStones=0;p.MineRetryAt=0;
         Set(p,Work.Rest,1,$"出洞，采得{total}枚灵石"+(due>0?"，准备送缴":p.OreCredit>0?$"。行囊已满，尚有{p.OreCredit}枚待领":"，收入行囊"));
         FactOf(p,Deed.Craft,p.Why);
@@ -533,6 +562,7 @@ public sealed partial class World {
     }
     void PayOre(Actor p,Cargo load,Sect s){
         s.Stones+=load.Amount;CreditOre(p,load.Wage);p.Cargo.Remove(load);
+        TraceCargo(p,load);
         PostVault(s,load.Amount,"矿款交割",p.Id);
         if(load.Amount>0&&MemberOf(p)==s)s.Service[p.Id]=s.Service.GetValueOrDefault(p.Id)+load.Amount;
         FactOf(p,Deed.Craft,$"向{s.Name}库房交付{load.Amount}枚，领得{load.Wage}枚");
@@ -652,6 +682,7 @@ public sealed partial class World {
             (choice.Flags.Any(site=>Sects.TryGetValue(site,out var other)&&Treaty(s,other) is {Allied:true,Trust:>=20})?.5:1));
         if(a.Seize&&choice.Flags.Any(site=>ProtectsFlag(s,site)))a.Seize=false;
         if(!own&&!a.Seize&&choice.Flags.Length>0&&!ApplyJoint(s,v))a.TaskMine=-1;
+        TraceMineStage(a,v,a.TaskMine<0?"no-consent":a.Guard?"order-guard":a.Seize?"order-seize":"order");
         if(a.TaskMine>=0&&countedApproaches==Tick)v.Approaching++;
     }
     bool FieldDuty(Sect s,Actor p){
@@ -689,15 +720,20 @@ public sealed partial class World {
             }
             MineNews? known=null;double best=0;
             foreach(var n in p.Prospects.Values){
+                TraceOreOption(p,n,"consider",0,0);
                 if(n.Mouth<0||s!=null&&!n.Flags.Contains(s.Site)&&!(forced&&n.Flags.Length==0)||
                    !Mines.TryGetValue(n.Site,out var stock)||stock.Remaining<=0||stock.Banned.Contains(p.Id)||
                    stock.Mouth<0||!CanBringOre(p,stock,s)||Next(p,n.Mouth)<0)continue;
+                TraceOreOption(p,n,"capacity",0,0);
                 if(!RoomForShift(stock))continue;
                 double income=MineYield(p,stock)*(s!=null?.3:n.Flags.Length==0?1:1-stock.Quote/100d);
+                TraceOreOption(p,n,"yield",income,0);
                 if(income<=0&&!forced)continue;
                 double score=income/(1+Distance(p.Site,n.Mouth)/12d)/(1+(stock.Workers.Count+stock.Approaching)/(double)stock.Capacity);
+                TraceOreOption(p,n,"scored",income,score);
                 if(known==null||score>best){known=n;best=score;}
             }
+            TraceOreChoice(p,known,pressure,forced);
             if(known==null)return allowSurvey&&!forced&&pressure>0&&s==null&&SeekOre(p);
             p.TaskMine=known.Site;p.Seize=p.Guard=false;
             if(p.Site!=known.Mouth)Mines[known.Site].Approaching++;
@@ -725,6 +761,7 @@ public sealed partial class World {
         if(p.Guard&&MemberOf(p)!=null){
             if(!v.Guards.Contains(p.Id))v.Guards.Add(p.Id);
             v.WatchUntil[p.Id]=Tick+Year;
+            TraceMineStage(p,v,"on-guard");
             p.Guard=false;Set(p,Work.Rest,Year,"奉命驻守矿脉");return true;
         }
         return CanBringOre(p,v,MemberOf(p))&&QueueShift(p,v,v.Flags.Count==0||Chance(QuoteWill(p,100-v.Quote+(p.Available<50?15:0))));

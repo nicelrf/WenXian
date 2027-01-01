@@ -3,6 +3,22 @@ namespace WenXian.Sim;
 public sealed partial class World {
     const string PrivateLeisure = "此处是私人领地，请另择地方";
 
+    readonly Parcels.Coverage courtLand=new();
+    // This is an existence query. Membership, joint ownership and personal
+    // permits are checked against the actual current title, never the union.
+    bool HasCourtLand(int map,int cell){
+        if(Sects.Count<8){
+            foreach(var s in Sects.Values)if(Area[s.Site]==map&&s.Land.Contains(cell))return true;
+            return false;
+        }
+        if(courtLand.Courts!=Sects.Count){
+            courtLand.Clear();
+            foreach(var s in Sects.Values)courtLand.Add(Area[s.Site],s.Land);
+            courtLand.Courts=Sects.Count;
+        }
+        return courtLand.Contains(map,cell);
+    }
+
     // Check the actual ground. A person's travel address can still point to
     // a different tile when they are standing beside a door or a companion.
     public bool AllowsLeisure(Actor p,int map,double x,double y)=>
@@ -12,15 +28,14 @@ public sealed partial class World {
         var m=Maps[map];
         int cell=m.CellAt(x,y);
         if(cell<0)return false;
-        var member=MemberOf(p);
-        if(member==null&&p.Child&&Get(p.Guardian) is {} guardian&&Area[guardian.Site]==map)
-            member=MemberOf(guardian);
-        foreach(var sect in Sects.Values){
-            if(sect==member||Area[sect.Site]!=map||!sect.Land.Contains(cell))continue;
+        if(HasCourtLand(map,cell)){
+            var member=MemberOf(p);
+            if(member==null&&p.Child&&Get(p.Guardian) is {} guardian&&Area[guardian.Site]==map)
+                member=MemberOf(guardian);
             // A jointly held plot is available to members of either owner.
             if(member==null||Area[member.Site]!=map||!member.Land.Contains(cell))return false;
         }
-        if(Caves.Count==0)return true;
+        if(Caves.Count==0||!Passages(map).NearHomes.Contains(cell))return true;
         int col=cell%m.Width,row=cell/m.Width;
         for(int v=Math.Max(0,row-2);v<=Math.Min(m.Height-1,row+2);v++)
         for(int u=Math.Max(0,col-2);u<=Math.Min(m.Width-1,col+2);u++){

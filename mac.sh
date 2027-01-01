@@ -102,7 +102,30 @@ if [[ "$action" == test ]]; then
     echo "回归输出 $output"
     exec dotnet run --project Tests/Tests.csproj -c Release -- "--out=$output" "$@"
 fi
-dotnet build WenXian.csproj --nologo
+# Godot loads Debug from the source tree. Keep the editor debuggable, but
+# compile the play, build and startup-check paths with optimized C# loops.
+if [[ "$action" == editor ]]; then
+    dotnet build WenXian.csproj --nologo
+else
+    dotnet build WenXian.csproj --nologo -p:Optimize=true -p:TieredCompilation=true -p:TieredPGO=true
+fi
+# Godot hosts .NET itself when running the source project. Use the same
+# compilation mode as ExportRelease from process startup, including warmup.
+if [[ "$action" == run || "$action" == check ]]; then
+    export DOTNET_TieredCompilation="${DOTNET_TieredCompilation:-1}"
+    export DOTNET_TieredPGO="${DOTNET_TieredPGO:-1}"
+    export DOTNET_TC_CallCountingDelayMs="${DOTNET_TC_CallCountingDelayMs:-0}"
+    export DOTNET_TC_CallCountThreshold="${DOTNET_TC_CallCountThreshold:-3}"
+fi
+# Match the standalone game's parallel collector on larger Macs. Godot
+# hosts the runtime, so configure only the game process, after the build.
+if [[ "$action" == run || "$action" == check ]] && [[ -z "${DOTNET_gcServer:-}" ]] &&
+   (( $(sysctl -n hw.logicalcpu 2>/dev/null || echo 0) >= 6 &&
+      $(sysctl -n hw.memsize 2>/dev/null || echo 0) >= 16*1024*1024*1024 )); then
+    export DOTNET_gcServer=1 DOTNET_GCHeapCount="${DOTNET_GCHeapCount:-4}"
+    export DOTNET_GCNoAffinitize="${DOTNET_GCNoAffinitize:-1}"
+    export DOTNET_GCDynamicAdaptationMode="${DOTNET_GCDynamicAdaptationMode:-0}"
+fi
 case "$action" in
     build) exit 0 ;;
     editor) exec "$godot" --editor --path "$PWD" ;;

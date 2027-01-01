@@ -49,7 +49,7 @@ public partial class Main
                 // A slow run will otherwise stop on a different simulation tick.
                 if(OS.GetCmdlineUserArgs().Contains("--calendar-checksum")){
                     long target=calendarProbeTick+3*World.Year+120;
-                    Expect(world.Tick<=target,"固定刻校验仅用于九秒观察");
+                    Expect(world.Tick<=target,"固定刻校验需要在目标刻之前结束计时");
                     while(world.Tick<target)world.Advance(1);
                     GD.Print($"UNTIMED CHECK tick={world.Tick} hash={Storage.Hash(world)}");
                 }
@@ -70,10 +70,12 @@ public partial class Main
                     worker??=new TimelineWorker();worker.TickCompleted=CalendarStep;
                     calendarDraws=sceneFrame;
                     bool far=OS.GetCmdlineUserArgs().Contains("--calendar-far");
-                    int rate=OS.GetCmdlineUserArgs().Contains("--calendar-ten")?10:20;
+                    int rate=OS.GetCmdlineUserArgs().Contains("--calendar-one")?1:
+                        OS.GetCmdlineUserArgs().Contains("--calendar-five")?5:
+                        OS.GetCmdlineUserArgs().Contains("--calendar-ten")?10:20;
                     float original=zoom;
                     calendarRealStart=Stopwatch.GetTimestamp();
-                    Click(rate==20?618:560,125);
+                    Click(rate==1?276:rate==5?504:rate==20?618:560,125);
                     if(far){zoom=Fit(world.Maps[current])*.84f;camera=Vector2.Zero;following=0;QueueRedraw();}
                     Expect(speed==rate&&!rateMenu,$"地图已开始 {rate} 倍速推演");
                     GD.Print($"VIEW original={original:F7} zoom={zoom:F7} minimum={Fit(world.Maps[current])*.84f:F7} rate={rate}");

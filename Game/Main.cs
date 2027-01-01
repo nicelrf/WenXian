@@ -94,8 +94,10 @@ public partial class Main : Node2D
         armArt=new WeaponArt();
         if(DisplayServer.GetName()!="headless")tourCraft=LoadTourCraft();
         InitGround();
+        InitMapLayers();
         if(DisplayServer.GetName()!="headless"){
             figureMask=new(this,art);
+            deviceIcons=new(this);
             Sky.PreloadMapActors();
             (attackEffects??=new()).PreparePaper(distantEffects);
             attackEffects.RelicStage=Sky;
@@ -231,7 +233,7 @@ public partial class Main : Node2D
     void Speed(int n){
         if(world?.PossessedId>0){resume=1;n=n>0?1:0;}
         n=Math.Clamp(n,0,speedLimit);
-        if(speed>DefaultSpeedLimit&&n<speed){
+        if(speed>=DefaultSpeedLimit&&n<speed){
             // Preserve interpolation without catching up at the previous rate.
             carry%=1;
             if(scheduledSteps>=0){pendingCarry%=1;scheduledSteps=0;}
@@ -323,6 +325,7 @@ public partial class Main : Node2D
         UpdateMusic(delta);
         // An invisible window can skip its canvas callback.
         if(scheduledSteps>=0)ReleaseTimeline();
+        double cameraDelta=delta;
         if(!ReadTimeline(ref delta,ref wallDelta))return;
         if(mapJob!=null){PollMapJob();return;}
         if(arrivingMap!=null){
@@ -540,15 +543,13 @@ public partial class Main : Node2D
         AdvanceWorldFrame(delta,wallDelta);
         SyncArena();
         if(view is Page.Game or Page.Brush){
-            V movement=new((Input.IsKeyPressed(Key.D)?1:0)-(Input.IsKeyPressed(Key.A)?1:0),(Input.IsKeyPressed(Key.S)?1:0)-(Input.IsKeyPressed(Key.W)?1:0));
-            if(capture.Length>0&&command is "two-way" or "crowd-3d" or "crowd-ramble" or "crowd-air" or "crowd-fight" or "ramble-10000" or "ramble-switch")movement=V.Zero;
+            V movement=CameraKeys();
             if(view==Page.Game&&world.Get(world.PossessedId) is {} held&&(current==world.OnMap(held)||following==held.Id&&held.CrossingId!=0))movement=V.Zero;
-            if(movement!=V.Zero&&!EditingStones){following=0;camera+=movement*(float)(delta*430/zoom);QueueRedraw();}
+            if(movement!=V.Zero&&!EditingStones){following=0;camera+=movement*(float)(cameraDelta*430/zoom);QueueRedraw();}
 
             if(world.Get(following) is {} f)Track(f);
             var m=world.Maps[current];float half=(m.Width+m.Height)*16;
-            V bounds=new(half+240/zoom,half/2+100/zoom);
-            camera=camera.Clamp(-bounds,bounds);
+            LimitCamera(half);
             if(movement!=V.Zero&&terrainBrush is {Drawing:true})BrushStroke();
         }
         if(BeginMapTransition())return;
@@ -557,6 +558,7 @@ public partial class Main : Node2D
         bool animateMap=view==Page.Game&&speed>0&&
             (liveWilds is { Active: >0 }||wing is { CrowdCount: >0 } or { DetailCount: >0 }||
              zoom>=.6f&&visibleFighters.Count>0&&(world.ActiveDuels.Count>0||world.Openings!=null));
+        if(ReuseOverview())return;
         if(UseTimeline||animateMap||uiAge>=.032||view==Page.Armory&&demonstration!=null&&!posePaused){uiAge=0;QueueRedraw();}
     }
     void AdvanceWorldFrame(double delta,double wallDelta){
@@ -570,9 +572,9 @@ public partial class Main : Node2D
             if(UseTimeline){
                 // The drawing thread owns the model until the scene is submitted.
                 // Include every elapsed tick, even if the previous month ran long.
-                scheduledSteps=accelerated?n:Math.Min(n,speed>=DefaultSpeedLimit?Math.Max(8,speed):4);
+                scheduledSteps=accelerated?n:Math.Min(n,rate>=DefaultSpeedLimit?Math.Max(8,rate):4);
                 pendingCarry=carry;
-                phase=carry=Math.Clamp(carry-World.TickRate*speed/60d,0,1);
+                phase=carry=Math.Clamp(carry-World.TickRate*rate/60d,0,1);
                 n=0;
             }
             if(n>0){
@@ -586,6 +588,8 @@ public partial class Main : Node2D
         }
     }
     public override void _UnhandledInput(InputEvent ev){
+        shownTick=-1;
+        if(!dispatching&&PreviewCameraInput(ev))return;
         if(!dispatching&&DeferTimelineInput(ev))return;
         if(ev is not InputEventMouseMotion {ButtonMask:0})ForgetCandidates();
         if(ev is InputEventMouseButton{ButtonIndex:MouseButton.Right,Pressed:false})ReleaseSteering();
@@ -708,8 +712,13 @@ public partial class Main : Node2D
             bool inspect=inspectOnRelease&&m.ButtonIndex==MouseButton.Left&&pointer.DistanceSquaredTo(inspectPress)<=25;
             inspectOnRelease=false;
             if(inspect&&view==Page.Game&&OverMap&&!placing&&!GuidingDodge){
-                if(inspectDouble&&(world.PossessedId==0||m.AltPressed))InspectMapObject();
-                else if(!m.AltPressed)PickActor();
+                // Picking lists are still in the submitted canvas coordinates.
+                var local=pointer;
+                if(previewMoved)pointer=mapLayer.Transform.AffineInverse()*pointer;
+                try{
+                    if(inspectDouble&&(world.PossessedId==0||m.AltPressed))InspectMapObject();
+                    else if(!m.AltPressed)PickActor();
+                }finally{pointer=local;}
             }
             return;
         }
@@ -733,10 +742,8 @@ public partial class Main : Node2D
                 if(m.CtrlPressed){ChangeDiameter(-sign);QueueRedraw();return;}
             }
             if((view is Page.Game or Page.Brush)&&OverMap){
-                following=0;EndStroke();
-                var under=(pointer-LayoutCenter)/zoom;
-                zoom=Math.Clamp(zoom*(sign>0?.78f:1.28205f),Fit(world.Maps[current])*.84f,4f);
-                camera+=under-(pointer-LayoutCenter)/zoom;
+                EndStroke();
+                ZoomMap(sign,Fit(world.Maps[current])*.84f);
             }else if(Inspecting&&part==2&&bondTab is not (BondTab.All or BondTab.Friends)){
                 TurnBondSection(sign);
             }else if(view==Page.Wars&&pointer.X<398)TurnWarPage(sign);
@@ -785,19 +792,30 @@ public partial class Main : Node2D
         }else if(view==Page.Game&&pointer.Y>85&&pointer.Y<820&&OverMap){EndStroke();panning=true;prev=pointer;}
     }
     public override void _Draw(){
-        // Window restoration may request a redraw independently of _Process.
+        // A redraw notification can arrive independently of _Process.
+        // Keep both previously submitted children intact during an advance.
+        if(advanceJob is {IsCompleted:false})return;
         CompleteTimeline();
+        if(UseTimeline){
+            QueueMapLayers();
+            return;
+        }
+        HideMapLayers();
         StartMapBudget();
         try{DrawFrame();DrawFrameRate();}
-        finally{
-            herbs.EndFrame();FinishMapBudget();ReleaseTimeline();
-            largeRun?.Draw(drawStart);
-            if(live&&view is Page.Game or Page.Brush)submittedAt=Time.GetTicksUsec();
-        }
+        finally{FinishDrawing();}
+    }
+    void FinishDrawing(){
+        herbs.EndFrame();FinishMapBudget();ReleaseTimeline();
+        largeRun?.Draw(drawStart);
+        if(live&&view is Page.Game or Page.Brush)submittedAt=Time.GetTicksUsec();
     }
     void DrawFrame(){
         BeginMapTransition();
         if(arrivingMap is {} destination){DrawMapTransition(destination);return;}
+        streamingFeet=false;
+        animateOverview=CanAnimateOverview;
+        shownTick=-1;
         mapWardrobe?.Material.SetShaderParameter(StrideClock,0f);
         figureMask?.Clear();
         wing?.Reset();
@@ -848,6 +866,10 @@ public partial class Main : Node2D
         }
         terrainHitCount=hits.Count;
         largeRun?.Mark(5);
+        if(drawingLayer==mapLayer){mapSubmitted=true;return;}
+        DrawControls();
+    }
+    void DrawControls(){
         if(runD!=null&&capture.Length>0){HuntCaption();return;}
         if(filmDuelActors!=null&&capture.Length>0){DuelFilmCaption();return;}
         if(view==Page.Home)Home();

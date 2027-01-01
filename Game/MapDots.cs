@@ -19,28 +19,39 @@ public partial class Main {
     readonly record struct Projection(int Here,int Site,bool Building,bool Local,bool VisibleMap,
         bool Walker,V Foot,Facing Facing,V Stride,bool NeedsModel,int Id);
     Projection[] projection=[];
-    static readonly ParallelOptions projectionWorkers=new(){MaxDegreeOfParallelism=4};
-    bool preparedDots;
+    bool preparedDots,projectCandidates;
+    // Both serial and parallel projection must respect the same exceptions.
+    // A dwelling elsewhere has no bearing on an outdoor committed segment.
+    bool HasPlacement(int id)=>formation.ContainsKey(id)||sellers.ContainsKey(id)||meetCast.ContainsKey(id);
+    bool ProjectSegment(Actor a)=>a.Unloading==null&&a.InMine<0&&world.WalkingNow(a)&&
+        (a.Moving||a.Guardian==0&&a.Act!=Work.Construct&&a.Pilot==null&&a.Id!=world.PossessedId&&
+            !world.MayUseLodging(a.Site,a.Id,a.Act))&&!HasPlacement(a.Id);
     void ProjectRange(int part){
         int first=part*256,end=Math.Min(first+256,world.People.Count);
         double t=Math.Min(carry,1);
-        bool openAir=world.Sects.Count==0&&world.Caves.Count==0;
         for(int i=first;i<end;i++){
             var a=world.People[i];
-            int here=world.OnMap(a);
-            bool local=here>=0&&!a.Moving&&!(a.Guardian!=0&&world.Get(a.Guardian) is {Moving:true});
-            bool visible=here==current&&!a.InRealm;
-            bool walker=visible&&(a.Moving||openAir&&a.Guardian==0)&&a.Unloading==null&&a.InMine<0&&
-                world.WalkingNow(a)&&!formation.ContainsKey(a.Id)&&!sellers.ContainsKey(a.Id);
+            var step=world.CommittedFoot(i,out int here,out bool local);
+            bool visible=here==current,walker=visible&&!HasPlacement(a.Id);
+            bool building=false;
+            if(step==null){
+                here=world.OnMap(a);
+                local=here>=0&&!a.Moving&&!(a.Guardian!=0&&world.Get(a.Guardian) is {Moving:true});
+                visible=here==current&&!a.InRealm;
+                walker=visible&&ProjectSegment(a);
+                building=a.BuildingUntil>world.Tick;
+                if(walker)step=a.Step;
+            }
             V foot=default,stride=default;
             Facing facing=default;
             if(walker){
-                var s=a.Step!;
+                var s=step!;
                 foot=WalkerFoot(s,t);facing=s.Facing;
-                if(preparedDots&&scheduledSteps>0)stride=StepDelta(s);
+                if(!VisibleFigure(foot))visible=projectCandidates?MayEnter(s):prepareFringe;
+                else if(preparedDots&&(scheduledSteps>0||animateOverview))stride=StepDelta(s);
             }
-            projection[i]=new(here,a.Site,a.BuildingUntil>world.Tick,local,visible,walker,foot,
-                facing,stride,preparedDots&&(a.Star||a.Manuals?.Aura!=null),a.Id);
+            projection[i]=new(here,step?.Site??a.Site,building,local,visible,walker,foot,
+                facing,stride,visible&&preparedDots&&(a.Star||a.Manuals?.Aura!=null),a.Id);
         }
     }
     bool CanUseDots=>!largeSerial&&zoom*19.5f<1&&!placing&&selected==0&&following==0&&
@@ -49,22 +60,27 @@ public partial class Main {
         if(dots.Length>=capacity)return;
         dots=new MapDot[capacity];orderedDots=new MapDot[capacity];
     }
-    void GatherProjected(){
+    void GatherProjected(bool remember){
+        projectCandidates=remember;
         int count=world.People.Count;
         if(projection.Length<count)projection=new Projection[world.People.Capacity];
         preparedDots=CanUseDots;
         if(preparedDots)ReserveDots(count);
-        Parallel.For(0,(count+255)/256,projectionWorkers,ProjectRange);
+        World.SimulationBlocks((count+255)/256,ProjectRange);
         for(int i=0;i<count;i++){
             ref readonly var item=ref projection[i];
-            if(item.Building)busySites.Add(item.Site);
+            if(item.Building){
+                busySites.Add(item.Site);
+                if(remember)activeBuildingSites.Add(item.Site);
+            }
             if(item.Here<0)continue;
             if(item.Site>=locals.Length)Array.Resize(ref locals,Math.Max(item.Site+1,locals.Length*2));
             counts[item.Here]++;if(item.Local)locals[item.Site]++;
             if(!item.VisibleMap)continue;
             var a=world.People[i];
+            if(remember)mapCandidates.Add(new(a,item.Walker?a.Step:null));
             if(item.Walker){
-                if(!VisibleFigure(item.Foot)){RememberFringe(a,item.Foot);continue;}
+                if((prepareFringe||remember)&&!VisibleFigure(item.Foot)){RememberFringe(a,item.Foot);continue;}
                 if(item.NeedsModel)preparedDots=false;
                 if(preparedDots)dots[agents.Count]=new(item.Foot,item.Stride,item.Id);
                 agents.Add((item.Foot,a,item.Facing,false));
@@ -103,7 +119,8 @@ public partial class Main {
             if(wildCursor<wildStack.Count)DrawWildDepth(ref next,foot.Y);
             if(next<scenery.Count&&scenery[next].Foot.Y<=foot.Y)DrawPropsTo(ref next,foot.Y);
             batch.Stride=dot.Stride;
-            batch.Mask?.Stamp(foot,marker.Size.Y,false,dot.Stride);
+            if(streamingFeet)StreamFoot(dot.Id,foot);
+            batch.Mask?.Stamp(foot,marker.Size.Y,false,dot.Stride,batch.MotionSlot,feet.Margin);
             batch.Marker(marker,foot);
             rendered.Add((foot,dot.Id,true));
         }

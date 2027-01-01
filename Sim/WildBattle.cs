@@ -113,30 +113,45 @@ public sealed partial class World {
     int[][] beastHeads=[];
     (Actor Person,int Next)[] beastRows=[];
     long wildTargetTick=-1;
-    void CaptureWildTargets(){
+    void CaptureWildTargets(int targetMap){
         wildTargetTick=Tick;
         SyncActivity();
+        // With the normal mountain roster, the three human worlds can
+        // never contribute a target. Mixed rosters still share one full
+        // snapshot so that later attacks cannot change its membership.
+        bool mountainOnly=IsGreatWild(targetMap)&&MountainLife!=null;
+        if(mountainOnly)foreach(var b in MountainLife!.Beasts)
+            if(b.Map!=targetMap){mountainOnly=false;break;}
         if(beastHeads.Length!=Maps.Length)beastHeads=new int[Maps.Length][];
         for(int map=0;map<Maps.Length;map++){
+            if(mountainOnly&&map!=targetMap)continue;
             var m=Maps[map];
             int zones=m.Columns*((m.Height+15)/16);
             if(beastHeads[map]==null||beastHeads[map].Length<zones)beastHeads[map]=new int[zones];
             else Array.Clear(beastHeads[map]);
         }
         if(beastRows.Length<rowCount)beastRows=new (Actor,int)[rows.Length];
-        for(int i=rowCount-1;i>=0;i--){
+        for(int word=(rowCount-1)>>6;word>=0;word--){
+            ulong bits=mountainOnly?activity.Mountain[word]:ulong.MaxValue;
+            while(bits!=0){
+                int i=(word<<6)+63-System.Numerics.BitOperations.LeadingZeroCount(bits);
+                bits^=1UL<<i;
+                if(i<rowCount)AddTarget(i);
+            }
+        }
+        void AddTarget(int i){
             ref readonly var row=ref rows[i];
-            if(row.Child||row.End<=Tick)continue;
+            if(row.Child||row.End<=Tick)return;
             int map=row.Special?OnMap(row.Person):row.Map;
-            if(map<0)continue;
-            int cell=row.FootCell(this);
-            if(cell<0)continue;
+            if(map<0||mountainOnly&&map!=targetMap)return;
+            int cell=fieldEndpoints&&row.FieldStep?fieldCells[i]:row.FootCell(this);
+            if(cell<0)return;
             ref int first=ref beastHeads[map][Maps[map].Zone(cell)];
             beastRows[i]=(row.Person,first);first=i+1;
         }
     }
     IEnumerable<Actor> NearbyWildTargets(int map,int cell,int radius){
-        if(wildTargetTick!=Tick)CaptureWildTargets();
+        if(wildTargetTick!=Tick)CaptureWildTargets(map);
         var m=Maps[map];int x=cell%m.Width,y=cell/m.Width;
         for(int row=Math.Max(0,y-radius)/16;row<=Math.Min(m.Height-1,y+radius)/16;row++)
         for(int col=Math.Max(0,x-radius)/16;col<=Math.Min(m.Width-1,x+radius)/16;col++)
@@ -368,9 +383,15 @@ public sealed partial class World {
         int map=OnMap(p);
         if(map<0)return null;
         WildBeast? close=null;
-        foreach(var b in BeastsOn(map))if(b.Dead<0&&(b.Target==p.Id||b.Boss&&b.Strike>0)&&
-            (b.Target==p.Id||UnderBossArt(b,p))&&
-            (close==null||b.Strike!=0&&(close.Strike==0||b.Strike<close.Strike)))close=b;
+        // Called for every active gathering job. Scan the two live rosters
+        // in their usual order without an iterator allocation per actor.
+        void Check(List<WildBeast> beasts){
+            foreach(var b in beasts)if(b.Map==map&&b.Dead<0&&(b.Target==p.Id||b.Boss&&b.Strike>0)&&
+                (b.Target==p.Id||UnderBossArt(b,p))&&
+                (close==null||b.Strike!=0&&(close.Strike==0||b.Strike<close.Strike)))close=b;
+        }
+        if(Mountains!=null)Check(Mountains.Beasts);
+        if(MountainLife!=null)Check(MountainLife.Beasts);
         return close;
     }
     WildFighter WildBody(Actor p){

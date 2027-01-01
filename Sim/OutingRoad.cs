@@ -30,6 +30,7 @@ public sealed partial class World {
             Get(o.Leader)!.Until=Tick+1;
     }
     void Disband(Outing o,string why){
+        TraceParty(o,"disbanded",why);
         Outings.Remove(o);
         foreach(int id in o.Members){
             if(Get(id) is not {} p||p.Party!=o)continue;
@@ -60,6 +61,7 @@ public sealed partial class World {
             if(Get(id) is not {} p||id!=agreed&&!AnswerOuting(a,p,o)){declined.Add(Who(id));continue;}
             o.Members.Add(id);p.Party=o;
         }
+        TraceParty(o,"answered","");
         o.Asked.Clear();
         if(declined.Count>0){
             string note=string.Join("、",declined)+"未能应邀";
@@ -123,6 +125,7 @@ public sealed partial class World {
                 "先歇歇脚，等"+other.Name+"跟上";
             break;
         }
+        TraceParty(o,"waiting",why);
         Set(p,OutingRole(o,p),o.Deadline-Tick+1,why);
     }
     void RestAfterOuting(Actor p,string why){
@@ -220,6 +223,7 @@ public sealed partial class World {
         if(!EveryonePresent(o)){
             Disband(o,"同伴另有急事，行程暂止");return;
         }
+        TraceParty(o,"arrived","");
         if(o.Kind==OutingKind.Raid){MeetRaidTarget(o);return;}
         if(o.Kind==OutingKind.Mountain){MountainOutingStop(o);return;}
         if(o.Kind==OutingKind.Ramble&&!RambleGround(o)){
@@ -264,6 +268,7 @@ public sealed partial class World {
             OutingKind.Market=>Fairs.Exists(m=>m.Host==o.Subject&&m.Site==a.Site&&m.Open&&m.Opens==o.MarketOpens),
             _=>true
         };
+        TraceParty(o,done?"completed":"empty","");
         foreach(var p in party){
             int peer=p==a?b.Id:a.Id;
             if(!done){

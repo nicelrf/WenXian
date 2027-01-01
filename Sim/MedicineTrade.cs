@@ -56,10 +56,16 @@ public sealed partial class World {
         return p.Bag.Doses(item)<Math.Max(plan>=0?Recipes[plan].Needs(item):0,ForgeNeed(p,item)+SavedForDose(p,item));
     }
     public Holding MedicineStock(Actor p,int item){
-        int count=p.Bag.Doses(item);if(count==0)return default;
+        int? recipe=null;
+        return MedicineStock(p,item,p.Bag.Doses(item),ref recipe);
+    }
+    Holding MedicineStock(Actor p,int item,int count,ref int? recipe){
+        if(count==0)return default;
         if(p.Child)return new(count,count,"留待成年");
         if(Mountain(item)&&IsGreatWild(Area[p.Site]))return new(count,count,"山中所获，待还界再售");
-        int plan=DesiredRecipe(p);
+        // Posting changes the order book, never the owner's ingredients.
+        // Only raw materials reserve stock for the selected recipe.
+        int plan=item<Spring?(recipe??=DesiredRecipe(p)):-1;
         int keep=item<Spring?(plan>=0?Recipes[plan].Needs(item):0):item switch{
             GrowthPill=>CanGrow(p)?1:0,
             Restore=>NeedsRestoring(p)?1:0,

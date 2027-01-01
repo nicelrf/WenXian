@@ -5,9 +5,14 @@ namespace WenXian.Sim;
 public sealed partial class Actor {
     // Missing distance, in cells. One li of escape counts as one cell.
     [field:JsonInclude,JsonPropertyName("toolSpent"),JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
-    [JsonIgnore,JsonPropertyName(nameof(ToolSpent))] public double ToolSpent {get;set{field=value;Wake();}}
+    [JsonIgnore,JsonPropertyName(nameof(ToolSpent))] public double ToolSpent {get;set{field=value;WakeBalance();}}
     [field:JsonInclude,JsonPropertyName("escapeSpent"),JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
-    [JsonIgnore,JsonPropertyName(nameof(EscapeSpent))] public double EscapeSpent {get;set{field=value;Wake();}}
+    [JsonIgnore,JsonPropertyName(nameof(EscapeSpent))] public double EscapeSpent {get;set{field=value;WakeBalance();}}
+    // Range recovery wakes the balance check but cannot move an existing
+    // ground trail. Any hold or change to the actual leg still drops it.
+    void WakeBalance(){
+        if(Activity is {} watch)watch.Due[ActivitySlot]=0;
+    }
     [JsonIgnore] internal long FlightSpentAt=-1;
 }
 
@@ -46,6 +51,58 @@ public sealed partial class World {
         leg.Flight/p.AirRatio>AvailableRange(p,p.Mode,leg.FlightCapacity)+1e-8;
     bool WaitingForFlight(Actor p)=>p.Act==Work.Rejoin&&p.AirStep>=0&&p.Leg is {Flight:>0} leg&&
         leg.Passage(p).Start-Tick is >=0 and <1&&NeedsReturnRange(p,leg);
+    double FlightDistance(Actor p,FootLeg leg,SwordPass pass){
+        double Along(long tick){
+            double t=pass.Sample(tick,p.AirRatio).Along;
+            return leg.Water?.Position(t)??t;
+        }
+        return leg.Flight/p.AirRatio*(Along(Tick)-Along(Tick-1));
+    }
+    // A flight or an outstanding range debt normally wakes the full service
+    // pass every tick. Workers may sample uncomplicated legs, but never spend
+    // a balance, delay a flight or edit another actor. Wake() and a roster
+    // rebuild both clear the marker if an earlier event changed the journey.
+    const long SampledFlight=long.MinValue;
+    readonly record struct FlightSample(double Distance,double Fatigue,int Capacity);
+    FlightSample[] flightSamples=[];
+    void SampleFlights(int block){
+        int end=Math.Min(rowCount,(block+1)*256);
+        for(int i=block*256;i<end;i++){
+            if(activity.Due[i]!=0)continue;
+            ref readonly var r=ref rows[i];
+            if(r.Special||r.Child||r.Building||r.End<=Tick)continue;
+            var p=r.Person;
+            var leg=p.Leg;
+            if(p.ToolSpent<=0&&p.EscapeSpent<=0&&leg is not {Flight:>0})continue;
+            if(p.Until<=Tick||p.NaturalEnd==Tick||p.Moment.Lead==p.Id||
+               p.BusyField||p.Party!=null||p.Studies!=null||p.Manuals!=null||
+               p.IdleFoot!=null&&p.Act==Work.Rest||p.Id==PossessedId||
+               r.Step is {Wait:true}||leg?.Water!=null||leg!=null&&!p.OwnJourney)continue;
+            double distance=-1,fatigue=-1;
+            if(leg is {Flight:>0}){
+                var pass=leg.Passage(p);
+                if(Tick>pass.Start&&Tick-1<pass.End){
+                    if(p.Act==Work.Rejoin&&Tick-1<=pass.Start)continue;
+                    distance=FlightDistance(p,leg,pass);
+                }
+            }
+            if(leg is {Style:not Gait.Stroll}){
+                ref readonly var planned=ref activity.Stamina[i];
+                fatigue=planned.At==Tick&&r.Ground&&activity.Trail[i].At==Tick?
+                    planned.Value:leg.Spent(LegDistance(p,leg,Tick));
+            }
+            flightSamples[i]=new(distance,fatigue,leg?.FlightCapacity??0);
+            activity.Due[i]=SampledFlight;
+        }
+    }
+    void ApplyFlight(int slot,Actor p,double recovery){
+        ref readonly var sample=ref flightSamples[slot];
+        activity.Due[slot]=0;
+        if(sample.Distance<0)RecoverFlight(p);
+        else SpendFlight(p,p.Mode,sample.Distance,sample.Capacity);
+        if(sample.Fatigue>=0)p.Fatigue=sample.Fatigue;
+        else if(p.Fatigue>0)StepStamina(p,recovery);
+    }
     // A trail can contain two long walks and a single airborne segment.
     // Use the same clock as the moving foot, including shorelines and holds.
     void StepFlightBalance(Actor p){
@@ -55,7 +112,6 @@ public sealed partial class World {
             var pass=leg.Passage(p);
             if(Tick>pass.Start&&Tick-1<pass.End){
                 if(p.Step is {Wait:true} held&&held.Matches(p,Tick-1))return;
-                double span=leg.Flight/p.AirRatio;
                 // A guided round trip reverses its trail without a new route
                 // search. Wait at the return bank if the outward leg used it up.
                 if(p.Act==Work.Rejoin&&Tick-1<=pass.Start&&NeedsReturnRange(p,leg)){
@@ -64,11 +120,7 @@ public sealed partial class World {
                     RecoverFlight(p);
                     return;
                 }
-                double Along(long tick){
-                    double t=pass.Sample(tick,p.AirRatio).Along;
-                    return leg.Water?.Position(t)??t;
-                }
-                SpendFlight(p,p.Mode,span*(Along(Tick)-Along(Tick-1)),leg.FlightCapacity);
+                SpendFlight(p,p.Mode,FlightDistance(p,leg,pass),leg.FlightCapacity);
                 return;
             }
         }

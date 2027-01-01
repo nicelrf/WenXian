@@ -13,17 +13,33 @@ public partial class Main {
             const System.Reflection.BindingFlags flags=System.Reflection.BindingFlags.NonPublic|
                 System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.Instance|
                 System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.DeclaredOnly;
-            foreach(var type in new[]{typeof(World),typeof(World).GetNestedType("FootTraffic",flags)!,typeof(SightContacts),typeof(Actor),typeof(Region),typeof(FootLeg),typeof(Trail),typeof(Main),typeof(FlightStage),typeof(FlightModels),typeof(AttackEffects),typeof(AirPose),
-                typeof(KitBrush),typeof(RoadMotion),typeof(ArmedModels),typeof(ExchangeBlow)}){
+            // Split by method, not by type: most of the work belongs to World.
+            // Bound the startup burst so loading and rendering can still run.
+            var types=new[]{typeof(World),typeof(SightContacts),typeof(Actor),typeof(Region),typeof(FootLeg),typeof(Trail),
+                typeof(WalkingStep),typeof(LandSearch),typeof(FootCosts),typeof(HouseGrid),typeof(HouseBase),typeof(TreeLayout),
+                typeof(Sect),typeof(Parcels),typeof(Sim.Mind),typeof(CombatBody),typeof(Main),typeof(FlightStage),typeof(FlightModels),
+                typeof(AttackEffects),typeof(AirPose),typeof(KitBrush),typeof(RoadMotion),typeof(ArmedModels),typeof(ExchangeBlow)};
+            // The monthly work also enters compiler-generated helpers for
+            // elections, building surveys, orders and annual stipends. They
+            // are declared on nested types, not on World or Sect directly.
+            var settlement=new[]{typeof(World),typeof(Sect),typeof(Region),typeof(LandSearch)};
+            var helpers=settlement.SelectMany(t=>t.GetNestedTypes(flags))
+                .Where(t=>!t.ContainsGenericParameters&&!t.IsEnum);
+            var supplies=new[]{typeof(CraftBatch),typeof(Workshop),typeof(ForgeLaw),typeof(CourtPlinth),
+                typeof(Armory),typeof(CareQuote),typeof(Proposal),typeof(Satchel),typeof(MindFrame)};
+            var methods=new List<RuntimeMethodHandle>();
+            foreach(var type in types.Concat(helpers).Concat(supplies)){
                 foreach(var m in type.GetMethods(flags)){
-                    if(m.IsAbstract||m.ContainsGenericParameters||m.IsSpecialName||
+                    if(m.IsAbstract||m.ContainsGenericParameters||m.IsSpecialName&&type!=typeof(CraftBatch)||
                         m.Name.Contains("Probe")||m.Name.Contains("Test")||m.Name.Contains("Godot"))continue;
                     if(type==typeof(Main)&&!m.Name.StartsWith("Draw")&&!m.Name.StartsWith("Gather")&&
                         !m.Name.StartsWith("Field")&&!m.Name.StartsWith("Life")&&!SceneInteraction(m.Name)&&
                         m.Name is not ("_UnhandledInput" or "DeferTimelineInput" or "Speed" or "Terrain" or "Foliage" or "LocateLandings" or "Map" or "Compound" or "SeparatePeople" or "OrderHouses" or "Indicators" or "TimeStrip" or "Hud"))continue;
-                    System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod(m.MethodHandle);
+                    methods.Add(m.MethodHandle);
                 }
             }
+            Parallel.ForEach(methods,new ParallelOptions{MaxDegreeOfParallelism=Math.Min(3,World.WorkParallelism)},
+                System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod);
         });
     }
     // A whole party can take its seats in one frame. Preparing just Draw*
@@ -56,14 +72,91 @@ public partial class Main {
         tunedLatency=active;
     }
     double lag,wallLag,phase,pendingCarry;
-    bool AcceleratedRate(int rate)=>rate>DefaultSpeedLimit&&!throughputLegacyClock;
+    // At 5x the display can already miss a whole tick while submitting
+    // one large map. Account for elapsed time and batch any outstanding
+    // work, but keep the short-job behaviour when the display is current.
+    bool AcceleratedRate(int rate)=>rate>=DefaultSpeedLimit&&!throughputLegacyClock;
     readonly Queue<InputEvent> timelineInput=new();
     static readonly StringName WaterClock=new("water_time");
     internal static readonly StringName StrideClock=new("stride_clock");
-    bool UseTimeline=>view==Page.Game&&live&&speed>0&&world.People.Count>=500&&
+    internal static readonly StringName MotionTable=new("motion_frames"),MotionPhase=new("motion_phase");
+    // Geometry and depth order live in retained canvas commands. Only the
+    // visible moving feet need new data during a multi-tick advance.
+    readonly MotionFrames feet=new();
+    bool streamingFeet;
+    ImageTexture? motionImage;
+    int motionHeight;
+    double motionFraction,motionLimit;
+    // Geometry can be retained between game ticks in a stationary overview.
+    // A new command, changed camera or new world tick requires fresh geometry.
+    bool animateOverview;
+    long shownTick=-1;
+    double shownPhase;
+    bool CanAnimateOverview=>scheduledSteps>=0&&speed==1&&zoom*19.5f<1&&view==Page.Game&&
+        selected==0&&following==0&&!placing&&!stroking&&!panning&&terrainBrush==null&&
+        world.PossessedId==0&&!Arena&&mapWardrobe!=null;
+    bool ReuseOverview(){
+        if(!CanAnimateOverview||!freeCamera||!mapSubmitted||drawMapPending||drawControlsPending||
+            world.Tick!=shownTick||shownMap!=current||shownZoom!=zoom||shownCamera!=camera||
+            shownPhase>phase||previewMoved||timelineInput.Count!=0||scheduledSteps>1||MapBusy||
+            scheduledSteps==1&&(world.Tick+1)%World.Month==0)return false;
+        PresentMap((float)(phase-shownPhase),lifeClock);
+        ReleaseTimeline();
+        return true;
+    }
+    void PresentMap(float stride,double time){
+        float waterTime=(float)(time%86400);
+        surface.SetShaderParameter(WaterClock,waterTime);
+        if(mapWardrobe==null)return;
+        var mat=mapWardrobe.Material;
+        mat.SetShaderParameter(WaterClock,waterTime);
+        mat.SetShaderParameter(StreamClock,(Time.GetTicksMsec()%3600000)/1000f);
+        mat.SetShaderParameter(StrideClock,stride);
+        figureMask?.Present(stride);
+    }
+    void BeginMotionFrame(int capacity){
+        // A short catch-up at an ordinary rate usually finishes within
+        // one display frame. Avoid creating a position texture for it.
+        streamingFeet=scheduledSteps>1&&(speed==1||speed>DefaultSpeedLimit&&AcceleratedRate(speed)||scheduledSteps>=4)&&
+            view==Page.Game&&current>=0&&!placing&&!stroking&&!Arena&&
+            world.PossessedId==0&&terrainBrush==null&&mapWardrobe!=null&&capacity>0;
+        if(streamingFeet)feet.Begin(capacity,world.Tick,current,zoom,camera.X,camera.Y,LayoutCenter.X,LayoutCenter.Y);
+    }
+    void StreamFoot(int id,Vector2 foot){
+        var v=batch.Stride;
+        if(v!=Vector2.Zero)batch.MotionSlot=feet.Bind(id,foot.X,foot.Y,v.X,v.Y);
+    }
+    void SetMotionPhase(float fraction){
+        mapWardrobe!.Material.SetShaderParameter(MotionPhase,fraction);
+        figureMask?.SetPhase(fraction);
+    }
+    void UploadMotionFrame(){
+        // Only the scene thread creates/updates Godot resources. The
+        // simulation can already be working on a separate buffer.
+        int height=feet.Current.Length/(MotionFrames.Columns*16);
+        using var image=Image.CreateFromData(MotionFrames.Columns,height,false,Image.Format.Rgbaf,feet.Current);
+        if(motionImage==null){
+            motionImage=ImageTexture.CreateFromImage(image);
+            mapWardrobe!.Material.SetShaderParameter(MotionTable,motionImage);
+            figureMask?.SetFrames(motionImage);
+            TreeExiting+=motionImage.Dispose;
+        }else if(motionHeight!=height)motionImage.SetImage(image);
+        else motionImage.Update(image);
+        motionHeight=height;
+    }
+    void FinishMotionFrame(){
+        if(!streamingFeet)return;
+        streamingFeet=feet.Count>0;
+        if(!streamingFeet)return;
+        UploadMotionFrame();
+        SetMotionPhase(0);
+        motionFraction=0;motionLimit=1-phase;
+    }
+    int TimelineRate=>view==Page.Sea?resume:speed;
+    bool UseTimeline=>live&&(view==Page.Game&&speed>0||view==Page.Sea&&seaRunning)&&world.People.Count>=500&&
         (capture.Length==0||command is "play" or "possess-live" or "border-flight" or "realm-flight" or "border-mountain" or "realm-mountain" or "narrow" or "two-way" or "ramble-10000" or "ramble-switch" or "map-resources" or "speed-settings" or "speed-throughput" or "large-play");
     Vector2 FootDelta(Actor p){
-        if(scheduledSteps<=0||following==p.Id||!world.WalkingNow(p))return default;
+        if(scheduledSteps<=0&&!animateOverview||following==p.Id||!world.WalkingNow(p))return default;
         return StepDelta(p.Step!);
     }
     Vector2 StepDelta(WalkingStep step){
@@ -115,15 +208,14 @@ public partial class Main {
         if(scheduledSteps>=0)lastDrawCost=(int)Math.Min(16000UL,Time.GetTicksUsec()-drawStart);
     }
     bool ReadTimeline(ref double delta,ref double wallDelta){
-        // A nearly finished single tick would otherwise miss the entire next
-        // presentation. Spend only spare time from the most recent draw,
-        // reserving time for input and submission. Never block on a long batch.
         if(advanceJob is {IsCompleted:false} pending){
-            // Ordinary play publishes a still-running batch at the next tick.
-            if(!AcceleratedRate(speed))pending.RequestYield();
-            // A month boundary can also finish partway through the
-            // second frame. Use its spare time under the same draw budget.
-            if(lastDrawCost<12000&&timelineInput.Count==0&&
+            // At ordinary accelerated rates, a short tick can still make
+            // this presentation. Respect its original spare draw budget.
+            // The 1x overview and streamed batches can present immediately.
+            int rate=TimelineRate;
+            bool shortJob=!streamingFeet&&(rate<=DefaultSpeedLimit||!AcceleratedRate(rate));
+            if(shortJob)pending.RequestYield();
+            if((!mapSubmitted||shortJob&&rate>1)&&lastDrawCost<12000&&timelineInput.Count==0&&!panning&&
                (!catchingUp||Time.GetTicksUsec()>=earliestYield)){
                 // A settlement often completes just after the ordinary 5 ms
                 // wait. Allow another 2 ms inside the draw budget, with
@@ -136,17 +228,16 @@ public partial class Main {
         if(advanceJob is {IsCompleted:false}){
             lag+=delta;
             wallLag+=wallDelta;
-            if(arrivingMap!=null)return false;
-            float waterTime=(float)((lifeClock+(lifeEnabled?lag:0))%86400);
-            surface.SetShaderParameter(WaterClock,waterTime);
-            if(mapWardrobe!=null){
-                var mat=mapWardrobe.Material;
-                mat.SetShaderParameter(WaterClock,waterTime);
-                mat.SetShaderParameter(StreamClock,(Time.GetTicksMsec()%3600000)/1000f);
-                float stride=(float)Math.Min(1-phase,lag*speed*World.TickRate);
-                mat.SetShaderParameter(StrideClock,stride);
-                figureMask?.Present(stride);
+            if(arrivingMap!=null||view==Page.Sea)return false;
+            PreviewCameraKeys(delta);
+            if(streamingFeet){
+                if(feet.TryRead()){UploadMotionFrame();motionFraction=0;motionLimit=1;}
+                else motionFraction+=delta*speed*World.TickRate;
+                SetMotionPhase((float)Math.Min(motionFraction,motionLimit));
             }
+            double start=animateOverview?shownPhase:phase;
+            PresentMap((float)Math.Clamp(phase-start+lag*speed*World.TickRate,0,1-start),
+                lifeClock+(lifeEnabled?lag:0));
             return false;
         }
         CompleteTimeline();
@@ -172,18 +263,29 @@ public partial class Main {
         if(n==0||!running||mapJob!=null||!UseTimeline)return;
         carry-=n;
         worker??=new TimelineWorker();
-        settling=speed>=DefaultSpeedLimit&&(world.Tick+1)%World.Month==0;
-        bool accelerated=AcceleratedRate(speed);
-        // Never monopolize the map for the entire backlog. Yield at a
-        // complete tick and return untouched work to the wall clock.
+        int rate=TimelineRate;
+        settling=rate>=DefaultSpeedLimit&&(world.Tick+1)%World.Month==0;
+        bool accelerated=AcceleratedRate(rate)&&(rate>DefaultSpeedLimit||n>=4);
         // When high speed falls behind, amortize the render handoff over
         // several complete ticks. Any queued input still yields after one.
-        int budget=accelerated?(n>=12&&speed==20?39:18):speed==1?12:90;
+        int budget=rate==1?12:90;
+        if(accelerated){
+            // Amortize a map submission only when there is real debt. A
+            // tracked subject or camera drag needs more frequent snapshots.
+            bool interactive=panning||stroking||following!=0||timelineInput.Count!=0;
+            budget=interactive||n<8?18:rate==20&&n>=12?64:34;
+        }
         // A backlogged batch will usually run until its budget expires.
         // Keep presenting instead of sleeping for 5-11 ms on each poll.
         catchingUp=accelerated&&n>=8;
         earliestYield=catchingUp?Time.GetTicksUsec()+(ulong)(budget-2)*1000:0;
-        worker.Start(world,n,budget,yieldAtMonth:!accelerated);
+        streamingFeet=streamingFeet&&n>1&&mapSubmitted&&view==Page.Game&&feet.ShownTick==world.Tick;
+        if(streamingFeet&&!panning&&following==0&&timelineInput.Count==0){
+            // We can publish intermediate positions without another full
+            // scenery pass. Orders still cause a yield on the next tick.
+            budget=accelerated?rate==DefaultSpeedLimit&&n>=12?166:114:76;
+        }
+        worker.Start(world,n,budget,yieldAtMonth:!accelerated,positions:streamingFeet?feet:null);
         advanceJob=worker;
     }
 }

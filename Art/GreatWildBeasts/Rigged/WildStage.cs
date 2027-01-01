@@ -286,6 +286,8 @@ internal sealed class WildStage(Main owner) {
         return found;
     }
     Rect2 Draw(Slot s,Rect2 box,V foot,float size,float alpha,float zoom){
+        // The shadows and the rig must go to the same active draw callback.
+        var canvas=owner.DrawingCanvas;
         float scale=size*s.Rig.Units;
         s.Scale=scale;s.Foot=foot;
         var raster=s.Raster(box,foot,scale,zoom);
@@ -296,7 +298,7 @@ internal sealed class WildStage(Main owner) {
                 // In a vertical coil consecutive vertebrae may project onto
                 // one another. Elide subpixel triangles before tessellation.
                 if(Math.Abs((b-a).Cross(c-a))>1)
-                    owner.DrawColoredPolygon([a,b,c],new Color(.05f,.095f,.09f,.28f*alpha));
+                    canvas.DrawColoredPolygon([a,b,c],new Color(.05f,.095f,.09f,.28f*alpha));
             }
             V prevA=default,prevB=default;
             for(int i=0;i<s.Coil.Length;i++){
@@ -311,26 +313,26 @@ internal sealed class WildStage(Main owner) {
                 prevA=pos+half;prevB=pos-half;
             }
         }else{
-            owner.DrawSetTransform(foot,0,new V(1,.5f));
-            for(int i=0;i<4;i++)owner.DrawCircle(V.Zero,(23-3*i)*size,new Color(.06f,.10f,.12f,.093f*alpha),true,-1,true);
+            canvas.DrawSetTransform(foot,0,new V(1,.5f));
+            for(int i=0;i<4;i++)canvas.DrawCircle(V.Zero,(23-3*i)*size,new Color(.06f,.10f,.12f,.093f*alpha),true,-1,true);
             foreach(int i in s.Paws){
                 var contact=s.Rig.Model.Basis*s.Rig.Skeleton.GetBoneGlobalPose(i).Origin;
                 var pixel=new V(contact.X,contact.Z)*scale;
                 float weight=Math.Clamp(.39f-contact.Y*.5f,.04f,.31f)*alpha;
-                owner.DrawCircle(pixel,.33f*scale,new Color(.04f,.06f,.06f,weight),true,-1,true);
-                owner.DrawCircle(pixel,.47f*scale,new Color(.05f,.08f,.09f,weight*.42f),true,-1,true);
+                canvas.DrawCircle(pixel,.33f*scale,new Color(.04f,.06f,.06f,weight),true,-1,true);
+                canvas.DrawCircle(pixel,.47f*scale,new Color(.05f,.08f,.09f,weight*.42f),true,-1,true);
             }
-            owner.DrawSetTransformMatrix(Transform2D.Identity);
+            canvas.DrawSetTransformMatrix(Transform2D.Identity);
             if(s.Subject!=null)foreach(var (bone,sole) in s.Soles){
                 var contact=s.Rig.Model.Basis*(s.Rig.Skeleton.GetBoneGlobalPose(bone)*sole);
                 float weight=.37f*alpha*(1-Mathf.SmoothStep(.02f,.17f,contact.Y));
                 if(weight<=.005f)continue;
-                owner.DrawSetTransform(foot+new V(contact.X,contact.Z*.5f)*scale,0,new V(1,.5f));
-                owner.DrawCircle(V.Zero,.22f*scale,new Color(.03f,.058f,.05f,weight),true,-1,true);
+                canvas.DrawSetTransform(foot+new V(contact.X,contact.Z*.5f)*scale,0,new V(1,.5f));
+                canvas.DrawCircle(V.Zero,.22f*scale,new Color(.03f,.058f,.05f,weight),true,-1,true);
             }
-            owner.DrawSetTransformMatrix(Transform2D.Identity);
+            canvas.DrawSetTransformMatrix(Transform2D.Identity);
         }
-        owner.DrawTextureRectRegion(s.Page.Picture,raster.Destination,raster.Source,new Color(1,1,1,alpha));
+        canvas.DrawTextureRectRegion(s.Page.Picture,raster.Destination,raster.Source,new Color(1,1,1,alpha));
         return new(foot+box.Position*scale,box.Size*scale);
     }
     public void Portrait(int kind,Rect2 space,float maxSize){

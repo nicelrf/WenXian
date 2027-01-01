@@ -166,14 +166,20 @@ public partial class Main {
             }
         }
     }
-    void ResourceKey(bool mountain,List<Rect2> taken){
+    bool? pendingLegend;
+    void ResourceKey(bool mountain,List<Rect2>? taken){
         bool markers=mountain&&zoom<.34f;
         int width=(mountain?218:392)+(markers?224:0)+(showResources?282:0);
         int x=720-width/2;
         const int y=775;
         var box=new Rect2(x,y-21,width,42);
-        if(OverlapsLabel(taken,box))return;
-        taken.Add(box);
+        if(taken!=null){
+            if(OverlapsLabel(taken,box))return;
+            taken.Add(box);
+            // Reserve the label space now. The key itself stays fixed when
+            // the camera moves between two completed simulation ticks.
+            if(drawingLayer==mapLayer){pendingLegend=mountain;return;}
+        }
         JadeFrame(x,y-21,width,42);
         x+=16;
         void KeyItem(MapSign sign,string name,int step){
@@ -182,6 +188,7 @@ public partial class Main {
         }
         if(mountain){
             if(markers){
+                batch.Begin(GetCanvasItem(),art.Atlas);
                 batch.Draw(art.Marker,new V(x+10,y),MountainMarkerScale,Colors.White);
                 DrawBeastMarker(new V(x+80,y),false);
                 DrawBeastMarker(new V(x+150,y),true);

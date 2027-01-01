@@ -88,7 +88,7 @@ public sealed class Rules
 }
 
 public enum Work { Rest, Meditate, Talk, Away, Wander, Return, Heal, Retreat, Seek, Teach, Learn, Calm, Visit, Explore, Arrive, Stroll, Rejoin, Aid, Keep, Summon, Plea, Invite, Share, Hoard, Revenge, Reconcile, Court, Raise, Malice, Lodge, Construct }
-public enum Deed { Start, Leave, Roam, Reach, Return, Move, Meet, Ally, Teacher, Pupil, Create, Pass, Learn, Relic, Grief, Injured, Recover, Win, Fail, Vow, Devil, Clean, Lost, Die, Gift, Rename, Cross, Blocked, Sword, Aid, Petition, Reunion, Expedition, Gratitude, Repaid, PromiseLost, Division, Grudge, Exposed, Redress, Peace, Testament, Answer, Counsel, Tempered, Refusal, Restitution, Reneged, TurnedAway, Contest, Partiality, Proposal, Marriage, Birth, Child, Ward, Tutor, ComingOfAge, Bereaved, Ease, Lucid, Relapse, Purchase, Obsession, Malice, Boat, Discipline, FoundSect, ForgePill, Succession, Treasure, Equipment, Craft, Market, Loot, Wolf, Membership, Duel, Evidence, Inherit, Spar }
+public enum Deed : byte { Start, Leave, Roam, Reach, Return, Move, Meet, Ally, Teacher, Pupil, Create, Pass, Learn, Relic, Grief, Injured, Recover, Win, Fail, Vow, Devil, Clean, Lost, Die, Gift, Rename, Cross, Blocked, Sword, Aid, Petition, Reunion, Expedition, Gratitude, Repaid, PromiseLost, Division, Grudge, Exposed, Redress, Peace, Testament, Answer, Counsel, Tempered, Refusal, Restitution, Reneged, TurnedAway, Contest, Partiality, Proposal, Marriage, Birth, Child, Ward, Tutor, ComingOfAge, Bereaved, Ease, Lucid, Relapse, Purchase, Obsession, Malice, Boat, Discipline, FoundSect, ForgePill, Succession, Treasure, Equipment, Craft, Market, Loot, Wolf, Membership, Duel, Evidence, Inherit, Spar }
 public readonly record struct Fact(long Id,long Tick,Deed Type,int Where,int Other,int Art,string Text,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] FactTag Tag=FactTag.None,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] HeartChange? Change=null);
@@ -152,7 +152,7 @@ public sealed partial class Actor
     [JsonIgnore,JsonPropertyName(nameof(Site))] public int Site {get;set{field=value;MovedColumn();}}
     public int Goal,Mood,Trips,Teacher,Friend,Focus,Depth,Journey;
     [field:JsonInclude,JsonPropertyName("target")]
-    [JsonIgnore,JsonPropertyName(nameof(Target))] public int Target {get;set{field=value;ChangedActivity();}}=-1;
+    [JsonIgnore,JsonPropertyName(nameof(Target))] public int Target {get;set{field=value;MovedColumn();}}=-1;
     public int Pending=-1;
     public int Birthplace=-1;
     public int Beloved;
@@ -167,7 +167,7 @@ public sealed partial class Actor
     [JsonIgnore] public Kin? Family;
     public long GriefUntil,InjuryUntil;
     [field:JsonInclude,JsonPropertyName("restAfterEscape"),JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
-    [JsonIgnore,JsonPropertyName(nameof(RestAfterEscape))] public int RestAfterEscape {get;set{field=value;ChangedActivity();}}
+    [JsonIgnore,JsonPropertyName(nameof(RestAfterEscape))] public int RestAfterEscape {get;set{field=value;MovedColumn();}}
     public Mind Mind=new();
     public int VisitWho;
     [JsonIgnore] public Appeal? Alert;
@@ -202,13 +202,22 @@ public sealed partial class Actor
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public List<int>? Suspended;
     public string Name="",Intent="",Why="",Concern="";
     [field:JsonInclude,JsonPropertyName("act")]
-    [JsonIgnore,JsonPropertyName(nameof(Act))] public Work Act {get;set{field=value;ChangedActivity();}}
+    [JsonIgnore,JsonPropertyName(nameof(Act))] public Work Act {get;set{field=value;MovedColumn();}}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int TalkWith;
     [field:JsonInclude,JsonPropertyName("x")]
     [JsonIgnore,JsonPropertyName(nameof(X))] public double X {get;set{field=value;MovedColumn();}}
     [field:JsonInclude,JsonPropertyName("y")]
     [JsonIgnore,JsonPropertyName(nameof(Y))] public double Y {get;set{field=value;ChangedActivity();}}
-    public double FromX,FromY,ToX,ToY,Xp,Stress;
+    // A doorway adjustment may move only the end of a committed leg.
+    [field:JsonInclude,JsonPropertyName("fromX")]
+    [JsonIgnore,JsonPropertyName(nameof(FromX))] public double FromX {get;set{field=value;ChangedPlot();}}
+    [field:JsonInclude,JsonPropertyName("fromY")]
+    [JsonIgnore,JsonPropertyName(nameof(FromY))] public double FromY {get;set{field=value;ChangedPlot();}}
+    [field:JsonInclude,JsonPropertyName("toX")]
+    [JsonIgnore,JsonPropertyName(nameof(ToX))] public double ToX {get;set{field=value;ChangedPlot();}}
+    [field:JsonInclude,JsonPropertyName("toY")]
+    [JsonIgnore,JsonPropertyName(nameof(ToY))] public double ToY {get;set{field=value;ChangedPlot();}}
+    public double Xp,Stress;
     public List<Fact> History=new();
     public Thought? Voice;
     // Cooldowns only. Past thoughts have no record, including in a save.

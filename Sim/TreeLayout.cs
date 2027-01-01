@@ -6,11 +6,61 @@ public readonly record struct TreeRoot(int X,int Y,float Scale,int Species,bool 
 // tile of a 5000 x 5000 realm. Only cleared land and planted trees are sparse.
 public sealed class TreeLayout {
     readonly Region m;
-    readonly HashSet<int> clear=[],reserved=[];
-    readonly Dictionary<int,TreeRoot> garden=[];
+    // A 32x32 patch has one word per row. The low half excludes wild
+    // trunks, the high half also excludes planting. Only occupied patches
+    // need storage. Keep each allocation small even on a 5000x5000 map.
+    const ulong ClearBit=1,ReserveBit=1UL<<32;
+    readonly int patchColumns;
+    readonly ushort[] patches;
+    readonly List<ulong[]> cover=[];
+    bool[]? sharedPages;
+    int patchCount;
+    void Mark(int x,int y,ulong bit){
+        ref ushort id=ref patches[(y>>5)*patchColumns+(x>>5)];
+        if(id==0){
+            if((patchCount&255)==0)cover.Add(new ulong[Math.Min(256,patches.Length-patchCount)*32]);
+            id=checked((ushort)++patchCount);
+        }
+        int patch=id-1;
+        if(sharedPages is {} shared&&(patch>>8)<shared.Length&&shared[patch>>8]){
+            cover[patch>>8]=(ulong[])cover[patch>>8].Clone();
+            shared[patch>>8]=false;
+        }
+        cover[patch>>8][(patch&255)*32+(y&31)]|=bit<<(x&31);
+    }
+    void Mark(int cell,ulong bit){
+        if((uint)cell<m.Cells.Length)Mark(cell%m.Width,cell/m.Width,bit);
+    }
+    bool Covered(int cell,ulong mask){
+        int y=cell/m.Width,x=cell-y*m.Width;
+        int patch=patches[(y>>5)*patchColumns+(x>>5)]-1;
+        return patch>=0&&(cover[patch>>8][(patch&255)*32+(y&31)]&(mask<<(x&31)))!=0;
+    }
+    readonly record struct Planting(TreeRoot Root,Cave? Home,int Level);
+    readonly Dictionary<int,Planting>?[] gardens=new Dictionary<int,Planting>?[32];
+    static int Garden(int cell)=>(cell^(cell>>5))&31;
     internal readonly Dictionary<int,BankStreet> StreetsByDoor=[];
     internal readonly List<BankStreet> Streets=[];
-    readonly Dictionary<int,(Cave Home,int Level)> caveTrees=[];
+    readonly HashSet<int> frontage=[];
+    // Rebuilding a court's paths can replace dry trails after its worksite
+    // was indexed, without changing the number of steps or bridges. Land
+    // transfers also affect yards and gates without moving a building.
+    // Validate these dependencies when replacing a full rebuild by a patch.
+    readonly record struct CourtSource(Sect Court,SortedSet<int> Trail,Parcels Land,long Title,
+        Parcels Claims,long Claim);
+    readonly List<CourtSource> courts=[];
+    internal bool CourtsUnchanged(){
+        foreach(var source in courts){
+            var s=source.Court;
+            if(s.Trail!=source.Trail||s.Land!=source.Land||s.Land.Revision!=source.Title||
+                m.Bridges.Count>0&&(s.Claims!=source.Claims||s.Claims.Revision!=source.Claim))return false;
+        }
+        return true;
+    }
+    // Both candidate trees are registered when the cave opens. TryGet
+    // reads the actual level. Share the immutable sets, but give collision
+    // masks a fresh identity so they discard any old visibility verdict.
+    internal TreeLayout AfterLevelChange()=>(TreeLayout)MemberwiseClone();
     internal static readonly int[][] Groves=[
         [0,2,4,13,21,26,32],[1,3,14,22,34],[6,7,15,23,27,30],
         [11,20,31],[9,19,28],[8,18,29],[5,10,16,25,33],[12,17,24,35]];
@@ -44,14 +94,14 @@ public sealed class TreeLayout {
     bool TryGet(int cell,out TreeRoot root,bool species,bool ignoreFelling=false){
         root=default;
         if(!m.OpenGround(cell))return false;
-        if(garden.TryGetValue(cell,out var planted)){
-            if(m.SuppressedTrees.Contains(cell)||caveTrees.TryGetValue(cell,out var cave)&&cave.Home.Level<cave.Level)return false;
-            root=planted;return true;
+        if(gardens[Garden(cell)] is {} garden&&garden.TryGetValue(cell,out var planted)){
+            if(m.SuppressedTrees.Contains(cell)||planted.Home!=null&&planted.Home.Level<planted.Level)return false;
+            root=planted.Root;return true;
         }
         uint h=Mix(cell,m.Seed);
         int tile=m.Cells[cell];
         if(tile==(byte)Ground.Valley||tile==1&&h%17!=0)return false;
-        if(clear.Contains(cell)||reserved.Contains(cell)||m.SuppressedTrees.Contains(cell)||
+        if(Covered(cell,ClearBit|ReserveBit)||m.SuppressedTrees.Contains(cell)||
             !ignoreFelling&&m.FelledTrees?.ContainsKey(cell)==true)return false;
         int width=m.Width,x=cell%width;
         bool shore=x>0&&m.Cells[cell-1]==0||x<width-1&&m.Cells[cell+1]==0||
@@ -72,22 +122,33 @@ public sealed class TreeLayout {
         if((uint)cell>=m.Cells.Length)return;
         int cx=cell%m.Width,cy=cell/m.Width;
         int radius=(width+2*Math.Max(behind,ahead)+63)/64;
-        for(int dy=Math.Max(-cy,-radius);dy<=Math.Min(radius,m.Height-1-cy);dy++)
-        for(int dx=Math.Max(-cx,-radius);dx<=Math.Min(radius,m.Width-1-cx);dx++){
-            if(Math.Abs(dx-dy)*32>width||(dx+dy)*16< -behind||(dx+dy)*16>ahead)continue;
-            int k=cell+dy*m.Width+dx;
-            if(reserve)reserved.Add(k);else clear.Add(k);
+        // In a fixed map row, both projected bounds are intervals in dx.
+        // Write their intersection in one mask per touched 32-cell patch.
+        int left=Math.Max(-cx,-radius),right=Math.Min(radius,m.Width-1-cx);
+        int side=width/32,back=behind/16,front=ahead/16;
+        ulong bit=reserve?ReserveBit:ClearBit;
+        for(int dy=Math.Max(-cy,-radius);dy<=Math.Min(radius,m.Height-1-cy);dy++){
+            int start=cx+Math.Max(left,Math.Max(dy-side,-back-dy));
+            int end=cx+Math.Min(right,Math.Min(dy+side,front-dy));
+            while(start<=end){
+                int n=Math.Min(end-start+1,32-(start&31));
+                Mark(start,cy+dy,((1UL<<n)-1)*bit);
+                start+=n;
+            }
         }
     }
     internal TreeLayout(World world,int map,TreeLayout? prior=null){
         m=world.Maps[map];
+        patchColumns=(m.Width+31)>>5;
+        patches=new ushort[patchColumns*((m.Height+31)>>5)];
         // Market changes usually affect only a few cells. Size from the
         // previous layout without sharing or mutating its contents.
         if(prior?.m==m){
-            reserved.EnsureCapacity(prior.reserved.Count);
-            clear.EnsureCapacity(prior.clear.Count);
+            for(int i=0;i<gardens.Length;i++)
+                if(prior.gardens[i] is {} old)gardens[i]=new(old.Count+4);
         }
-        reserved.UnionWith(m.Bridges);reserved.UnionWith(m.Steps);
+        foreach(int k in m.Bridges)Mark(k,ReserveBit);
+        foreach(int k in m.Steps)Mark(k,ReserveBit);
         if(world.MeetAt(map) is {Site:>=0} meet&&world.ValidSite(meet.Site)&&world.Area[meet.Site]==map){
             // Public grounds extend to the outer cushions. Clear the same
             // roots for collisions and display, including foreground crowns.
@@ -102,11 +163,12 @@ public sealed class TreeLayout {
             }
         }
         foreach(var s in world.Sects.Values)if(world.Area[s.Site]==map){
-            reserved.UnionWith(s.Trail);
+            courts.Add(new(s,s.Trail,s.Land,s.Land.Revision,s.Claims,s.Claims.Revision));
+            foreach(int k in s.Trail)Mark(k,ReserveBit);
             // Keep trunks and foreground crowns out of the turn at the
             // end of a bridge. Use the same clearing for walking and art.
             if(m.Bridges.Count>0)foreach(int deck in s.Trail)if(m.Bridges.Contains(deck)){
-                if(BankStreet.Survey(world,m,map,s,deck) is {} road&&!road.Doors.Any(StreetsByDoor.ContainsKey)){
+                if(BankStreet.Survey(world,m,map,s,deck,frontage) is {} road&&!road.Doors.Any(StreetsByDoor.ContainsKey)){
                     Streets.Add(road);
                     foreach(int k in road.Doors)StreetsByDoor.Add(k,road);
                     foreach(int stop in road.Stops)Clear(stop,35,0,road.Offset,true);
@@ -125,7 +187,7 @@ public sealed class TreeLayout {
                 int plot=b.Cell(m,s.Site);
                 if(plot<0)continue;
                 Clear(plot,b.Kind==Hall.Main?102:54,16,64);
-                for(int d=0;d<8;d++)clear.Add(m.Adjacent(plot,d));
+                for(int d=0;d<8;d++)Mark(m.Adjacent(plot,d),ClearBit);
                 // Preserve doorways at every angle, including shifted plots.
                 Clear(m.CellAt(t.X+x,t.Y+y),b.Kind==Hall.Main?76:43,50,26,true);
                 if((b.X,b.Y)!=Sect.Plot(b.Kind,b.Number))Clear(plot,67,0,101,true);
@@ -134,7 +196,7 @@ public sealed class TreeLayout {
         foreach(var cave in world.Caves.Values)if(world.Area[cave.Site]==map){
             int cell=world.Cell(cave.Site);
             Clear(cell,42,19,134);
-            reserved.Add(cell);
+            Mark(cell,ReserveBit);
         }
         foreach(var mine in world.Mines.Values)if(world.Area[mine.Site]==map){
             Clear(world.Cell(mine.Site),68,18,64,true);
@@ -157,24 +219,50 @@ public sealed class TreeLayout {
         foreach(var s in world.Sects.Values)if(world.Area[s.Site]==map&&s.Buildings.Count>0)
             Court(s,world.Sites[s.Site]);
         foreach(var c in world.Caves.Values)if(world.Area[c.Site]==map){
-            var t=world.Sites[c.Site];
-            CaveTree(t.X-63,t.Y+4,2,.75f,2,c);
-            CaveTree(t.X+64,t.Y+8,5,.83f,3,c);
+            PlantHome(world.Sites[c.Site],c);
         }
     }
-    int Plant(int x,int y,int species,float scale,Sect? court=null){
+    void PlantHome(Town t,Cave home){
+        Plant(t.X-63,t.Y+4,2,.75f,home:home,level:2);
+        Plant(t.X+64,t.Y+8,5,.83f,home:home,level:3);
+    }
+    internal bool CanAddHome(int cell)=>!frontage.Contains(cell)&&CourtsUnchanged();
+    // A new cave reserves one plot and clears a small apron. Share the
+    // immutable street survey and untouched storage, never the pages or
+    // planting buckets modified here. Existing readers keep their layout.
+    internal TreeLayout(TreeLayout old,Town town,int cell,Cave home){
+        m=old.m;patchColumns=old.patchColumns;patchCount=old.patchCount;
+        StreetsByDoor=old.StreetsByDoor;Streets=old.Streets;frontage=old.frontage;courts=old.courts;
+        patches=(ushort[])old.patches.Clone();
+        cover.AddRange(old.cover);
+        sharedPages=new bool[cover.Count];Array.Fill(sharedPages,true);
+        Array.Copy(old.gardens,gardens,gardens.Length);
+        void Edit(int k,bool reserve){
+            if(!m.OpenGround(k))return;
+            int i=Garden(k);
+            if(gardens[i] is not {} existing)return;
+            if(existing==old.gardens[i])gardens[i]=existing=new(existing);
+            // Courts plant before caves. Among caves the lowest site ID
+            // gets the spot, regardless of the order of construction.
+            if(reserve||existing.TryGetValue(k,out var prior)&&prior.Home is {} c&&c.Site>home.Site)
+                existing.Remove(k);
+        }
+        Edit(cell,true);
+        Edit(m.CellAt(town.X-63,town.Y+4),false);
+        Edit(m.CellAt(town.X+64,town.Y+8),false);
+        Clear(cell,42,19,134);Mark(cell,ReserveBit);
+        PlantHome(town,home);
+        sharedPages=null;
+    }
+    void Plant(int x,int y,int species,float scale,Sect? court=null,Cave? home=null,int level=0){
         int cell=m.CellAt(x,y);
-        if(!m.OpenGround(cell)||garden.ContainsKey(cell)||reserved.Contains(cell)||
-            court!=null&&!court.InYard(m,cell))return -1;
+        if(!m.OpenGround(cell)||Covered(cell,ReserveBit)||court!=null&&!court.InYard(m,cell))return;
+        var garden=gardens[Garden(cell)]??=new();
+        if(garden.ContainsKey(cell))return;
         var p=m.Point(cell);
         var at=Root(cell,x>=p.X?1:-1,y>=p.Y?1:-1);
-        garden.Add(cell,new(at.X,at.Y,scale,species,true));
-        clear.Add(cell);
-        return cell;
-    }
-    void CaveTree(int x,int y,int species,float scale,int level,Cave home){
-        int cell=Plant(x,y,species,scale);
-        if(cell>=0)caveTrees[cell]=(home,level);
+        garden.Add(cell,new(new(at.X,at.Y,scale,species,true),home,level));
+        Mark(cell,ClearBit);
     }
     void Court(Sect s,Town t){
         int mid=m.Center(s.Site);
@@ -192,7 +280,7 @@ public sealed class TreeLayout {
                 beds>=side+4&&ab>=270&&ab<=342&&b>=66&&b<=108;
             if(ab<=122&&b<=65||ab<=217&&b<=25&&rear||work&&ab<=220&&b<=115||
                 beds>0&&b>=0&&ab<=194||elders>=side&&ab<358&&b<58||
-                beds>=side+2&&b>=40||colony)clear.Add(cell);
+                beds>=side+2&&b>=40||colony)Mark(cell,ClearBit);
         }
         void Add(int group,int x,int y,float scale=1){
             var species=Groves[group];
@@ -234,12 +322,28 @@ public sealed class TreeLayout {
 }
 
 public sealed partial class World {
-    readonly record struct TreeCacheKey(Region Map,int Revision,int Construction,int Courts,int Caves,int Mines,int Gates,int MarketRevision,int Realm,int Steps,int Bridges);
+    readonly record struct TreeCacheKey(Region Map,int Revision,int Land,LayoutStamp Layout,int Mines,int Gates,int MarketRevision,int Realm,int Steps,int Bridges);
     readonly Dictionary<int,(TreeCacheKey Key,TreeLayout Trees)> treeMaps=new();
-    public TreeLayout Trees(int map){
+    TreeCacheKey TreeKey(int map){
         var m=Maps[map];
-        var key=new TreeCacheKey(m,m.Revision,ConstructionRevision,Sects.Count,Caves.Count,Mines.Count,Gates.Count,m.MarketRevision,
+        return new(m,m.Revision,m.LandVersion,LayoutAt(map,LayoutLayer.Ground),Mines.Count,Gates.Count,m.MarketRevision,
             Realm?.Site??-1,m.Steps.Count,m.Bridges.Count);
+    }
+    void CaveLevelChanged(int map){
+        bool current=treeMaps.TryGetValue(map,out var prior)&&prior.Key==TreeKey(map)&&prior.Trees.CourtsUnchanged();
+        StructureChanged(map,through:LayoutLayer.Ground);
+        if(current)treeMaps[map]=(TreeKey(map),prior.Trees.AfterLevelChange());
+    }
+    void CaveOpened(int map,Cave cave,TreeCacheKey before){
+        StructureChanged(map,addedHomes:1);
+        if(!treeMaps.TryGetValue(map,out var prior)||prior.Key!=before)return;
+        var key=TreeKey(map);
+        int cell=Cell(cave.Site);
+        if(key with {Layout=before.Layout}!=before||!prior.Trees.CanAddHome(cell))return;
+        treeMaps[map]=(key,new TreeLayout(prior.Trees,Sites[cave.Site],cell,cave));
+    }
+    public TreeLayout Trees(int map){
+        var key=TreeKey(map);
         if(treeMaps.TryGetValue(map,out var prior)&&prior.Key==key)return prior.Trees;
         var next=new TreeLayout(this,map,prior.Trees);
         treeMaps[map]=(key,next);

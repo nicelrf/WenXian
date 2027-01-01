@@ -234,6 +234,7 @@ public sealed partial class World {
             delay=Math.Max(delay,I("messageWait")*Month+LetterLag(a,p,Tick));
         o.Members.Add(a.Id);o.Deadline=Tick+delay;
         Outings.Add(o);a.Party=o;a.Focus=a.Site;a.Target=-1;
+        TraceParty(o,"sent","");
         string names=Companions(o,a.Id);
         string why=o.Kind switch{
             OutingKind.Gift=>"约"+names+"相见，想送一份"+o.Gift,

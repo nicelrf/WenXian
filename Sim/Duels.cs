@@ -135,6 +135,7 @@ public sealed partial class World {
             double rate=PlunderInterest(a);
             if(rate<100&&IdentityRoll(Seed,a.Id,unchecked((int)Tick+38917))%10000>=rate*temptation*100)return false;
             if(Fight(a,b,DuelMotive.Wealth,false)==null)continue;
+            TracePlunder(a,b);
             FactOf(a,Deed.Duel,"见财起意，拦下"+b.Name+"索要财物",b.Id,personal:true);
             return true;
         }

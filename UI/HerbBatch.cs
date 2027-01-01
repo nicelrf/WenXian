@@ -79,6 +79,9 @@ internal sealed class HerbBatch {
         shown.Clear();shown.AddRange(glyphs);size=scale;
         return layer;
     }
+    public void Transform(Transform2D transform){
+        if(layer!=default)RenderingServer.CanvasItemSetTransform(layer,transform);
+    }
     public void EndFrame(){
         if(!requested&&shown.Count!=0){
             RenderingServer.CanvasItemClear(layer);

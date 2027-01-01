@@ -17,6 +17,24 @@ public sealed partial class World {
         }
         return CanBuild(p,p.Site);
     }
+    Cave? NeighboringOwner(Region m,int center,Fund f){
+        // Every cell has at most one address. Look up existing addresses
+        // only, without interning hundreds of sites at every annual review.
+        // Caves is ordered by site: the lowest eligible site must still win.
+        Cave? first=null;
+        int x=center%m.Width,y=center/m.Width;
+        int left=Math.Max(0,x-10),right=Math.Min(m.Width-1,x+10);
+        for(int v=Math.Max(0,y-10);v<=Math.Min(m.Height-1,y+10);v++){
+            int remaining=100-(v-y)*(v-y);
+            for(int u=left;u<=right;u++){
+                if((u-x)*(u-x)>remaining||!m.Addresses.TryGetValue(v*m.Width+u,out int site)||
+                    first!=null&&site>=first.Site||!Caves.TryGetValue(site,out var c)||
+                    c.Owner<=0||f.Founders.Contains(c.Owner)||MemberOf(Get(c.Owner)!)!=null)continue;
+                first=c;
+            }
+        }
+        return first;
+    }
     // The elected leader may wait for a settlement. No property changes hands here.
     bool BeforeOpening(Fund f,Actor p){
         if(f.Purchases.Count>0)return true;
@@ -24,8 +42,7 @@ public sealed partial class World {
         // A cave cannot double as the main hall's foundation. Keep the plan
         // unsigned for the annual resurvey.
         if(m.OccupiedPlots.Contains(center))return true;
-        var cave=Caves.Values.FirstOrDefault(c=>c.Owner>0&&!f.Founders.Contains(c.Owner)&&Area[c.Site]==map&&
-            m.DistanceSquared(center,Cell(c.Site))<=100&&MemberOf(Get(c.Owner)!)==null);
+        var cave=NeighboringOwner(m,center,f);
         if(cave!=null&&Get(cave.Owner) is {} owner&&Chance(Ambition(p))&&Might(owner)>Might(p)&&
             CanBuild(p,p.Site)&&p.Site!=f.Site&&
             (!f.Autonomous||Area[p.Site]==map&&FoundingRoom(map,Cell(p.Site),f)&&FreeCourtSquare(map,Cell(p.Site)))&&Chance(40)){
@@ -50,9 +67,13 @@ public sealed partial class World {
         return true;
     }
     void MeetOwners(Sect s,Actor leader){
-        foreach(var c in Caves.Values){
-            int k=Cell(c.Site);
-            if(Area[s.Site]!=Area[c.Site]||!s.Land.Contains(k)||Get(c.Owner) is not {} owner||
+        int map=Area[s.Site];
+        for(int i=0;i<Caves.Count;i++){
+            var at=Locations[Caves.GetKeyAtIndex(i)];
+            if(at.Map!=map||!s.Land.Contains(at.Cell))continue;
+            var c=Caves.GetValueAtIndex(i);
+            int k=at.Cell;
+            if(Get(c.Owner) is not {} owner||
                 MemberOf(owner)!=null||s.Neighbors.GetValueOrDefault(c.Site)==owner.Id)continue;
             s.Neighbors[c.Site]=owner.Id;
             double ratio=(SectPower(s)+1)/(Power(owner)+1);

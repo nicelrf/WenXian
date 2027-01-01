@@ -64,6 +64,34 @@ public sealed partial class World {
     int ShopRoll(Actor p,int salt,int n)=>(int)(IdentityRoll(Seed,p.Id,unchecked(90+p.Shop.Shifts*17+salt))%(uint)n);
     public static bool OpenShop(Actor p)=>Free(p)&&p.Plan==null&&p.Act is Work.Rest or Work.Meditate or Work.Talk;
     readonly List<int> tradeSites=[];
+    // Each block reads the month's initial inventory and writes only its
+    // own slots. Actual charges and all market decisions stay ordered.
+    (int Site,bool Recharge,CraftOffers Quotes)[] tradeChecks=[];
+    readonly List<List<(int Product,long Units)>> craftBlocks=[];
+    void CheckShops(int block){
+        var offers=craftBlocks[block];offers.Clear();
+        int end=Math.Min(People.Count,(block+1)*256);
+        for(int i=block*256;i<end;i++){
+            var p=People[i];
+            if(p.Child){tradeChecks[i]=(-1,false,default);continue;}
+            bool recharge=false;
+            foreach(var item in p.Bag.Gear)
+                if(item.Charge<item.Capacity){recharge=true;break;}
+            int site=p.Shop.Next<=Tick?p.Site:-1;
+            CraftOffers quotes=default;
+            // Reading a book or recharging a worn item can change what
+            // the owner wants to keep. A new copy is checked at posting.
+            if(site>=0&&!recharge&&(p.Shop.LastWork==Tick||p.Bag.Copies.Count==0)&&
+               OpenShop(p)&&CanList(p)&&!IsPossessed(p)&&NeedsOffers(p)){
+                int first=offers.Count;
+                QuoteCraft(p,Appraise(p),null,offers);
+                quotes=new(offers,first,offers.Count);
+            }
+            tradeChecks[i]=(site,recharge,quotes);
+        }
+    }
+    static bool NeedsOffers(Actor p)=>p.Shop.Job!=Vocation.None||p.Bag.Copies.Count!=0||
+        p.Bag.SecretCopies!=null||p.Asks!=null;
     void TradeMonth(){
         if(People.Count==0)return;
         // Refresh the same ordered local roster used by decisions. A load,
@@ -72,7 +100,18 @@ public sealed partial class World {
         else Groups();
         int interval=I("craftMonths")*Month;
         tradeSites.Clear();
-        foreach(var p in People)if(!p.Child){
+        bool split=Wild&&People.Count>=2048&&Environment.ProcessorCount>=4;
+        if(split){
+            int blocks=(People.Count+255)/256;
+            if(tradeChecks.Length<People.Count)tradeChecks=new (int,bool,CraftOffers)[rows.Length];
+            while(craftBlocks.Count<blocks)craftBlocks.Add(new());
+            SimulationBlocks(blocks,CheckShops);
+            for(int i=0;i<People.Count;i++){
+                var check=tradeChecks[i];
+                if(check.Recharge)RestoreCharge(People[i]);
+                if(check.Site>=0)tradeSites.Add(check.Site);
+            }
+        }else foreach(var p in People)if(!p.Child){
             RestoreCharge(p);
             if(Wild&&p.Shop.Next<=Tick)tradeSites.Add(p.Site);
         }
@@ -89,10 +128,14 @@ public sealed partial class World {
                 if(p.Shop.Next>Tick||!OpenShop(p))continue;
                 p.Shop.Next=Tick+interval;p.Shop.Shifts++;
                 if(IsPossessed(p))continue;
-                if(FindEstate(p) is {} drop)TakeEstate(p,drop);
+                var quotes=split?tradeChecks[p.ActivitySlot].Quotes:default;
+                if(FindEstate(p) is {} drop){TakeEstate(p,drop);quotes=default;}
                 if(Wild&&LostBooks.Remove(p.Site,out var books))(p.Biographies??=[]).AddRange(books);
-                if(p.Shop.LastWork!=Tick)ManageCopies(p);
-                if(p.Shop.Job!=Vocation.None||p.Bag.Copies.Count!=0||p.Bag.SecretCopies!=null||p.Asks!=null)RefreshOffers(p);
+                if(p.Shop.LastWork!=Tick){
+                    ManageCopies(p);
+                    if(p.Bag.Copies.Count!=0)quotes=default;
+                }
+                if(NeedsOffers(p))RefreshOffers(p,quotes);
             }
         }
     }

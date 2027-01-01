@@ -184,10 +184,10 @@ public sealed partial class World {
     // Finish the dry flood from a landing before considering ANY more
     // water, including equally cheap crossings to the very same bank.
     // Only parent chains actually needed by a building become works.
-    Dictionary<int,int> CourtRoutes(Region m,Sect s,int start,HashSet<int> required,
-        SortedSet<int> old,bool paid,out int foot){
-        var parent=new Dictionary<int,int>{{start,-1}};
-        var dry=new Queue<int>();dry.Enqueue(start);
+    void CourtRoutes(Region m,Sect s,int start,HashSet<int> required,
+        SortedSet<int> old,bool paid,out int foot,Dictionary<int,int> parent,Queue<int> dry){
+        parent.Clear();parent.Add(start,-1);
+        dry.Clear();dry.Enqueue(start);
         bool banks=paid||m.Bridges.Count!=0&&old.Overlaps(m.Bridges);
         // Missing plots must remain in the caller's set for the broken-road
         // indicator, but cannot be allowed to keep the search alive forever.
@@ -241,8 +241,6 @@ public sealed partial class World {
                 if(required.Contains(k))missing--;
             }
         }
-        return parent;
-
         // A circular holding can cut a single dry corner off a continuous
         // shore. Allow walking around it without claiming or building there.
         bool PublicCorner(int c,int k,int d){

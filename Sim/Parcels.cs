@@ -10,7 +10,33 @@ public sealed class Parcels : ICollection<int> {
     ulong[] words=[];
     int offset;
     public int Count {get;private set;}
-    public long Revision {get;private set;}
+    public long Revision {
+        get;
+        private set{
+            field=value;
+            if(coverage!=null){coverage.Courts=-1;coverage=null;}
+        }
+    }
+    // Only registered land titles participate, never claims. Combine sparse
+    // non-empty words instead of allocating a 5000 x 5000 owner table.
+    // The first edit invalidates the union, even on a transfer of equal size.
+    Coverage? coverage;
+    internal sealed class Coverage {
+        readonly Dictionary<(int Map,int Word),ulong> words=[];
+        internal int Courts=-1;
+        internal void Clear()=>words.Clear();
+        internal void Add(int map,Parcels titles){
+            if(titles.coverage is {} old&&old!=this)old.Courts=-1;
+            titles.coverage=this;
+            for(int i=0;i<titles.words.Length;i++){
+                ulong mask=titles.words[i];
+                if(mask==0)continue;
+                var key=(map,titles.offset+i);
+                words[key]=words.GetValueOrDefault(key)|mask;
+            }
+        }
+        internal bool Contains(int map,int cell)=>(words.GetValueOrDefault((map,cell>>6))&(1UL<<cell))!=0;
+    }
     public bool IsReadOnly=>false;
     public int Min {
         get {

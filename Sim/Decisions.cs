@@ -55,6 +55,7 @@ public sealed partial class World {
         Observe(a,f);
         f.Guided=a.Mind.Guided=false;
         f.Choice=Choose(f);
+        TraceDecision(a,f);
         // Keep a voluntary detour reserved until Set confirms real movement.
         if(a.Invitation is {} agreed&&f.Choice!=Keep&&!(agreed.Depart>0&&Detour(f.Choice))){
             if(agreed.Meet==0)f.Plan=null;

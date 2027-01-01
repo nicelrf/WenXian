@@ -138,7 +138,7 @@ namespace WenXian.Sim {
             for(int i=1;i<180;i++)w.People[i].Site=first.Site;
             Compare("mass arrival preserves the order of all occupants");
             w.SpawnAt(0,940);
-            Compare("a birth invalidates cached population slots");
+            Compare("a birth adds the new slot and rebuilds the local roster");
         }
         internal static void CheckMonthBatch(Rules rules,Action<bool,string> check){
             static World Build(Rules rules,bool courts=false){
@@ -176,6 +176,17 @@ namespace WenXian.Sim {
                 serial.FieldMonth(false);
                 check(w.State==serial.State&&Storage.Hash(w)==Storage.Hash(serial),$"batched and serial field memories and rolls agree at {tick}");
             }
+            // Include both boundaries of every block and the short tail.
+            for(int i=0;i<w.People.Count;i++){
+                var p=w.People[i];var item=p.Bag.Gear[0];
+                item.Charge=i%3==0?item.Capacity:i%3==1?item.Capacity-1:0;
+                p.Shop.Next=w.Tick+i%2;
+            }
+            var charges=w.People.Select(p=>p.Bag.Gear[0]).Select(g=>(Item:g,Expected:Math.Min(g.Capacity,g.Charge+w.I("gearRegen")))).ToArray();
+            var shifts=w.People.Select(p=>p.Shop.Shifts+(p.Shop.Next<=w.Tick&&OpenShop(p)?1:0)).ToArray();
+            w.TradeMonth();
+            check(charges.All(x=>x.Item.Charge==x.Expected)&&w.People.Select(p=>p.Shop.Shifts).SequenceEqual(shifts),
+                "分块预查补能和工坊到期，完整分块和尾段均只结算一次");
             var courts=Build(rules,true);
             var serialCourts=Build(rules,true);
             foreach(long tick in new long[]{Month,2*Month,Year+Month}){
@@ -251,6 +262,11 @@ namespace WenXian.Sim {
             for(int i=65;i<=68;i++){
                 var q=People[i];q.X=5000;q.Step=null;q.Guardian=0;
             }
+            for(int i=69;i<=71;i++){
+                var q=People[i];q.X=-5000;q.Site=People[0].Site;q.Step=null;q.Guardian=0;
+                q.Act=i==69?Work.Wander:i==70?Work.Visit:Work.Rest;
+                q.Target=People[0].Site;q.RestAfterEscape=i==71?1:0;
+            }
             SyncActivity();
             peerColumns.Begin(this);
             bool Listed(int i){
@@ -259,6 +275,11 @@ namespace WenXian.Sim {
             }
             try{
                 check(!Listed(65)&&!Listed(66)&&!Listed(67)&&!Listed(68),"exclude distant columns");
+                check(!Listed(69)&&!Listed(70)&&!Listed(71),"途中人物不占用本地交谈候选");
+                People[69].Act=Work.Rest;
+                People[70].Target=-1;
+                People[71].RestAfterEscape=0;
+                check(Listed(69)&&Listed(70)&&Listed(71),"同一批次内结束行程、到访和撤离后立刻可被查询");
                 People[65].X=-5000;
                 People[66].Step=new WalkingStep{NextX=-5000};
                 People[67].Guardian=People[0].Id;

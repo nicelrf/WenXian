@@ -8,6 +8,41 @@ public sealed partial class World {
             var w=Copy(sample);
             return (w,w.CourtById(1)!,w.CourtById(2)!,w.CourtById(3)!);
         }
+        // The large-queue path must leave new relays at the tail and give
+        // an earlier letter the same view of bulletins as reverse removal.
+        foreach(int count in new[]{127,128,2048}){
+            var (w,a,b,c)=Courts();
+            check(w.Pact(a,b,true),"test allies exchange observations");
+            var reference=Copy(w);
+            var news=new MineNews(c.Site,c.Site,1,-1,w.Tick,[],1);
+            var newer=news with{Revision=2,Grade=2};
+            int member=a.Elders.First();
+            void Fill(World sim){
+                for(int i=0;i<count-3;i++)sim.FieldMail.Add(new(a.Leader,w.Tick+1+i%5,From:b.Leader));
+                sim.FieldMail.Add(new(a.Leader,w.Tick,Mine:newer,Report:a.Site,From:b.Leader));
+                sim.FieldMail.Add(new(member,w.Tick+3,Mine:news,Bulletin:a.Id,From:a.Leader));
+                sim.FieldMail.Add(new(a.Leader,w.Tick,Mine:news,Report:a.Site,From:b.Leader));
+            }
+            Fill(w);Fill(reference);
+            for(int tick=0;tick<=5;tick++){
+                for(int i=reference.FieldMail.Count-1;i>=0;i--){
+                    if(reference.FieldMail[i].Due>reference.Tick)continue;
+                    reference.ReadField(reference.FieldMail[i]);
+                    reference.FieldMail.RemoveAt(i);
+                }
+                w.DeliverFieldMail();
+                check(Storage.Hash(w)==Storage.Hash(reference),"reverse mail, pending reports and appended relays agree · "+count+" / "+tick);
+                if(tick==0)check(a.Intel[c.Site].Revision==2&&w.FieldMail.Any(l=>l.Report==b.Site&&l.From==a.Leader),
+                    "the last correction is recorded and relays wait for their due tick");
+                ++w.Tick;++reference.Tick;
+            }
+        }
+        {
+            var (w,a,b,c)=Courts();
+            w.Dissolve(b,"验算宗门索引");
+            check(w.CourtById(b.Id)==null&&w.CourtById(a.Id)==a&&w.CourtById(c.Id)==c,
+                "retired IDs cannot resolve to surviving courts");
+        }
         foreach(var (key,bad) in new[]{("grudgeYears",0),("grudgeWar",101)}){
             bool refused=false;
             try{rules.Validate(new(rules.Default){[key]=bad});}catch(InvalidDataException){refused=true;}

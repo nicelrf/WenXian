@@ -177,8 +177,45 @@ public sealed partial class Sect {
 
 public sealed partial class World {
     [JsonIgnore] public int ConstructionRevision;
+    // Keep the global revision for UI deadlines and bulk terrain edits.
+    // A known single-map change only invalidates that map's houses, trees
+    // and passage bins. Unknown edits always fall back to a global rebuild.
+    readonly record struct LayoutStamp(int Revision,int Courts,int Homes);
+    // A tent affects only walls. A foundation or a cave upgrade also
+    // changes the clearing, but does not move a permanent entrance.
+    enum LayoutLayer { Walls,Ground,Doors }
+    (LayoutStamp Walls,LayoutStamp Ground,LayoutStamp Doors)[] localLayouts=[];
+    LayoutStamp lastLayout;
+    LayoutStamp LayoutAt(int map,LayoutLayer layer=LayoutLayer.Walls){
+        var current=new LayoutStamp(ConstructionRevision,Sects.Count,Caves.Count);
+        if(localLayouts.Length!=Maps.Length||lastLayout!=current)return current;
+        ref readonly var local=ref localLayouts[map];
+        return layer switch {LayoutLayer.Doors=>local.Doors,LayoutLayer.Ground=>local.Ground,_=>local.Walls};
+    }
+    // Recheck only maps where clearing a plot or moving a market can
+    // expose a trunk. An unlocalized edit advances every layout stamp.
+    bool NeedsFootProtection(int map,int before)=>LayoutAt(map).Revision>before||(changedMarkets&(1<<map))!=0;
+    void StructureChanged(int map,int addedCourts=0,int addedHomes=0,LayoutLayer through=LayoutLayer.Doors){
+        var before=new LayoutStamp(ConstructionRevision,Sects.Count-addedCourts,Caves.Count-addedHomes);
+        if(localLayouts.Length!=Maps.Length||lastLayout!=before){
+            if(localLayouts.Length!=Maps.Length)localLayouts=new (LayoutStamp,LayoutStamp,LayoutStamp)[Maps.Length];
+            Array.Fill(localLayouts,(before,before,before));
+        }
+        lastLayout=new(++ConstructionRevision,Sects.Count,Caves.Count);
+        ref var local=ref localLayouts[map];
+        local.Walls=lastLayout;
+        if(through!=LayoutLayer.Walls)local.Ground=lastLayout;
+        if(through==LayoutLayer.Doors)local.Doors=lastLayout;
+    }
     void SectMonth(){
         if(Sects.Count==0)return;
+        // A commissioned builder may start a journey while another court
+        // is choosing a plot. Never share the snapshot outside this loop.
+        surveyingPlots=Wild&&People.Count>=2048&&Sects.Count>=8;
+        try{DevelopCourts();}
+        finally{activity.PlotEdits=null;surveyingPlots=false;}
+    }
+    void DevelopCourts(){
         foreach(var s in Sects.Values){
             if(s.WildCourt){
                 if(s.Leader==0)ElectSuccessor(s);
@@ -197,7 +234,7 @@ public sealed partial class World {
                 }
                 s.Buildings.Add(store);
             }
-            ConstructionRevision++;
+            StructureChanged(Area[s.Site]);
             s.Progress=0;s.Started=Tick;
         }
         // A personal apprenticeship and a place to live are distinct.

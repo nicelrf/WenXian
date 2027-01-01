@@ -13,6 +13,7 @@ public sealed partial class World {
         var map=Maps[Area[site]];int c=Cell(site);
         if(!map.OpenGround(c)||map.Steps.Contains(c)||map.OccupiedPlots.Contains(c)||
            PassageCell(Area[site],c))return false;
+        if(Sects.Count>=8&&!HasCourtLand(Area[site],c))return true;
         foreach(var s in Sects.Values)if(Area[s.Site]==Area[site]&&s.Land.Contains(c)&&
             (MemberOf(a)!=s&&!s.Permits.Contains(a.Id)||MemberOf(b)!=s&&!s.Permits.Contains(b.Id)))return false;
         return true;

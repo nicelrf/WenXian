@@ -80,6 +80,7 @@ public sealed partial class World {
         var m=Maps[map];
         if(here<0)return -1;
         int sight=Math.Min(16,Sense(p)),r=rock?2*sight:sight,best=-1,score=int.MinValue;
+        PlotTraffic? traffic=null;
         uint salt=IdentityRoll(Seed,p.Id,unchecked((int)Tick));
         double heading=IdentityRoll(Seed,p.Id,(int)(Tick/(5*Year)))*Math.Tau/uint.MaxValue;
         var (north,east)=Math.SinCos(heading);
@@ -106,7 +107,16 @@ public sealed partial class World {
             // Crossing a mountain pass while scouting is legal. Requiring a
             // campsite here excluded almost the entire sight radius of a mine.
             if(!rock&&!AllowsLeisure(p,map,at.X,at.Y)||!GroundClear(map,at.X,at.Y,at.X,at.Y))continue;
-            if(building&&!PlotFree(map,CaveBase(1,at.X,at.Y)))continue;
+            if(building){
+                if(traffic==null){
+                    // Each sampled grid coordinate differs from the origin by at most r.
+                    var center=m.Point(here);var size=new PlotRange(CaveBase(1,0,0));
+                    traffic=plotTraffic;
+                    traffic.Collect(this,map,new(center.X-64*r+size.Left,center.Y-32*r+size.Top,
+                        center.X+64*r+size.Right,center.Y+32*r+size.Bottom),null);
+                }
+                if(!CheckPlot(map,CaveBase(1,at.X,at.Y),traffic))continue;
+            }
             best=cell;score=value;
         }
         return best<0?-1:Locate(map,best);
@@ -133,6 +143,7 @@ public sealed partial class World {
             foreach(var news in peer.Prospects.Values){
                 if(news.Mouth<0||p.Prospects.ContainsKey(news.Site)||!SameLand(p.Site,news.Mouth))continue;
                 if(!WillTell(peer,p))break;
+                TraceInquiry(p,peer,news);
                 FieldMail.Add(new(p.Id,Tick+HelpDelay(p,peer)+HelpDelay(peer,p),Mine:news,From:id));
                 return;
             }
@@ -153,6 +164,7 @@ public sealed partial class World {
         bool local=p.Prospects.Values.Any(v=>v.Mouth>=0&&SameLand(p.Site,v.Mouth));
         bool skip=SkipOreSurvey(p);
         if(following&&(local||skip))RetireRidge(p.RidgeSearch!);
+        TraceSurvey(p,local,following,skip,roll);
         if(roll%100>=(local?7:following?86:p.Rank>0?66:38)*C("mineWill")/76||skip)return false;
         p.LastSurvey=Tick;
         if(!local){

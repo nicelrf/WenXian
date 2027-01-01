@@ -47,6 +47,25 @@ public sealed partial class World {
         {
             var (w,h,f)=Start();
             var guest=Adult(w,k+1);var investor=Adult(w,k+size);
+            for(int i=0;i<9;i++){
+                var other=Adult(w,east+i*size,1200,1);
+                w.Promote(other,true);
+                w.Funds.Add(new(){Site=other.Site,Leader=other.Id,Founders=[other.Id]});
+            }
+            check(w.HasFoundingCommitment(h)&&!w.HasFoundingCommitment(guest)&&
+                w.DonateFounding(f,guest,10)&&!w.HasFoundingCommitment(guest),"多个项目中普通捐助不占合伙名额");
+            check(w.JoinFoundingCall(f,investor,100)&&w.HasFoundingCommitment(investor)&&
+                !w.HasFoundingCommitment(investor,foundersOnly:true),"同刻认缴后立即登记合伙人，区别于开山人");
+            w.Withdraw(f,investor);
+            check(!w.HasFoundingCommitment(investor)&&w.JoinFoundingCall(f,investor,50),"同刻撤回后可再次认缴");
+            w.CloseFund(f,false);
+            w.Funds.Add(new(){Site=guest.Site,Leader=guest.Id,Founders=[guest.Id]});
+            check(!w.HasFoundingCommitment(investor)&&!w.HasFoundingCommitment(h)&&w.HasFoundingCommitment(guest),
+                "同刻解散并替换项目，总数不变也要释放原成员");
+        }
+        {
+            var (w,h,f)=Start();
+            var guest=Adult(w,k+1);var investor=Adult(w,k+size);
             var remote=Adult(w,east);var across=Adult(w,k+1,1200,1);
             var a=f.Assembly!;
             w.ObserveAssembly(a);

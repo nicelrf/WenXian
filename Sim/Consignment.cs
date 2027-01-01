@@ -196,7 +196,26 @@ public sealed partial class World {
         ask.Owner=p;ask.Product=product;ask.Slot=queue.Count;ask.Units=units;ask.Since=Tick;ask.Seen=true;
         queue.Add(ask);mine.Add(ask);d.Count(shelf,units);d.Posted(Tick,Tick);
     }
-    public void RefreshOffers(Actor p){
+    // Only the owner's inventory is read while pricing crafted goods.
+    // A worker writes into its own block. The simulation owner posts the
+    // same products in catalogue order, including repeated equipment.
+    readonly record struct CraftOffers(List<(int Product,long Units)>? Items,int First,int End);
+    void QuoteCraft(Actor p,Appraisal a,Desk? desk,List<(int Product,long Units)>? items){
+        void Offer(int product,long units){
+            if(units<=0)return;
+            if(desk!=null)Put(p,desk,product,units);
+            else items!.Add((product,units));
+        }
+        var b=p.Bag;
+        foreach(var g in b.Gear)if(!g.Equipped&&a.Equipment(g).Selling)Offer(Product((int)g.Kind,g.Tier,g.Quality),1);
+        foreach(var paper in b.Papers)Offer(Product((int)paper.Kind,paper.Tier,paper.Quality),a.Paper(paper).Offered);
+        if(b.Drawings.AsSpan().ContainsAnyExcept(0L)){
+            for(int i=0;i<b.Drawings.Length;i++)if(b.Drawings[i]>0)
+                Offer(Product(Exchange.Plan((Design)i)),a.Drawing((Design)i,b.Drawings[i]).Offered);
+        }
+    }
+    public void RefreshOffers(Actor p)=>RefreshOffers(p,default);
+    void RefreshOffers(Actor p,CraftOffers quotes){
         if(!MarketParticipant(p)||!HasKit(p)){LeaveDesk(p);return;}
         int map=Area[p.Site];
         if(p.TradingAt!=map){LeaveDesk(p);p.TradingAt=map;Counter(map).Prices.Traders++;}
@@ -207,8 +226,15 @@ public sealed partial class World {
             if(HasSurplusSupplies(b))for(int i=0;i<Exchange.SupplyCount;i++)
                 Put(p,d,Product(Exchange.FirstSupply+i),SupplyStock(p,i).Offered);
             if(b.Pills>0)Put(p,d,Product(Exchange.Pill),a.Pills().Offered);
-            if(b.Medicines is {Count:>0})for(int i=0;i<Medicine.Count;i++)
-                Put(p,d,Product(Exchange.FirstMedicine+i),MedicineStock(p,i).Offered);
+            if(b.Medicines is {Count:>0} medicines){
+                // Count once, then quote in catalogue order, including
+                // withdrawals below when the last unit has been consumed.
+                Span<int> doses=stackalloc int[Medicine.Count];doses.Clear();
+                foreach(var unit in medicines)doses[unit.Kind]++;
+                int? recipe=null;
+                for(int i=0;i<doses.Length;i++)if(doses[i]!=0)
+                    Put(p,d,Product(Exchange.FirstMedicine+i),MedicineStock(p,i,doses[i],ref recipe).Offered);
+            }
             if(b.Copies.Count>0){
                 volumes.Clear();
                 foreach(var copy in b.Copies)volumes[copy.Law]=volumes.GetValueOrDefault(copy.Law)+1;
@@ -216,12 +242,11 @@ public sealed partial class World {
             }
             if(b.SecretCopies!=null)foreach(var book in Manuscripts)
                 Put(p,d,Product(ManualCode(book.Art)),OfferedManuals(p,book.Art));
-            foreach(var g in b.Gear)if(!g.Equipped&&a.Equipment(g).Selling)Put(p,d,Product((int)g.Kind,g.Tier,g.Quality),1);
-            foreach(var paper in b.Papers)Put(p,d,Product((int)paper.Kind,paper.Tier,paper.Quality),a.Paper(paper).Offered);
-            if(b.Drawings.AsSpan().ContainsAnyExcept(0L)){
-                for(int i=0;i<b.Drawings.Length;i++)if(b.Drawings[i]>0)
-                    Put(p,d,Product(Exchange.Plan((Design)i)),a.Drawing((Design)i,b.Drawings[i]).Offered);
-            }
+            if(quotes.Items is {} prepared){
+                for(int i=quotes.First;i<quotes.End;i++){
+                    var lot=prepared[i];Put(p,d,lot.Product,lot.Units);
+                }
+            }else QuoteCraft(p,a,d,null);
             if(b.AttireItems!=null)foreach(var item in b.AttireItems){
                 if(!SellWeapon(p,item))continue;
                 int product=Product(Armory.MarketCode(item.Info));
@@ -388,15 +413,41 @@ public sealed partial class World {
         }
         return best!=null&&MatchShelf(buyer,d,best,best.Code==Exchange.Pill?buyer.Available:budget);
     }
+    CraftOffers[] routineCraft=[];
+    // Craft quotes read only the seller's kit. Prices, pills, shelf
+    // insertion, purchase choices and all random draws remain ordered.
+    // Packing the last stall can end a fair and change another seller's
+    // outing, so use live quotes throughout a fair.
+    void PrepareRoutineCraft(List<Actor> batch,int period,int phase){
+        const int size=32;
+        int blocks=(batch.Count+size-1)/size;
+        while(craftBlocks.Count<blocks)craftBlocks.Add([]);
+        if(routineCraft.Length<batch.Count)routineCraft=new CraftOffers[batch.Count+64];
+        SimulationBlocks(blocks,b=>{
+            var offers=craftBlocks[b];offers.Clear();
+            int end=Math.Min((b+1)*size,batch.Count);
+            for(int i=b*size;i<end;i++){
+                var p=batch[i];
+                routineCraft[i]=default;
+                if(p.TradingAt>=0&&p.Id/Month%period!=phase||!CanList(p))continue;
+                int first=offers.Count;
+                QuoteCraft(p,Appraise(p),null,offers);
+                routineCraft[i]=new(offers,first,offers.Count);
+            }
+        });
+    }
     void TradeTick(){
         // At most one routine visit per craft cycle, spread across its ticks.
         // Matching new listings, a requested design and immediate needs do
         // not have to wait for this maintenance visit.
         var batch=windows[(int)(Tick%Month)];
         int period=I("craftMonths"),phase=(int)(Tick/Month%period);
-        foreach(var p in batch){
+        bool split=batch.Count>=256&&WorkParallelism>=3&&Fairs.Count==0;
+        if(split)PrepareRoutineCraft(batch,period,phase);
+        for(int i=0;i<batch.Count;i++){
+            var p=batch[i];
             if(p.Id/Month%period==phase||(p.TradingAt>=0)!=MarketParticipant(p))
-                RefreshOffers(p);
+                RefreshOffers(p,split?routineCraft[i]:default);
         }
         foreach(var p in batch)if(p.TradingAt>=0&&p.Id/Month%period==phase)SeekGoods(p);
     }

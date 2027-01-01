@@ -71,7 +71,8 @@ public sealed partial class World {
     internal static TerrainContact NaturalHit(Region m,TreeLayout trees,double x,double y,double tx,double ty,
         double pad=3,bool cut=false,bool ignoreFelling=false)=>NaturalHit(m,trees,x,y,tx,ty,pad,cut,null,ignoreFelling);
     static TerrainContact NaturalHit(Region m,TreeLayout trees,double x,double y,double tx,double ty,
-        double pad,bool cut,PlacementGround? placement,bool ignoreFelling=false,HashSet<int>? planting=null,HashSet<int>? blocked=null){
+        double pad,bool cut,PlacementGround? placement,bool ignoreFelling=false,HashSet<int>? planting=null,
+        HashSet<int>? blocked=null,List<FootProtection>? pending=null){
         double col=(x+2*y)/64+(m.Width-1)*.5,row=(2*y-x)/64+(m.Height-1)*.5;
         double dx=tx-x,dy=(ty-y)*2,dc=(dx+dy)/64,dr=(dy-dx)/64;
         double margin=.65+Math.Max(0,pad-3)/Math.Sqrt(2048);
@@ -99,15 +100,16 @@ public sealed partial class World {
                 }else if(trees.TryCollisionRoot(cell,out var root,ignoreFelling)){
                     double t=Trunk(x-root.X,2*(y-root.Y),dx,dy,Math.Min(4.7,root.Scale*2.8)+pad);
                     if(t>=best.Fraction)continue;
-                    if(cut)(blocked??m.SuppressedTrees).Add(cell);
-                    else best=new(t,cell,true,root.X,root.Y);
+                    if(!cut)best=new(t,cell,true,root.X,root.Y);
+                    else if(pending!=null)pending.Add(new(cell));
+                    else (blocked??m.SuppressedTrees).Add(cell);
                 }
             }
         }
         return best;
     }
     public bool GroundClear(int map,double ax,double ay,double bx,double by)=>
-        !Wild||HouseClear(map,ax,ay,bx,by)&&NaturalHit(Maps[map],Trees(map),ax,ay,bx,by).Cell<0;
+        Houses(map)?.ClearStep(ax,ay,bx,by)??true;
     bool Sight(int map,double x,double y,double tx,double ty)=>!Wild||
         !ArrayWall(map,x,y,tx,ty)&&TerrainSight(map,x,y,tx,ty);
     bool TerrainSight(int map,double x,double y,double tx,double ty)=>
@@ -136,27 +138,65 @@ public sealed partial class World {
         }
         return double.IsFinite(best);
     }
+    readonly record struct FootProtection(int Cell,Actor? Escort=null);
+    readonly List<List<FootProtection>> footScans=[];
     // New planting and user edits must respect non-grid movement which is
     // already in progress. Eight ordinary centre-to-centre edges have a
     // guaranteed trunk clearance of at least 8 map units by construction.
     void ProtectFeet(int map,HashSet<int>? planting=null,HashSet<int>? blocked=null){
         if(!Wild)return;
         var m=Maps[map];var trees=Trees(map);
-        void Check(double x,double y,double tx,double ty,double pad=3)=>
-            NaturalHit(m,trees,x,y,tx,ty,pad,true,null,planting:planting,blocked:blocked);
-        foreach(var p in People){
-            if(OnMap(p)!=map||p.InMine>=0||p.InRealm||p.Water!=null)continue;
-            var foot=MotionAt(p);
-            if(!foot.Airborne)Check(foot.X,foot.Y,foot.X,foot.Y);
+        void Check(double x,double y,double tx,double ty,double pad=3,List<FootProtection>? pending=null)=>
+            NaturalHit(m,trees,x,y,tx,ty,pad,true,null,planting:planting,blocked:blocked,pending:pending);
+        void Inspect(Actor p,List<FootProtection>? pending,bool cached=false,Motion foot=default){
+            if(!cached){
+                if(OnMap(p)!=map||p.InMine>=0||p.InRealm||p.Water!=null)return;
+                foot=MotionAt(p);
+            }
+            if(!foot.Airborne)Check(foot.X,foot.Y,foot.X,foot.Y,pending:pending);
             if(!foot.Airborne&&p.Encounter is {Chase:{} chase} d){
                 var end=chase.At(p,d.Winner,chase.End);
-                Check(foot.X,foot.Y,end.X,end.Y);
+                Check(foot.X,foot.Y,end.X,end.Y,pending:pending);
             }
-            if(planting!=null&&p.Step is {} step&&!foot.Airborne)Check(foot.X,foot.Y,step.NextX,step.NextY);
-            if(!p.Moving||p.Route is not {Cells.Length:>0} route)continue;
+            if(planting!=null&&p.Step is {} step&&!foot.Airborne)Check(foot.X,foot.Y,step.NextX,step.NextY,pending:pending);
+            if(!p.Moving||p.Route is not {Cells.Length:>0} route)return;
             var from=m.Point(route.Cells[0]);var to=m.Point(route.Cells[^1]);
-            if(!route.FromFoot&&from!=(p.FromX,p.FromY))Check(p.FromX,p.FromY,from.X,from.Y);
-            if(to!=(p.ToX,p.ToY))Check(to.X,to.Y,p.ToX,p.ToY);
+            if(!route.FromFoot&&from!=(p.FromX,p.FromY))Check(p.FromX,p.FromY,from.X,from.Y,pending:pending);
+            if(to!=(p.ToX,p.ToY))Check(to.X,to.Y,p.ToX,p.ToY,pending:pending);
+        }
+        if(People.Count<2048||WorkParallelism==1){
+            foreach(var p in People)Inspect(p,null);
+        }else{
+            // A tree can be covered by several feet. Scan a read-only forest
+            // in parallel, then apply cuts in the original order. A child's
+            // offset depends on earlier cuts, so resolve it at its exact turn.
+            int blocks=(People.Count+255)/256;
+            while(footScans.Count<blocks)footScans.Add([]);
+            bool indexed=rowCount==People.Count&&rowSeq==Seq;
+            SimulationBlocks(blocks,b=>{
+                var pending=footScans[b];pending.Clear();
+                int end=Math.Min(People.Count,(b+1)*256);
+                for(int i=b*256;i<end;i++){
+                    if(indexed&&(activity.Dirty[i>>6]&(1UL<<i))==0&&!rows[i].Special){
+                        ref readonly var row=ref rows[i];
+                        if(row.Map!=map)continue;
+                        if(row.GroundFoot(Tick,out var foot)){
+                            Inspect(row.Person,pending,true,foot);
+                            continue;
+                        }
+                    }
+                    var p=People[i];
+                    if(p.Guardian!=0)pending.Add(new(-1,p));
+                    else Inspect(p,pending);
+                }
+            });
+            for(int b=0;b<blocks;b++){
+                foreach(var hit in footScans[b]){
+                    if(hit.Escort!=null)Inspect(hit.Escort,null);
+                    else (blocked??m.SuppressedTrees).Add(hit.Cell);
+                }
+                footScans[b].Clear();
+            }
         }
         if(planting==null)return;
         long cachedWolves=wolfIndexTick;

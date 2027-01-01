@@ -8,7 +8,7 @@ internal sealed record BankStreet(int Site,int Deck,int Shore,int[] Doors,int[] 
     internal int Bend(Region m,int stop)=>stop+Depth*(m.Width+1);
     internal int Lane(Region m,int stop,bool right)=>m.Adjacent(Bend(m,stop),right?1:3);
 
-    internal static BankStreet? Survey(World world,Region m,int map,Sect s,int deck){
+    internal static BankStreet? Survey(World world,Region m,int map,Sect s,int deck,HashSet<int> frontage){
         int shore=m.BridgeLanding(deck);
         if(shore<0||!s.Trail.Contains(shore)||m.Point(shore).Y<=m.Point(deck).Y)return null;
         var (sx,sy)=m.Point(shore);
@@ -69,6 +69,9 @@ internal sealed record BankStreet(int Site,int Deck,int Shore,int[] Doors,int[] 
                     if(pad.Clearance(x-ox,y-oy)<(stop==shore&&y<sy+20?9:BranchHalf))return null;
             }
         }
+        // Occupying one of these plots could invalidate this street and
+        // allow a later street with overlapping doors to be selected.
+        frontage.UnionWith(checkedCells);
         return street;
     }
 

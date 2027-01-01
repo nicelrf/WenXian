@@ -150,6 +150,7 @@ internal sealed partial class PixelArt
         LoadConstruction();
         PaintManuals();
         PackMapQuartz();
+        DyeOrigin=PackSceneDyes();
         Godot.GD.Print("COURT ATLAS ",Courts.Length," ",skyline.Max(),"/",Rows);
         using var image=Image.CreateFromData(Sheet,Rows,false,Image.Format.Rgba8,bytes);
         Atlas=ImageTexture.CreateFromImage(image);

@@ -11,7 +11,14 @@ internal sealed class FigureMask {
     const int Width=1024;
     internal const string Query="""
         uniform sampler2D figure_list : filter_nearest, repeat_disable;
+        uniform sampler2D motion_frames : filter_nearest, repeat_disable;
+        uniform float motion_phase;
         varying flat ivec2 figure_range;
+        vec2 motion_offset(int slot){
+            int i=slot-1;
+            vec4 pos=texelFetch(motion_frames,ivec2(i%512,i/512),0);
+            return pos.xy+pos.zw*motion_phase;
+        }
         vec4 figure_entry(int i){
             return texelFetch(figure_list,ivec2(i%1024,i/1024),0);
         }
@@ -24,7 +31,8 @@ internal sealed class FigureMask {
         float figure_distance(vec4 entry,vec2 point,float clock){
             vec2 step_xy=vec2(mod(entry.w,256.),floor(entry.w/256.))-vec2(128.);
             vec2 radius=(entry.z<0.?vec2(.71,.95):vec2(.45,.68))*abs(entry.z);
-            vec2 delta=(point-entry.xy-clock*step_xy*.25)/radius;
+            vec2 shift=entry.w<0.?motion_offset(int(-entry.w)):clock*step_xy*.25;
+            vec2 delta=(point-entry.xy-shift)/radius;
             return dot(delta,delta);
         }
         """;
@@ -113,7 +121,14 @@ internal sealed class FigureMask {
         active=false;used=0;reach=V.Zero;
         if(figures.Count!=0){figures.Clear();Array.Clear(buckets);}
     }
-    public void Begin(Viewport window,Rect2 bounds,ImageTexture atlas){
+    public void Begin(Viewport window,Rect2 bounds,ImageTexture atlas,bool markers){
+        // At overview scale a roof is only a few pixels wide. A 64 px bin
+        // would revisit hundreds of unrelated markers for each such roof.
+        pitch=markers?8:64;
+        origin=bounds.Position;
+        across=Math.Clamp(Mathf.CeilToInt(bounds.Size.X/pitch),1,512);
+        down=Math.Clamp(Mathf.CeilToInt(bounds.Size.Y/pitch),1,512);
+        if(buckets.Length<across*down)buckets=new int[across*down];
         V scale=window.GetStretchTransform().Scale;
         var size=(Vector2I)(bounds.Size*scale).Round();
         if(view.Size!=size)view.Size=size;
@@ -121,6 +136,8 @@ internal sealed class FigureMask {
         view.CanvasTransform=new(new V(ratio.X,0),new V(0,ratio.Y),-bounds.Position*ratio);
         copies.Begin(canvas,atlas);
     }
+    internal void SetFrames(ImageTexture image)=>material.SetShaderParameter(Main.MotionTable,image);
+    internal void SetPhase(float t)=>material.SetShaderParameter(Main.MotionPhase,t);
     public void Present(float stride){
         if(!active)return;
         material.SetShaderParameter(Main.StrideClock,stride);
@@ -129,8 +146,9 @@ internal sealed class FigureMask {
 
     // Each figure is indexed once. Expand the query by the largest submitted
     // footprint, then reject individual swept bounds, including stride.
-    const int Across=23,Down=15;
-    readonly int[] buckets=new int[Across*Down];
+    int across=23,down=15,pitch=64;
+    V origin;
+    int[] buckets=new int[23*15];
     struct Figure {
         public V Center,Extent;
         public float Height,Wash;
@@ -140,35 +158,36 @@ internal sealed class FigureMask {
     }
     readonly List<Figure> figures=[];
     V reach;
-    static int Column(float x)=>Math.Clamp((int)(x/64),0,Across-1);
-    static int Row(float y)=>Math.Clamp((int)(y/64),0,Down-1);
-    public void Stamp(V foot,float height,bool focus,V delta){
+    int Column(float x)=>Math.Clamp((int)((x-origin.X)/pitch),0,across-1);
+    int Row(float y)=>Math.Clamp((int)((y-origin.Y)/pitch),0,down-1);
+    public void Stamp(V foot,float height,bool focus,V delta,int slot=0,float margin=0){
         if(height<=0)return;
         V center=foot-V.Down*(height*.45f);
         V extent=(focus?new V(.71f,.95f):new V(.45f,.68f))*height+delta.Abs();
+        if(slot>0)extent+=V.One*margin;
         reach=reach.Max(extent);
-        int tile=Row(center.Y)*Across+Column(center.X);
+        int tile=Row(center.Y)*across+Column(center.X);
         var stride=(delta*4).Round()+new V(128,128);
         figures.Add(new Figure{
             Center=center,Height=height,Extent=extent,Next=buckets[tile],
             Wash=(focus?.15f:.08f)*Mathf.SmoothStep(20,50,height),
-            Entry=new(center.X,center.Y,focus?-height:height,stride.X+stride.Y*256)
+            Entry=new(center.X,center.Y,focus?-height:height,slot>0?-slot:stride.X+stride.Y*256)
         });
         buckets[tile]=figures.Count;
     }
     // A solid roof hides earlier figures from subsequent scenery as well as
     // from picking. A visible head or torso still warrants a cutaway.
-    public void Block(V lo,V hi,Func<V,bool> solid){
+    public void Block<T>(V lo,V hi,T item,Func<T,V,bool> solid){
         var list=CollectionsMarshal.AsSpan(figures);
         int last=Column(hi.X),bottom=Row(hi.Y);
         for(int y=Row(lo.Y);y<=bottom;y++)
         for(int x=Column(lo.X);x<=last;x++){
-            int link=buckets[y*Across+x];
+            int link=buckets[y*across+x];
             while(link!=0){
                 ref var f=ref list[link-1];link=f.Next;
                 V c=f.Center;
                 if(f.Hidden||c.X<lo.X||c.X>hi.X||c.Y<lo.Y||c.Y>hi.Y)continue;
-                if(solid(c)&&solid(c-V.Down*(f.Height*.26f)))f.Hidden=true;
+                if(solid(item,c)&&solid(item,c-V.Down*(f.Height*.26f)))f.Hidden=true;
             }
         }
     }
@@ -190,7 +209,7 @@ internal sealed class FigureMask {
         int last=Column(hi.X+reach.X),bottom=Row(hi.Y+reach.Y);
         for(int y=Row(lo.Y-reach.Y);y<=bottom;y++)
         for(int x=Column(lo.X-reach.X);x<=last;x++){
-            int link=buckets[y*Across+x];
+            int link=buckets[y*across+x];
             while(link!=0){
                 ref readonly var f=ref list[link-1];link=f.Next;
                 if(f.Hidden||f.Center.X+f.Extent.X<=lo.X||f.Center.Y+f.Extent.Y<=lo.Y||

@@ -114,6 +114,7 @@ public sealed partial class World {
         EndMountainOuting(o,false);
     }
     void EndMountainOuting(Outing o,bool timeout){
+        TraceParty(o,timeout?"timeout":"returning","");
         var returning=o.Members.ToArray();
         if(!timeout)for(int i=0;i<returning.Length;i++)for(int j=i+1;j<returning.Length;j++)
             if(Get(returning[i]) is {} left&&Get(returning[j]) is {} right)SharedExperience(left,right);

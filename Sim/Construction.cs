@@ -221,7 +221,7 @@ public sealed partial class World {
             // Do not bypass a disciple just because the leader would be cheaper.
             if(bill+fee>s.Stones+head.Available){s.BuildWait="营建款不足";break;}
             if(fresh&&s.SiteWork==null){
-                s.SiteWork=job;m.OccupiedPlots.Add(plot.Cell(m,s.Site));ConstructionRevision++;
+                s.SiteWork=job;m.OccupiedPlots.Add(plot.Cell(m,s.Site));StructureChanged(map,through:LayoutLayer.Ground);
                 if(m.Cells[plot.Cell(m,s.Site)]==3)RebuildPaths(map);
             }
             var path=SitePath(s,job,p);
@@ -233,7 +233,7 @@ public sealed partial class World {
             if(!CanFinance(s,bill+fee+bridge,out int extra)){s.BuildWait="等待宗主补款";break;}
             if(approach){
                 foreach(int k in path)if(m.Cells[k] is 3 or 0)(s.WorkSteps??=[]).Add(k);
-                ConstructionRevision++;
+                StructureChanged(map,through:LayoutLayer.Ground);
                 long repair=Math.Min(s.Stones,bridge);
                 s.Stones-=repair;PostVault(s,-repair,"工地修桥开路");
             }
@@ -303,7 +303,8 @@ public sealed partial class World {
         if(s.SiteWork is not {} job)return;
         if(Get(job.Builder) is {} worker)StandDown(s,worker);
         var m=Maps[Area[s.Site]];
-        m.OccupiedPlots.Remove(job.Plot.Cell(m,s.Site));s.SiteWork=null;ConstructionRevision++;
+        m.OccupiedPlots.Remove(job.Plot.Cell(m,s.Site));s.SiteWork=null;
+        StructureChanged(Area[s.Site],through:LayoutLayer.Ground);
         if(m.Cells[job.Plot.Cell(m,s.Site)]==3)RebuildPaths(Area[s.Site]);
     }
     void HandOverWorks(Sect s,Construction job){

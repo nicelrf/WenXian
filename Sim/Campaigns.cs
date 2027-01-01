@@ -34,8 +34,9 @@ public sealed partial class World {
         return false;
     }
     public Campaign? WarOf(Sect a)=>Campaigns.Find(c=>c.Participates(a.Id));
-    public bool AtWar(Sect a,Sect b)=>a!=b&&(Treaty(a,b)?.War==true||
-        WarOf(a) is {} war&&war.Participates(b.Id)&&war.Attacks(a.Id)!=war.Attacks(b.Id));
+    public bool AtWar(Sect a,Sect b)=>a!=b&&AtWar(a,b,Treaty(a,b));
+    bool AtWar(Sect a,Sect b,Border? edge)=>edge?.War==true||
+        WarOf(a) is {} war&&war.Participates(b.Id)&&war.Attacks(a.Id)!=war.Attacks(b.Id);
     public string WarBlock(Sect a,Sect b){
         var block=TreatyBlock(a,b);
         if(block!="")return block;

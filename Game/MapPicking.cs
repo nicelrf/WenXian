@@ -1,3 +1,4 @@
+using Godot;
 using V=Godot.Vector2;
 namespace WenXian.Game;
 public partial class Main {
@@ -8,16 +9,22 @@ public partial class Main {
         painted.Add((p,rendered.Count,faded));
         if(!faded&&!p.Canopy&&batch.Mask is {HasFigures:true} mask)BlockCanopy(mask,p);
     }
+    Func<Prop,V,bool>? canopySolid;
     void BlockCanopy(FigureMask mask,Prop p){
         V corner=p.Foot-p.Sprite.Pivot*p.Scale,size=p.Sprite.Size*p.Scale;
         if(p.Mark!=null){
             var (source,pivot)=DynastyTile();
             corner=p.Foot-pivot*p.Scale;size=source.Size*(.5f*p.Scale);
         }else if(p.FlagCourt>=0||p.MeetProp!=0){
-            // These props use mesh or flag hit tests instead of atlas bounds.
-            corner=displayBounds.Position;size=displayBounds.Size;
+            // FlagSolid uses the (possibly mirrored) flag rectangle. Enclose
+            // every MeetPropHit mesh, then keep the original screen clip.
+            var bounds=p.MeetProp==0?new Rect2(corner,size):
+                new Rect2(p.Foot-new V(100,103)*p.Scale,new V(200,113)*p.Scale);
+            var visible=bounds.Grow(1).Intersection(displayBounds);
+            if(!visible.HasArea())return;
+            corner=visible.Position;size=visible.Size;
         }
-        mask.Block(corner,corner+size,pt=>SolidProp(p,pt));
+        mask.Block(corner,corner+size,p,canopySolid??=SolidProp);
     }
     Prop? MapPropAt(V point,out int firstActor){
         firstActor=0;
@@ -60,11 +67,13 @@ public partial class Main {
             return;
         }
         if(world.Wild&&InspectField())return;
-        if(CompoundAt(pointer) is {} prop)OpenSect(world.Sects[prop.Site],prop.House);
+        if(CompoundAt(pointer) is {} prop&&world.Sects.TryGetValue(prop.Site,out var sect))OpenSect(sect,prop.House);
     }
     bool InspectField(){
         if(MapPropAt(pointer) is not {} p){
-            if(!OverMeetGround(pointer))return false;
+            // MeetInView projects from the current camera, unlike the
+            // submitted prop and actor lists used for other hit tests.
+            if(!OverMeetGround(previewMoved?mapLayer.Transform*pointer:pointer))return false;
             OpenMeet(current);return true;
         }
         if(p.MeetProp==3){

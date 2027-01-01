@@ -12,15 +12,47 @@ public sealed partial class Fund {
     public FoundingAssembly? Assembly;
     [JsonIgnore] public bool PublicCall=>Assembly is {Open:true}&&Short>0;
     [JsonIgnore] public int PartnerCount=>Promises.Count(p=>p.Partner);
-    [JsonIgnore] public int Received=>Gifts.Sum(g=>g.Amount);
+    [JsonIgnore] public int Received{
+        get{
+            int total=0;
+            foreach(var g in Gifts)total=checked(total+g.Amount);
+            return total;
+        }
+    }
 }
 
 public sealed partial class World {
     public const int FoundingCost=1000,PublicPartnerLimit=8;
     const int PublicMinimum=50;
 
-    bool PublicPartnerOf(Fund f,Actor p)=>f.Promises.Exists(d=>d.Partner&&d.Person==p.Id);
-    bool HasFoundingCommitment(Actor p)=>Funds.Any(f=>f.Founders.Contains(p.Id)||PublicPartnerOf(f,p));
+    static bool PublicPartnerOf(Fund f,Actor p){
+        foreach(var promise in f.Promises)if(promise.Partner&&promise.Person==p.Id)return true;
+        return false;
+    }
+    // The same question is asked by many housing and recruitment decisions.
+    // Build once on demand for this tick. Only the owner changes membership.
+    // Ordinary pledges and gifts confer neither role.
+    readonly HashSet<int> fundFounders=[],fundPartners=[];
+    readonly List<Fund> openCalls=[];
+    long commitmentTick=-1;
+    int indexedFunds=-1;
+    bool HasFoundingCommitment(Actor p,bool foundersOnly=false){
+        if(Funds.Count<8){
+            foreach(var f in Funds)
+                if(f.Founders.Contains(p.Id)||!foundersOnly&&PublicPartnerOf(f,p))return true;
+            return false;
+        }
+        if(commitmentTick!=Tick||indexedFunds!=Funds.Count){
+            fundFounders.Clear();fundPartners.Clear();openCalls.Clear();
+            foreach(var f in Funds){
+                if(f.Assembly is {Open:true})openCalls.Add(f);
+                foreach(int id in f.Founders)fundFounders.Add(id);
+                foreach(var pledge in f.Promises)if(pledge.Partner)fundPartners.Add(pledge.Person);
+            }
+            commitmentTick=Tick;indexedFunds=Funds.Count;
+        }
+        return fundFounders.Contains(p.Id)||!foundersOnly&&fundPartners.Contains(p.Id);
+    }
 
     // Used by the AI and possession alike. Looking at the panel never teaches a rumour.
     public string FoundingVisitBlock(Fund f,Actor p){
@@ -52,6 +84,7 @@ public sealed partial class World {
     public bool JoinFoundingCall(Fund f,Actor p,int fee){
         if(PublicPartnershipBlock(f,p)!=""||fee<Math.Min(PublicMinimum,f.Short)||fee>f.Short||fee>p.Available)return false;
         f.Promises.Add(new(p.Id,fee,0){Partner=true});
+        if(commitmentTick==Tick)fundPartners.Add(p.Id);
         p.Reserved+=fee;
         RefreshOffers(p);
         int host=f.Assembly!.Host;

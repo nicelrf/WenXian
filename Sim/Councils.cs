@@ -14,8 +14,21 @@ public sealed partial class Fund {
     public List<int> Founders=[];
     public List<Pledge> Promises=[];
     public List<Purchase> Purchases=[];
-    [JsonIgnore] public int Short=>World.FoundingCost-Received-Promises.Sum(c=>c.Fee);
-    [JsonIgnore] public int LandShort=>Purchases.Sum(c=>c.Price)-Promises.Sum(c=>c.Extra);
+    [JsonIgnore] public int Short{
+        get{
+            int pledged=0;
+            foreach(var p in Promises)pledged=checked(pledged+p.Fee);
+            return World.FoundingCost-Received-pledged;
+        }
+    }
+    [JsonIgnore] public int LandShort{
+        get{
+            int price=0,extra=0;
+            foreach(var sale in Purchases)price=checked(price+sale.Price);
+            foreach(var p in Promises)extra=checked(extra+p.Extra);
+            return price-extra;
+        }
+    }
 }
 public sealed partial class Sect {
     public bool WildCourt,Broken;
@@ -30,7 +43,11 @@ public sealed partial class World {
     public List<Fund> Funds=[];
     public List<Border> Borders=[];
     public double Power(Actor p)=>(p.Rank switch{0=>1,1=>20,2=>800,3=>64000,_=>10240000})*(1+.15*(Stage(p)-1));
-    public double SectPower(Sect s)=>s.Roster.Select(Get).OfType<Actor>().Where(p=>!p.Child).Sum(Power);
+    public double SectPower(Sect s){
+        double power=0;
+        foreach(int id in s.Roster)if(Get(id) is {Child:false} p)power+=Power(p);
+        return power;
+    }
     double Might(Actor p){
         var v=Stats(p);
         return Power(p)*(1+Bonus(p,0))*(v.Health+v.Damage+v.Defense)*(p.DisabledByWound?1-C("disabilityLoss")/100:1)*CombatStep(p)*(1+(p.Wolves?.Count??0)*.1);
@@ -65,12 +82,14 @@ public sealed partial class World {
         if(founder&&!f.Founders.Contains(p.Id)){
             if(p.Rank<1||MemberOf(p)!=null||f.Founders.Count>=5||HasFoundingCommitment(p))return false;
             f.Founders.Add(p.Id);
+            if(commitmentTick==Tick)fundFounders.Add(p.Id);
         }
         if(fee==0&&extra==0)return founder;
         f.Promises.Add(new(p.Id,fee,extra));p.Reserved+=fee+extra;RefreshOffers(p);return true;
     }
     public void Withdraw(Fund f,Actor p){
         if(!Funds.Contains(f))return;
+        indexedFunds=-1;
         foreach(var d in f.Promises.Where(d=>d.Person==p.Id))p.Reserved-=d.Fee+d.Extra;
         f.Promises.RemoveAll(d=>d.Person==p.Id);f.Founders.Remove(p.Id);ReleaseOrganizer(f,p);RefreshOffers(p);
         if(f.RecheckPlot>0)f.RecheckPlot=0;
@@ -82,6 +101,7 @@ public sealed partial class World {
     }
     void CloseFund(Fund f,bool pay){
         if(!Funds.Remove(f))return;
+        indexedFunds=-1;
         EndAssembly(f,false);
         if(!pay)RefundGifts(f);
         foreach(var d in f.Promises)if(Get(d.Person) is {} p){
@@ -92,14 +112,37 @@ public sealed partial class World {
     }
     public int Elect(Fund f){
         if(f.Founders.Count==1)return f.Founders[0];
-        var candidates=f.Founders.Select(id=>Get(id)!).ToList();
-        var votes=candidates.ToDictionary(p=>p.Id,p=>0);
-        foreach(var v in candidates){
-            var choice=candidates.MaxBy(p=>(p==v?Ambition(v):v.Affinity(p.Id)*.55+(v.Links.GetValueOrDefault(p.Id)?.Trust??0)*.45)
-                +Math.Log10(1+Might(p))*3+f.Promises.Where(a=>a.Person==p.Id).Sum(d=>d.Fee)*.03)!;
-            votes[choice.Id]++;
+        int count=f.Founders.Count;
+        if(count==0)throw new InvalidOperationException("开宗人选为空");
+        // Within one ballot strength and pledges are fixed. Keep the exact
+        // addition order and the first nominee on an equal individual vote.
+        Span<(double Might,double Influence,double Pledge,int Votes)> ballot=count<=16?
+            stackalloc (double,double,double,int)[count]:new (double,double,double,int)[count];
+        for(int i=0;i<count;i++){
+            int id=f.Founders[i],fee=0;
+            foreach(var a in f.Promises)if(a.Person==id)fee=checked(fee+a.Fee);
+            double might=Might(Get(id)!);
+            ballot[i]=(might,Math.Log10(1+might)*3,fee*.03,0);
         }
-        return candidates.OrderByDescending(p=>votes[p.Id]).ThenByDescending(Might).ThenBy(p=>p.Id).First().Id;
+        foreach(int id in f.Founders){
+            var v=Get(id)!;
+            int choice=0;
+            double highest=double.NegativeInfinity;
+            for(int i=0;i<count;i++){
+                int nominee=f.Founders[i];
+                double value=id==nominee?Ambition(v):v.Affinity(nominee)*.55+(v.Links.GetValueOrDefault(nominee)?.Trust??0)*.45;
+                double score=value+ballot[i].Influence+ballot[i].Pledge;
+                if(score>highest){highest=score;choice=i;}
+            }
+            ballot[choice].Votes++;
+        }
+        int winner=0;
+        for(int i=1;i<count;i++){
+            ref var a=ref ballot[i];ref var b=ref ballot[winner];
+            if(a.Votes>b.Votes||a.Votes==b.Votes&&(a.Might>b.Might||
+                a.Might==b.Might&&f.Founders[i]<f.Founders[winner]))winner=i;
+        }
+        return f.Founders[winner];
     }
     public bool Negotiate(Fund f,int site,int seller,int price,bool cave){
         if(!Funds.Contains(f)||!ValidSite(site)||price<0||price>1000000||f.Purchases.Any(d=>d.Site==site)||Area[site]!=Area[f.Site]||
@@ -157,7 +200,7 @@ public sealed partial class World {
         if(parent!=null)Depart(parent,p);
         s.Id=NextSectId++;
         AssignSectFlag(s);
-        Sects.Add(site,s);Register(s,p,null,founding:true);
+        Sects.Add(site,s);courtsById.Add(s.Id,s);courtLand.Courts=-1;Register(s,p,null,founding:true);
         if(parent!=null)foreach(var follower in followers!){
             Depart(parent,follower);
             Register(s,follower,s.Vacancy(Hall.Dorm));
@@ -184,7 +227,7 @@ public sealed partial class World {
         else if(f!=null)Shape(p,Experience.Conviction,"进取",(solo?"独自出资开创":"与同道筹资开创")+s.Name,2);
         TurningPoint(p,VoiceTopic.Found,s.Name);
         CourtEvent(s,p.Name+opening,p.Id,parent,parent==null?"开宗":"分宗");
-        ConstructionRevision++;RebuildPaths(Area[site]);ProtectFeet(Area[site]);MeetOwners(s,p);PruneFairs();
+        StructureChanged(Area[site],addedCourts:1);RebuildPaths(Area[site]);ProtectFeet(Area[site]);MeetOwners(s,p);PruneFairs();
         CheckMeetCalendar(Area[site]);return true;
     }
     // A paid-up group may revisit an unsigned location after a full year of
@@ -210,8 +253,8 @@ public sealed partial class World {
                 if((uint)col>=m.Width||(uint)row>=m.Height)return false;
                 int k=col+row*m.Width;
                 if(!m.OpenGround(k)||m.OccupiedPlots.Contains(k)||!m.Connected(cell,k)||
-                   Sects.Values.Any(s=>Area[s.Site]==map&&s.Land.Contains(k))||
-                   m.Addresses.TryGetValue(k,out int site)&&People.Any(q=>q.BuildingUntil>0&&q.Site==site)||
+                   HasCourtLand(map,k)||
+                   m.Addresses.TryGetValue(k,out int site)&&HasBuilder(site)||
                    !PlotFree(map,new HouseBase(appearance,b,u,v)))return false;
             }
             return true;
@@ -271,7 +314,7 @@ public sealed partial class World {
                 LifeEvent(chief,Deed.FoundSect,$"任{s.Name}宗主期间重建大殿，复宗开门","山门终能再开，接下来要让门中诸事重新走上正轨。");
         }
         Rehouse(s);
-        ConstructionRevision++;RebuildPaths(Area[s.Site]);
+        StructureChanged(Area[s.Site]);RebuildPaths(Area[s.Site]);
     }
     double Excess(Sect s)=>I("disciples")==0?0:Math.Max(0,s.Disciples/(double)I("disciples")-1);
     bool Recruit(Sect s,Actor p)=>p.LeftSectUntil<=Tick&&!s.Declining&&Chance(100/(1+Excess(s)*3));

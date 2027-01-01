@@ -67,7 +67,9 @@ internal sealed class LandSearch
     // would otherwise require two arrays of 25 million integers.
     // A generation identifies the current search. A short walk after a long
     // one never has to clear the previous walk's entire explored area.
-    struct Node { public int Cost,Parent,Extra,Generation; }
+    // A predecessor is exactly one of the eight adjacent cells. The two
+    // byte fields fit in the old parent slot, keeping each page the same size.
+    struct Node { public int Cost,Extra,Generation; public byte Back,Skip; }
     int generation;
     // Recycle pages between walks, even when consecutive paths cross
     // different corners of a large map. Only one frontier is live.
@@ -104,15 +106,20 @@ internal sealed class LandSearch
             first=int.MaxValue;last=-1;free=used=count=0;
             overflow.Clear();order=0;
         }
-        public void Add(int cell,int cost,int score){
-            if(score>=heads.Length){
-                if(score>=Limit){
-                    overflow.Enqueue((cell,cost),((long)score<<32)|order++);
-                    return;
-                }
-                int size=(int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)score+1);
-                Array.Resize(ref heads,size);Array.Resize(ref tails,size);
+        // Keep rare table growth and out-of-range scores out of the
+        // inner loop. An overflow entry keeps the original FIFO tie order.
+        bool MakeRoom(int cell,int cost,int score){
+            if(score>=Limit){
+                overflow.Enqueue((cell,cost),((long)score<<32)|order++);
+                return false;
             }
+            int size=(int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)score+1);
+            Array.Resize(ref heads,size);Array.Resize(ref tails,size);
+            return true;
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void Add(int cell,int cost,int score){
+            if(score>=heads.Length&&!MakeRoom(cell,cost,score))return;
             int slot=free;
             if(slot!=0)free=entries[slot].Next;
             else if((slot=++used)==entries.Length)Array.Resize(ref entries,entries.Length*2);
@@ -122,6 +129,7 @@ internal sealed class LandSearch
             tails[score]=slot;
             first=Math.Min(first,score);last=Math.Max(last,score);count++;
         }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool Pop(out (int Cell,int Cost) pending){
             if(count==0)return overflow.TryDequeue(out pending,out _);
             int slot;
@@ -138,19 +146,35 @@ internal sealed class LandSearch
     readonly Dictionary<(int Start,int End),LandWards> wardMisses=new();
     Region? missMap;
     HouseGrid? missHouses;
-    int missTerrain,missRevision;
+    int missTerrain,missRevision,missWalls;
     void PrepareWardMisses(Region m,HouseGrid? houses){
-        if(m==missMap&&houses==missHouses&&m.LandVersion==missTerrain&&m.Revision==missRevision)return;
+        int walls=houses?.Revision??0;
+        if(m==missMap&&houses==missHouses&&walls==missWalls&&m.LandVersion==missTerrain&&m.Revision==missRevision)return;
+        missWalls=walls;
         wardMisses.Clear();missMap=m;missHouses=houses;missTerrain=m.LandVersion;missRevision=m.Revision;
     }
     void RememberWardMiss((int Start,int End) trip,LandWards wards){
         if(wardMisses.Count>=1024)wardMisses.Clear();
         wardMisses[trip]=wards;
     }
+    // Three adjacent tiles per row. Open ground is exactly Grass (1),
+    // Wood (2) or Valley (4): a nonzero power of two below eight. Subtract
+    // one per byte to test this in parallel. A zero incurs a borrow and
+    // rejects the whole row. Ignore the fourth byte read by the word load.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    static bool OpenPatch(byte[] cells,int c,int width,int x){
+        if(width<4||(uint)(x-1)>=(uint)(width-3)||c<width||c>=cells.Length-width)return false;
+        static uint Closed(byte[] tiles,int start){
+            uint row=System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(tiles.AsSpan(start));
+            uint previous=unchecked(row-0x010101u);
+            return (row&previous&0xFFFFFFu)|((row|previous)&0xF8F8F8u);
+        }
+        return (Closed(cells,c-width-1)|Closed(cells,c-1)|Closed(cells,c+width-1))==0;
+    }
     // Equivalent to eight Region.Step / Land checks. For a diagonal both
     // side tiles must be land; walls are checked on the actual edge only.
-    static int GroundMask(Region m,int c,int width){
-        int x=c%width,open=0;
+    static int GroundMask(Region m,int c,int width,int x){
+        int open=0;
         if(x>0&&m.Land(c-1))open|=1;
         if(x<width-1&&m.Land(c+1))open|=2;
         if(m.Land(c-width))open|=4;
@@ -166,24 +190,32 @@ internal sealed class LandSearch
     // failure. A full scratch buffer always leaves the usual search intact.
     static bool AcrossWard(LandWards forbidden,int from,int to,int dir,int width)=>
         forbidden.Blocks(to)||dir>=4&&(forbidden.Blocks(from+to%width-from%width)||forbidden.Blocks(to+from%width-to%width));
-    static bool SealedEnd(Region m,HouseGrid? houses,int start,int end,LandWards? forbidden){
-        Span<int> seen=stackalloc int[48];
+    int[]? reverseQueue;
+    readonly HashSet<int> reverseSeen=new();
+    bool SealedEnd(Region m,HouseGrid? houses,int start,int end,LandWards? forbidden,bool deep){
+        // Keep short trips on the stack. If the forward search is still
+        // running after 16K pops, check a larger pocket with indexed visits.
+        Span<int> seen=deep?(reverseQueue??=new int[4096]):stackalloc int[96];
+        if(deep){reverseSeen.Clear();reverseSeen.Add(end);}
         seen[0]=end;int count=1;
         for(int i=0;i<count;i++){
             int cell=seen[i];
             for(int dir=0;dir<8;dir++){
                 int from=m.Adjacent(cell,dir);
-                if(!m.Land(from)||seen[..count].Contains(from)||m.Step(from,dir^1)!=cell||
+                if(!m.Land(from)||(deep?reverseSeen.Contains(from):seen[..count].Contains(from))||
+                    m.Step(from,dir^1)!=cell||
                     ((houses?.BlockedMask(m,from)??0)&(1<<(dir^1)))!=0)continue;
                 if(forbidden!=null&&(AcrossWard(forbidden,from,cell,dir^1,m.Width)||
                     from!=start&&forbidden.Blocks(from)))continue;
                 if(from==start||count==seen.Length)return false;
+                if(deep)reverseSeen.Add(from);
                 seen[count++]=from;
             }
         }
         return true;
     }
-    public int[]? Find(Region m,int start,int end,uint salt,int budget,HouseGrid? houses=null,FootCosts? occupied=null,LandWards? forbidden=null){
+    public int[]? Find(Region m,int start,int end,uint salt,int budget,HouseGrid? houses=null,FootCosts? occupied=null,
+        LandWards? forbidden=null,bool reachOnly=false){
         // An adjusted doorstep or siege approach can lie across a ward even
         // when the requested destination passed the earlier check.
         if(start==end||!m.Land(start)||!m.Land(end)||forbidden?.Blocks(end)==true)return null;
@@ -207,11 +239,21 @@ internal sealed class LandSearch
         }
         int width=m.Width,ex=end%width,ey=end/width;
         ReadOnlySpan<int> offsets=[-1,1,-width,width,-width-1,width+1,width-1,1-width];
+        ReadOnlySpan<sbyte> cols=[-1,1,0,0,-1,1,-1,1],rows=[0,0,-1,1,-1,1,1,-1];
+        // At a child, skip the parent and (only on an open, unrestricted
+        // patch) the neighbours the parent can reach directly. One edge
+        // costs at most 14 before destination charges, two cost at least
+        // 20. These edges cannot improve a cost or affect FIFO ties.
+        ReadOnlySpan<byte> overlap=[0xae,0x5d,0x6b,0x97,0x2a,0x15,0x86,0x49];
+        ReadOnlySpan<byte> reverse=[2,1,8,4,32,16,128,64];
+        int turn=(int)(salt&7);
         At(start)=new Node{Cost=1,Generation=generation};
         queue.Add(start,1,0);
         int expansions=0;
         while(budget-->0&&queue.Pop(out var pending)){
-            if(++expansions==256&&(houses!=null||forbidden!=null)&&SealedEnd(m,houses,start,end,forbidden)){
+            ++expansions;
+            if((expansions==256||expansions==16_384&&unlimited)&&(houses!=null||forbidden!=null)&&
+                SealedEnd(m,houses,start,end,forbidden,expansions>256)){
                 if(unlimited&&forbidden!=null)RememberWardMiss(trip,forbidden);
                 return null;
             }
@@ -221,7 +263,7 @@ internal sealed class LandSearch
             if(current.Cost!=pending.Cost)continue;
             if(c==end){
                 cells.Clear();
-                while(c!=start){cells.Add(c);c=At(c).Parent;}
+                while(c!=start){cells.Add(c);c+=offsets[At(c).Back];}
                 cells.Add(start);cells.Reverse();
                 return cells.ToArray();
             }
@@ -230,27 +272,50 @@ internal sealed class LandSearch
             // tiny improvements. On unusually long unbounded searches finish
             // each cell once from here on. No exit, wall or corner check is
             // skipped, and distinct pending cells retain their full budget.
-            if(unlimited&&expansions>16_384)current.Cost=-baseCost;
-            int open=GroundMask(m,c,width)&~(houses?.BlockedMask(m,c)??0);
-            for(int i=0;i<8;i++){
-                int d=(i+(int)(salt&7))&7;
-                if((open&(1<<d))==0)continue;
+            bool closing=unlimited&&expansions>16_384;
+            if(closing)current.Cost=-baseCost;
+            int cy=c/width,cx=c-cy*width;
+            bool plain=OpenPatch(m.Cells,c,width,cx);
+            int walls=houses?.BlockedMask(m,c)??0;
+            int open=(plain?255:GroundMask(m,c,width,cx))&~walls&~current.Skip;
+            ReadOnlySpan<byte> skip=plain&&walls==0&&forbidden==null?overlap:reverse;
+            // Rotate into the original salted order, including FIFO ties.
+            // The open mask already excludes row wrapping and corner cuts.
+            uint directions=(uint)((open|open<<8)>>turn)&255;
+            bool deck=m.Cells[c]==0;
+            while(directions!=0){
+                int d=(System.Numerics.BitOperations.TrailingZeroCount(directions)+turn)&7;
+                directions&=directions-1;
                 int n=c+offsets[d];
                 if(forbidden!=null&&AcrossWard(forbidden,c,n,d,width))continue;
                 ref var node=ref At(n);
-                int next=baseCost+(d<4?10:14);
-                // Aim for the ramp in either direction. Keep side access
-                // available when a wall or a crowd obstructs the approach.
-                if((m.Cells[c]==0)!=(m.Cells[n]==0)){
-                    int shore=m.BridgeLanding(m.Cells[c]==0?c:n);
-                    if(shore>=0&&shore!=c&&shore!=n)next+=36;
+                // A mine's return check asks only whether a road exists.
+                // Retain a legal witness for later revalidation. No actor
+                // follows it: actual journeys use the weighted search below.
+                if(reachOnly){
+                    if(node.Generation==generation)continue;
+                    node=new Node{Generation=generation,Cost=1,Back=(byte)(d^1),Skip=skip[d]};
+                    int u=Math.Abs(cx+cols[d]-ex),v=Math.Abs(cy+rows[d]-ey);
+                    queue.Add(n,1,Math.Max(u,v)*10+Math.Min(u,v)*4);
+                    continue;
                 }
+                int next=baseCost+(d<4?10:14);
                 bool seen=node.Generation==generation;
                 if(seen){
+                    if(closing)node.Skip|=reverse[d];
                     next+=node.Extra;
+                    // A landing can only add cost. Avoid looking it up for
+                    // a closed vertex or a path that is already no better.
                     if(next>=node.Cost)continue;
                 }
-                int y=n/width,x=n-y*width;
+                // Aim for the ramp in either direction. Keep side access
+                // available when a wall or a crowd obstructs the approach.
+                if(!plain&&deck!=(m.Cells[n]==0)){
+                    int shore=m.BridgeLanding(deck?c:n);
+                    if(shore>=0&&shore!=c&&shore!=n)next+=36;
+                    if(seen&&next>=node.Cost)continue;
+                }
+                int x=cx+cols[d],y=cy+rows[d];
                 if(!seen){
                     // Both the patch preference and traffic snapshot are
                     // fixed for this query, not across actors or ticks.
@@ -261,7 +326,7 @@ internal sealed class LandSearch
                     }
                     node.Generation=generation;node.Extra=extra;next+=extra;
                 }
-                node.Cost=next;node.Parent=c;
+                node.Cost=next;node.Back=(byte)(d^1);node.Skip=skip[d];
                 int dx=Math.Abs(x-ex),dy=Math.Abs(y-ey);
                 int score=next+(Math.Max(dx,dy)*10+Math.Min(dx,dy)*4)*13/10;
                 queue.Add(n,next,score);
@@ -278,10 +343,17 @@ internal sealed class LandSearch
 internal sealed class FootCosts {
     (int Key,int Cost)[] slots=[];
     int mask;
+    // One coarse bit rules out 32 empty cells at once. Only an occupied
+    // block needs a hash probe. Small searches need no map-sized table.
+    uint[] occupied=[];
     public int Count {get;private set;}
     // At most one contribution per member of the current population.
-    public void Reset(int population){
+    public void Reset(int population,int cells=0){
         Count=0;
+        int words=population>=2048?(cells+1023)>>10:0;
+        if(words==0)occupied=[];
+        else if(occupied.Length<words)occupied=new uint[words];
+        else Array.Clear(occupied);
         if(slots.Length<=population*2){
             slots=new (int,int)[System.Numerics.BitOperations.RoundUpToPowerOf2((uint)population*2+1)];
             mask=slots.Length-1;
@@ -294,11 +366,14 @@ internal sealed class FootCosts {
         return ref slots[index];
     }
     public void Add(int cell,int cost){
+        if(occupied.Length>0)occupied[cell>>10]|=1u<<(cell>>5);
         ref var s=ref Slot(cell);
         if(s.Key==0){Count++;s.Key=cell+1;}
         s.Cost+=cost;
     }
-    public int GetValueOrDefault(int cell)=>Slot(cell).Cost;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int GetValueOrDefault(int cell)=>
+        occupied.Length!=0&&(occupied[cell>>10]&(1u<<(cell>>5)))==0?0:Slot(cell).Cost;
 }
 
 public sealed partial class World
@@ -314,12 +389,12 @@ public sealed partial class World
     int walkerMap=-1;
     FootCosts Walkers(Region m,int map){
         if(walkedAt==Tick&&map==walkerMap)return walkersByCell;
-        walkersByCell.Reset(People.Count);walkedAt=Tick;walkerMap=map;
+        walkersByCell.Reset(People.Count,m.Cells.Length);walkedAt=Tick;walkerMap=map;
         SyncActivity();
         for(int i=0;i<rowCount;i++){
             ref readonly var q=ref rows[i];
             if(q.Map!=map||q.Step is not {} step)continue;
-            int cell=m.CellAt(step.NextX,step.NextY);
+            int cell=fieldEndpoints&&q.FieldStep?fieldCells[i]:m.CellAt(step.NextX,step.NextY);
             if(cell<0)continue;
             int cost=step.Wait?32:q.Moving?8:25;
             walkersByCell.Add(cell,cost);

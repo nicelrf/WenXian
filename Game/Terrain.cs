@@ -223,10 +223,11 @@ public partial class Main
         AddFoundingProps();
         SortScenery();
     }
-    void GroundRing(V v,float radius,Color color,float width){
-        DrawSetTransform(v,0,new V(1,.5f));
-        DrawArc(V.Zero,radius,0,Mathf.Tau,36,color,width,true);
-        DrawSetTransformMatrix(Transform2D.Identity);
+    void GroundRing(V v,float radius,Color color,float width)=>GroundRing(DrawingCanvas,v,radius,color,width);
+    static void GroundRing(CanvasItem canvas,V v,float radius,Color color,float width){
+        canvas.DrawSetTransform(v,0,new V(1,.5f));
+        canvas.DrawArc(V.Zero,radius,0,Mathf.Tau,36,color,width,true);
+        canvas.DrawSetTransformMatrix(Transform2D.Identity);
     }
     void Indicators(Region m)=>FieldIndicators(m);
     void Plant(int k,V p,float size,int trunk=-1){

@@ -146,8 +146,18 @@ public sealed partial class World {
         var m=Maps[b.Map];var at=m.Point(b.Cell);
         // Leads and their endpoints bound the stationary walkers. Nearby
         // moving actors use their current feet for the final zone test.
-        return People.Where(p=>!p.Child&&OnMap(p)==b.Map&&
+        var candidates=IsGreatWild(b.Map)&&rowCount==People.Count&&rowSeq==Seq?MountainVisitors():People;
+        return candidates.Where(p=>!p.Child&&OnMap(p)==b.Map&&
             (p.Moving||Math.Abs(p.X-at.X)<900&&Math.Abs(p.Y-at.Y)<450)).Select(p=>p.Id);
+    }
+    IEnumerable<Actor> MountainVisitors(){
+        // Preserve population order. A visit, escort or departure that has
+        // not yet been synced must go through the live checks as well.
+        for(int j=0;j<(rowCount+63)>>6;j++)
+            for(ulong bits=activity.Mountain[j]|activity.Dirty[j];bits!=0;bits&=bits-1){
+                int i=(j<<6)+System.Numerics.BitOperations.TrailingZeroCount(bits);
+                if(i<rowCount)yield return People[i];
+            }
     }
     int BossSpawn(int index,int size){
         var d=Mountains!.Dens[index];var m=Maps[GreatWildMap];

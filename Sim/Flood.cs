@@ -36,7 +36,11 @@ public sealed partial class World {
                 v.Workers.Any(id=>Get(id)?.InMine!=v.Site)||v.Queue.Any(id=>Get(id)?.QueueMine!=v.Site)||
                 v.Flags.Any(id=>!Sects.ContainsKey(id))||v.Manager>=0&&!v.Flags.Contains(v.Manager))throw new InvalidDataException("矿脉记录异常");
         }
-        foreach(var p in People)if(!Enum.IsDefined(p.Errand)||p.LastSurvey<0||p.LastSurvey>Tick||p.MineRetryAt<0||p.MineRetryAt>Tick+Year+Year/2||p.Reserved<0||p.Available<0||p.Reserved!=Funds.Sum(f=>f.Promises.Where(x=>x.Person==p.Id).Sum(x=>x.Fee+x.Extra))||
+        // Verify all reserved balances in a single pass over the pledges.
+        Dictionary<int,int> reserved=[];
+        foreach(var f in Funds)foreach(var x in f.Promises)
+            reserved[x.Person]=checked(reserved.GetValueOrDefault(x.Person)+(x.Fee+x.Extra));
+        foreach(var p in People)if(!Enum.IsDefined(p.Errand)||p.LastSurvey<0||p.LastSurvey>Tick||p.MineRetryAt<0||p.MineRetryAt>Tick+Year+Year/2||p.Reserved<0||p.Available<0||p.Reserved!=reserved.GetValueOrDefault(p.Id)||
             p.CaveDelays>MaxCaveDelays||p.CaveDelays!=0&&(p.BuildingUntil<=Tick||p.BuildingUntil>Tick+Month)||
             p.CaveRetryAfter<0||p.CaveRetryAfter>Tick+Year||p.CaveRetryAfter>Tick&&p.BuildingUntil>0||
             p.InMine>=0&&(!Mines.TryGetValue(p.InMine,out var v)||!v.Workers.Contains(p.Id))||p.Cave>=0&&Caves.GetValueOrDefault(p.Cave)?.Owner!=p.Id)
@@ -46,6 +50,11 @@ public sealed partial class World {
         var m=Maps[map];
         var previous=m.Steps.Count==0?null:new HashSet<int>(m.Steps);
         m.Steps.Clear();
+        // Parent chains are consumed before surveying the next court.
+        // Reuse the scratch space, never the connectivity verdict.
+        Dictionary<int,int> seen=[];
+        Queue<int> dry=[];
+        HashSet<int> required=[];
         foreach(var s in Sects.Values.Where(s=>Area[s.Site]==map)){
             var old=s.Trail;s.Trail=[];s.Broken=false;
             if(s.WorkSteps is {} access){
@@ -58,8 +67,9 @@ public sealed partial class World {
             }
             var root=s.Buildings.Find(b=>b.Kind==Hall.Main)??s.Buildings.FirstOrDefault()??s.SiteWork?.Plot;if(root==null)continue;
             int start=root.Cell(m,s.Site);
-            var required=s.Footprints.Select(b=>b.Cell(m,s.Site)).ToHashSet();
-            var seen=CourtRoutes(m,s,start,required,old,bridge&&target==s,out int foot);
+            required.Clear();
+            foreach(var house in s.Footprints)required.Add(house.Cell(m,s.Site));
+            CourtRoutes(m,s,start,required,old,bridge&&target==s,out int foot,seen,dry);
             if(foot>=0)required.Add(foot);else s.Broken=true;
             foreach(int k in required){
                 if(!seen.ContainsKey(k)){s.Broken=true;continue;}
@@ -158,7 +168,7 @@ public sealed partial class World {
             s.InTransit.Clear();
         }
         foreach(var b in s.Buildings.ToArray())Destroy(s,b,m,true);
-        Sects.Remove(s.Site);RebuildPaths(Area[s.Site]);
+        Sects.Remove(s.Site);courtsById.Remove(s.Id);courtLand.Courts=-1;RebuildPaths(Area[s.Site]);
     }
     void Dissolve(Sect s,string why){
         if(!Exists(s))return;
@@ -183,7 +193,8 @@ public sealed partial class World {
         if(exit&&missing.All(k=>IsolatedPlot(m,s,start,k,true,s.Trail,true)))return false;
         // Do not draw on the vault or the leader's purse for an impossible
         // crossing. A partial repair must reopen at least one actual route.
-        var preview=CourtRoutes(m,s,start,plots,s.Trail,true,out int foot);
+        Dictionary<int,int> preview=[];
+        CourtRoutes(m,s,start,plots,s.Trail,true,out int foot,preview,[]);
         if((exit||foot<0)&&!missing.Any(preview.ContainsKey))return false;
         if(!Pay(s,I("expandCost")))return false;
         RebuildPaths(Area[s.Site],true,s);
@@ -223,7 +234,7 @@ public sealed partial class World {
         }
         s.Site=p.Site;s.DeclinedAt=-1;s.Started=Tick;s.Progress=0;
         s.SquareRadius=surveyed.SquareRadius;s.Land=surveyed.Land;s.Claims=surveyed.Claims;s.Trail.Clear();s.Neighbors.Clear();s.Permits.Clear();
-        s.Buildings.Add(new(Hall.Main,1,0,0));Sects.Add(s.Site,s);
+        s.Buildings.Add(new(Hall.Main,1,0,0));Sects.Add(s.Site,s);courtsById.Add(s.Id,s);courtLand.Courts=-1;
         Maps[Area[s.Site]].OccupiedPlots.Add(Cell(s.Site));RebuildPaths(Area[s.Site]);
         ConstructionRevision++;
         foreach(int id in s.Roster){
@@ -334,7 +345,7 @@ public sealed partial class World {
                     FactOf(p,Deed.Move,Place(c.Site)+"的洞府遭水淹毁",tag:FactTag.Flooded);
                     React(p,"旧洞府已经被水淹毁，修行和起居都得另作安排。",ThoughtKind.TurningPoint);
                 }
-                Caves.Remove(c.Site);m.OccupiedPlots.Remove(Cell(c.Site));
+                Caves.Remove(c.Site);m.OccupiedPlots.Remove(Cell(c.Site));vacantAt=-1;
             }
             foreach(int k in LostBooks.Keys.Where(i=>Area[i]==map&&m.Cells[Cell(i)]==0).ToArray())LostBooks.Remove(k);
             foreach(int k in Estates.Keys.Where(i=>Area[i]==map&&m.Cells[Cell(i)]==0).ToArray()){

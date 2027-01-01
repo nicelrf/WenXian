@@ -43,7 +43,7 @@ public sealed partial class World {
             const double r=2*CellSpan;
             for(int row=Grid(b.Y-r*.5);row<=Grid(b.Y+r*.5);row++)
             for(int col=Grid(b.X-r);col<=Grid(b.X+r);col++)
-            for(int j=heads[Bin(col,row,b.Map)]-1;j>=0;j=people[j].Next){
+            for(int j=heads[Bin(col,row,b.Map)]-1;j>=0;j=links[j].Next){
                 ref var q=ref people[j];
                 if(j==i||q.Map!=b.Map||q.Column!=col||q.Row!=row)continue;
                 double dx=q.X-b.X,dy=2*(q.Y-b.Y);
@@ -147,7 +147,10 @@ public sealed partial class World {
                 if(!inside&&(step.Passage is not {Extra:>0} prior||
                     prior.Turn<0&&prior.Remaining==0||prior.Stalled>=6||p.Act!=Work.Rest||
                     !passages[b.Map].Contains(b.X,b.Y,prior.Extra))){
-                    if(b.Resting){step.CheckedPassage=passages[b.Map];step.CheckedSharing=b.SharedEntry;}
+                    if(b.Resting){
+                        passages[b.Map].Remember(step,b.X,b.Y);step.CheckedSharing=b.SharedEntry;
+                        step.CheckedAction=p.Act;
+                    }
                     step.CourtPauseUntil=0;
                     step.Passage=null;
                     continue;

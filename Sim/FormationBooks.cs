@@ -25,7 +25,7 @@ public sealed class ArrayEntry {
     public long Received;
 }
 public sealed partial class Sect {
-    public SortedDictionary<int,ArrayEntry> ArrayLibrary=new();
+    public SortedList<int,ArrayEntry> ArrayLibrary=new();
 }
 public sealed partial class World {
     public int ArraySeq;
@@ -95,7 +95,10 @@ public sealed partial class World {
     }
     void TransferArrayDebt(Actor lost){
         if(ArraySeq==0)return;
-        foreach(var s in Sects.Values)foreach(var entry in s.ArrayLibrary.Values){
+        // At most ten grades. Walk the sorted values without allocating
+        // an iterator for every court on every death.
+        foreach(var s in Sects.Values)for(int i=0;i<s.ArrayLibrary.Count;i++){
+            var entry=s.ArrayLibrary.GetValueAtIndex(i);
             if(entry.Due==0||entry.Creditor!=lost.Id)continue;
             var k=lost.Family;
             IEnumerable<int> relatives=new[]{k?.Mate??0}.Concat(k?.Children??[]).Append(k?.Father??0).Append(k?.Mother??0)
@@ -131,6 +134,32 @@ public sealed partial class World {
         SettleSale(seller,p,expected,book.Label,FirstCopy,true);
         return true;
     }
+    // A listing fixes the buyer roster for this review. Workers only
+    // screen the same snapshot. Money, books and purchase limits remain
+    // live, and sellers still choose the first eligible buyer in order.
+    int[] bookMarkets=[];
+    void CheckBookMarkets(int block){
+        int end=Math.Min(People.Count,(block+1)*256);
+        for(int i=block*256;i<end;i++){
+            var q=People[i];
+            bookMarkets[i]=!IsPossessed(q)&&OpenShop(q)&&MemberOf(q)!=null?MarketOf(q):-2;
+        }
+    }
+    Dictionary<int,List<Actor>> BookShoppers(){
+        int n=People.Count;
+        if(bookMarkets.Length<n)bookMarkets=new int[n+256];
+        int blocks=(n+255)/256;
+        if(n>=2048&&WorkParallelism>1)SimulationBlocks(blocks,CheckBookMarkets);
+        else for(int b=0;b<blocks;b++)CheckBookMarkets(b);
+        Dictionary<int,List<Actor>> markets=[];
+        for(int i=0;i<n;i++){
+            int map=bookMarkets[i];
+            if(map==-2)continue;
+            if(!markets.TryGetValue(map,out var buyers))markets.Add(map,buyers=[]);
+            buyers.Add(People[i]);
+        }
+        return markets;
+    }
     void ArrayBookMonth(){
         if(ArraySeq==0)return;
         Dictionary<int,List<Actor>>? shoppers=null;
@@ -151,8 +180,7 @@ public sealed partial class World {
                 if(!ArrayOffer(p,book)||book.Copied&&!book.Copy)continue;
                 // Build a small-world buyer index only in months with an
                 // actual listing. Keep actor order for deterministic replays.
-                shoppers??=People.Where(q=>!IsPossessed(q)&&OpenShop(q)&&MemberOf(q)!=null)
-                    .GroupBy(MarketOf).ToDictionary(g=>g.Key,g=>g.ToList());
+                shoppers??=BookShoppers();
                 if(!shoppers.TryGetValue(MarketOf(p),out var candidates))break;
                 var buyer=candidates.Find(q=>q!=p&&q.Shop.LastPurchase!=Tick&&
                     MemberOf(q) is {} home&&!home.ArrayLibrary.ContainsKey(book.Grade)&&

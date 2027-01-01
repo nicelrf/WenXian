@@ -97,7 +97,7 @@ public partial class Main {
         Color tone=item==null?new Color("a5bfaf83"):Colors.White;
         if(slot==BodySlot.Weapon){
             var weapon=item??placeholder??Armory.Weapon(1,0,Affinity.Mana);
-            armArt.Draw(this,WeaponArt.Slot(weapon),x,y,height,tint:tone);
+            armArt.Draw(DrawingCanvas,WeaponArt.Slot(weapon),x,y,height,tint:tone);
         }else DrawStamp(PanelStamp.Wear(slot,item),x,y,height,tone);
     }
     static string WearStat(WearBonus b,int n)=>n switch{

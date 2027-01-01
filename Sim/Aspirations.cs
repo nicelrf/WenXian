@@ -119,18 +119,36 @@ public sealed partial class World {
         if(p.Child||p.Devil||IsPossessed(p)||p.End<=Tick||
             Tick-Math.Max(p.Start,p.GoalChangedAt)<GoalPatienceYears*Year)return;
         var evidence=p.GoalExperiences;
-        evidence?.RemoveAll(e=>GoalEvidence(e)==0);
-        if(evidence is {Count:0})p.GoalExperiences=evidence=null;
         if(evidence==null&&change==null)return;
-
+        // One note per aim. Compact expired evidence in the original order,
+        // then score only eligible choices, preserving the usual tie order.
+        Span<int> notes=stackalloc int[GoalMethods.Length];
+        notes.Clear();
+        bool eligible=change!=null;
+        if(evidence!=null){
+            int count=0;
+            for(int i=0;i<evidence.Count;i++){
+                var note=evidence[i];
+                int strength=GoalEvidence(note);
+                if(strength==0)continue;
+                if(count!=i)evidence[count]=note;
+                notes[(int)note.Aim]=++count;
+                if(strength>=12&&note.Aim!=p.Aim)eligible=true;
+            }
+            if(count<evidence.Count)evidence.RemoveRange(count,evidence.Count-count);
+            if(count==0)p.GoalExperiences=null;
+        }
+        if(!eligible)return;
         var best=p.Aim;
         double high=GoalPreference(p,best)+GoalMargin;
         string? reason=null;
         foreach(var aim in AspirationChoices){
             if(aim==p.Aim)continue;
-            var note=evidence?.Find(e=>e.Aim==aim);
-            if((change==null||aim==Aspiration.Craft)&&(note==null||GoalEvidence(note)<12))continue;
-            double score=GoalPreference(p,aim)+(note==null?0:GoalEvidence(note));
+            int index=notes[(int)aim];
+            var note=index==0?null:evidence![index-1];
+            int strength=note==null?0:GoalEvidence(note);
+            if((change==null||aim==Aspiration.Craft)&&strength<12)continue;
+            double score=GoalPreference(p,aim)+strength;
             if(score<=high)continue;
             high=score;best=aim;
             reason=note?.Reason??change;

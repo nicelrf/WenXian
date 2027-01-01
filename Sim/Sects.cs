@@ -130,10 +130,13 @@ public sealed partial class World {
     }
     void SectYear(){
         double chance=C("sectChance");
+        // Between successful charters the annual pass changes only personal
+        // decisions. Count residents and vacancies once per map in that span.
+        bool?[]? demand=Wild&&chance>0?new bool?[Maps.Length]:null;
         if(chance>0)foreach(var p in People){
             if(IsPossessed(p)||p.Rank<1||!Free(p)||p.Plan!=null)continue;
             if(Wild){
-                if(MemberOf(p)==null&&LocalSect(p)==null)ConsiderFounding(p);
+                if(MemberOf(p)==null&&LocalSect(p)==null&&ConsiderFounding(p,demand))Array.Clear(demand!);
                 continue;
             }
             var existing=LocalSect(p);
@@ -155,13 +158,13 @@ public sealed partial class World {
     }
     internal void RestoreSects(){
         members.Clear();ruinedHalls.Clear();
-        var usedIds=new HashSet<int>();
+        courtsById.Clear();
         if(NextSectId<=0)throw new InvalidDataException("宗门编号异常");
         foreach(var (site,s) in Sects){
             void Require([System.Diagnostics.CodeAnalysis.DoesNotReturnIf(false)] bool ok){
                 if(!ok)throw new InvalidDataException("宗门营建、居所或公产异常");
             }
-            Require(ValidSite(site)&&s.Id>0&&s.Id<NextSectId&&usedIds.Add(s.Id)&&s.OriginId>=0&&s.OriginId<s.Id);
+            Require(ValidSite(site)&&s.Id>0&&s.Id<NextSectId&&courtsById.TryAdd(s.Id,s)&&s.OriginId>=0&&s.OriginId<s.Id);
             Require(s.FlagStyle==0||SectFlags.Contains(s.FlagStyle));
             RestoreCourt(s,site);CheckSuccession(s);
         }

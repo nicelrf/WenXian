@@ -47,6 +47,9 @@ public sealed partial class World {
             for(int i=0;i<count;i++){
                 ref readonly var row=ref w.rows[i];
                 if(row.Escorted){dirty[i>>6]|=1UL<<i;continue;}
+                // NearbyPeer excludes travellers before any detection. A
+                // change of journey during this batch marks the slot dirty.
+                if(row.Moving)continue;
                 int ax=Column(row.X);
                 Add(row.Map,ax,i);
                 if(row.Step is not {} step)continue;

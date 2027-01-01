@@ -45,7 +45,7 @@ public partial class Main {
                 break;
             case MapSign.Lotus:
                 signBatch.Flush();
-                herbs.DrawPlate(this,center+new V(0,13)*s,4,1.12f*s,true);
+                herbs.DrawPlate(DrawingCanvas,center+new V(0,13)*s,4,1.12f*s,true);
                 return;
             case MapSign.Paw:case MapSign.BarePaw:
                 signBatch.Flush();DenPictograph(center,side,sign==MapSign.Paw);return;

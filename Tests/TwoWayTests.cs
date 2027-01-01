@@ -3,7 +3,35 @@ using WenXian.Sim;
 using static WenXian.Sim.NarrowField;
 
 static class TwoWayTests {
+    // A displaced traveller still came through the same end of the bridge.
+    // At stop seven the follower would otherwise attempt a local bypass.
+    static void SharedExitAfterLoad(Rules rules,Action<bool,string> check){
+        var w=Create(rules,1,pace:.6,packed:true);
+        void March(Actor a,int from,int dest){
+            var cells=Enumerable.Range(Row*Size+from,dest-from+1).ToArray();
+            var target=w.Maps[0].Point(cells[^1]);
+            a.Focus=w.Locate(0,cells[^1]);
+            w.FollowField(a,a.Focus,target.X,target.Y,cells,Work.Wander,"过桥赶路");
+        }
+        var p=w.People[0];
+        March(p,Left-1,Right+23);
+        while(w.Tick<500&&(p.Step==null||p.Step.NextCell<p.Route!.LaneEnd+6))w.Advance(1);
+        check(w.Tick<500&&p.Step!=null,"后队已过桥，正在狭道出口外");
+        var q=w.SpawnAt(0,Row*Size+Left-2);
+        March(q,Left-2,Right+22);
+        var step=p.Step!;
+        step.Stopped=6;
+        // Just beyond the 17.5 px body. The next stride would overlap.
+        double x=step.NextX+17.7,y=step.NextY;
+        q.Step=new(){Start=w.Tick,Site=q.Site,Target=q.Target,AnchorX=q.X,AnchorY=q.Y,X=x,NextX=x,Y=y,NextY=y};
+        var copy=Storage.Decode(Storage.Encode(w),rules);
+        check(Storage.Hash(w)==Storage.Hash(copy),"狭道出口存读当刻一致");
+        w.Advance(1);copy.Advance(1);
+        check(p.Step is {Stopped:7,Wait:true,Detours:0}&&Storage.Hash(w)==Storage.Hash(copy),
+            "同向前队偏离中心线，读档后仍排队等待，不改道");
+    }
     internal static void Regression(Rules rules,Action<bool,string> check){
+        SharedExitAfterLoad(rules,check);
         // An approach on the wrong side of the bank must not cut directly
         // through the file leaving the bridge. The caller may reuse its array.
         foreach(bool vertical in new[]{false,true}){
@@ -46,29 +74,30 @@ static class TwoWayTests {
                   $"post clears the lane between opposing queues vertical={vertical}, peak={peak} failures={failures} {watch}");
         }
 
-        Run(rules,64,3000,7,3000,32,155);
+        Run(rules,64,3000,7,3000,32,155,assigned:true);
         check(true,"opposing walkers actually pass on one shared tile and resume after reload");
         Run(rules,18,1600,7,1600,9,180,straight:true);
-        Run(rules,26,2200,7,2200,13,180,vertical:true,straight:true,fatigue:StartFatigue.OneBank);
+        Run(rules,26,2200,7,2200,13,180,vertical:true,straight:true,fatigue:StartFatigue.OneBank,assigned:true);
         check(true,"straight queues clear each other's tails even with unequal fatigue");
         foreach(bool vertical in new[]{false,true}){
-            Run(rules,256,8000,7,8000,128,25,vertical,fatigue:StartFatigue.MostlyExhausted);
-            Run(rules,256,8000,7,8000,128,85,vertical,fatigue:StartFatigue.EmptyStamina);
+            Run(rules,256,8000,7,8000,128,25,vertical,fatigue:StartFatigue.MostlyExhausted,assigned:true);
+            Run(rules,256,8000,7,8000,128,85,vertical,fatigue:StartFatigue.EmptyStamina,assigned:true);
         }
         check(true,"a short step landing on a merge cannot trap the approaching diagonal");
-        Run(rules,1024,18000,7,3000,512,1650);
+        Run(rules,1024,18000,7,3000,512,1650,assigned:true);
         check(true,"a full queue leaves room for the person ahead to turn onto a goal");
-        Run(rules,256,1600,100,1600,128,141,true);
+        Run(rules,256,1600,100,1600,128,141,true,assigned:true);
         check(true,"rotated crossing preserves clearance at both banks at maximum walking speed");
-        Run(rules,256,1600,90,1600,128,70,true);
-        Run(rules,1024,3600,100,3600,512,124,true);
+        Run(rules,256,1600,90,1600,128,70,true,assigned:true);
+        Run(rules,1024,3600,100,3600,512,124,true,assigned:true);
         check(true,"a full-speed merge reserves the intermediate centre and the next turn");
     }
-    internal static void Run(Rules rules,int count,int ticks,int pace10,int report,int require,int save,bool vertical=false,bool straight=false,StartFatigue fatigue=StartFatigue.Fresh,int interval=0,string? output=null){
+    internal static void Run(Rules rules,int count,int ticks,int pace10,int report,int require,int save,bool vertical=false,bool straight=false,StartFatigue fatigue=StartFatigue.Fresh,int interval=0,string? output=null,bool assigned=false){
         if(interval<0||ticks<1||report<1||require<0||require>count/2||save<0||save>0&&save+60>ticks)
             throw new ArgumentException("Invalid observation window or crossing quota");
         var clock=Stopwatch.StartNew();
         var w=Create(rules,count,pace10/10.0,twoWay:true,vertical:vertical,straight:straight,fatigue:fatigue);
+        if(assigned)NarrowTests.AssignBanks(w);
         Console.WriteLine($"initial lifespan tick={w.People.Min(p=>p.End)} world pace={w.C("pace")} remaining actors={w.People.Count}");
         var goals=w.People.Select(p=>p.Target).ToArray();
         int Along(int c)=>vertical?Size-c/Size:c%Size;

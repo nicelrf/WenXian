@@ -21,13 +21,15 @@ public sealed partial class World {
     const int ProduceMemory=8;
     readonly List<ProduceSpot> localProduce=[];
     static void KeepSource(List<ProduceNews> all,ProduceNews news){
-        int i=all.FindIndex(o=>o.Map==news.Map&&o.Cell==news.Cell);
-        if(i>=0){
+        int i=0;
+        while(i<all.Count&&(all[i].Map!=news.Map||all[i].Cell!=news.Cell))i++;
+        if(i<all.Count){
             if(all[i].Seen>news.Seen||all[i].Seen==news.Seen&&all[i].Ripe>=news.Ripe)return;
             all.RemoveAt(i);
         }
-        int s=all.FindIndex(o=>o.Seen<=news.Seen);
-        if(s<0)all.Add(news);else all.Insert(s,news);
+        int s=0;
+        while(s<all.Count&&all[s].Seen>news.Seen)s++;
+        all.Insert(s,news);
         if(all.Count>ProduceMemory){
             // Retain at least the most recent site of each material when possible.
             int mask=0,drop=ProduceMemory;

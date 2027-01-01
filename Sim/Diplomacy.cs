@@ -10,7 +10,16 @@ public sealed class Border {
     public string Event="";
 }
 public sealed partial class World {
-    public Sect? CourtById(int id)=>id>0?Sects.Values.FirstOrDefault(s=>s.Id==id):null;
+    // Leagues refer to permanent IDs, even after a court changes sites.
+    // This is a lookup only. All decisions still iterate in council order.
+    readonly Dictionary<int,Sect> courtsById=[];
+    public Sect? CourtById(int id){
+        if(id<=0)return null;
+        if(courtsById.TryGetValue(id,out var s)&&s.Id==id&&Exists(s))return s;
+        // Loading and initial assembly can consult a partially built index.
+        foreach(var court in Sects.Values)if(court.Id==id)return court;
+        return null;
+    }
     public Border? Treaty(Sect s,Sect t)=>Borders.Find(d=>d.A==s.Site&&d.B==t.Site||d.B==s.Site&&d.A==t.Site);
     Border Relations(int a,int b){
         var rel=Borders.Find(d=>d.A==a&&d.B==b||d.A==b&&d.B==a);
@@ -70,14 +79,25 @@ public sealed partial class World {
         if(reason!="边界重叠"&&other.Stones>=30&&Ambition(q)<40&&Suggest(other,s,Policy.Peace,reason))return;
         Suggest(s,other,Policy.War,reason,site);
     }
+    // One row of the diplomatic graph, rebuilt for this review only.
+    // The review can append a relation or modify its terms. Use live
+    // references and index the append before evaluating the next peer.
+    readonly Dictionary<int,Border> reviewEdges=[];
     void ResolveBorders(Sect s,Actor p){
         bool consider=ReviewGifts(s,p);
         Sect? recipient=null;double score=double.NegativeInfinity;
+        reviewEdges.Clear();
+        int indexed=0;
         foreach(var v in Sects.Values){
             if(v==s||Area[v.Site]!=Area[s.Site]||Get(v.Leader) is not {} q)continue;
-            var rel=Treaty(s,v);
+            while(indexed<Borders.Count){
+                var r=Borders[indexed++];
+                if(r.A==s.Site)reviewEdges.TryAdd(r.B,r);
+                else if(r.B==s.Site)reviewEdges.TryAdd(r.A,r);
+            }
+            var rel=reviewEdges.GetValueOrDefault(v.Site);
             if(consider)ConsiderGift(s,p,v,q,rel,ref recipient,ref score);
-            if(rel!=null&&(AtWar(s,v)||rel.Next>Tick||Bound(s,v)))continue;
+            if(rel!=null&&(AtWar(s,v,rel)||rel.Next>Tick||Bound(s,v)))continue;
             if(!s.Claims.Overlaps(v.Land)){
                 if(rel?.Allied==true){
                     if(rel.A==s.Site)ExchangeIntel(s,v);

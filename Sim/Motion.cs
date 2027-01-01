@@ -41,6 +41,7 @@ public sealed class Trail(int a,int b,Way mode,int[] cells,int width=0,int airSt
     public readonly int A=a,B=b;
     public readonly Way Mode=mode;
     public readonly int[] Cells=cells;
+    internal readonly TrailExtent Extent=TrailExtent.Measure(cells,width);
     public readonly bool FromFoot=directFlight>0;
     readonly double[] distances=directFlight>0?[0,directFlight]:Measure(cells,width,airStep,airRatio);
     public double Length=>distances.Length==0?0:distances[^1];

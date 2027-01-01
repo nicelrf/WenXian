@@ -103,12 +103,12 @@ public partial class Main {
     void DrawStamp(PanelStamp stamp,int x,int y,int h,Color tone,bool grid=false){
         var kind=stamp.Kind;int num=stamp.Number;
         if(kind==ItemKind.Supply){PaintedItem(false,num,x,y,h*.94f,tone);return;}
-        if(kind==ItemKind.Weapon){armArt.Draw(this,num,x,y,h);return;}
+        if(kind==ItemKind.Weapon){armArt.Draw(DrawingCanvas,num,x,y,h);return;}
         if(kind==ItemKind.Herb){
-            herbs.DrawPlate(this,new(x,y+h*.34f),num,h/37f,true);return;
+            herbs.DrawPlate(DrawingCanvas,new(x,y+h*.34f),num,h/37f,true);return;
         }
         if(kind==ItemKind.Flight||kind==ItemKind.Tool&&num>=(int)Design.WindNail)
-            armArt.Draw(this,kind==ItemKind.Flight?num:num-(int)Design.WindNail,x,y,h,true);
+            armArt.Draw(DrawingCanvas,kind==ItemKind.Flight?num:num-(int)Design.WindNail,x,y,h,true);
         else{
             var shape=stamp with{Quality=-1};
             if(kind==ItemKind.Tool&&num>=(int)Design.Fire)shape=shape with{Rank=0};
@@ -126,7 +126,7 @@ public partial class Main {
             DrawTextureRect(tile,new Rect2(x-h*2/5,y-h/2,h*4/5,h),false,tone);
         }
         if(kind==ItemKind.Plan&&num>=(int)Design.WindNail)
-            armArt.Draw(this,num-(int)Design.WindNail,x+h/15,y,h*47/100,true);
+            armArt.Draw(DrawingCanvas,num-(int)Design.WindNail,x+h/15,y,h*47/100,true);
         if(stamp.Quality>=0){
             float s=Mathf.Max(1,h*.039f);
             for(int i=0;i<=stamp.Quality;i++){

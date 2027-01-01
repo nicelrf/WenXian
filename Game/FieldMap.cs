@@ -12,12 +12,11 @@ public partial class Main {
     readonly List<(PixelArt.Sprite sprite,V pos,Color tint)> passages=[];
     void MountainPass(Region m,Sect s){
         var court=art.Courts[s.Appearance];
-        var ink=court.Paint.Ink;
-        static Color ShadeOf(uint rgb)=>Color.FromHtml(rgb.ToString("x6"));
+        uint ink=court.Paint.Ink[11];
         Color stone=court.Style switch{
-            0=>new("c2cccc"),1=>new("effffe"),_=>new("8c919d")
+            0=>Color.Color8(194,204,204),1=>Color.Color8(239,255,254),_=>Color.Color8(140,145,157)
         };
-        stone=stone.Lerp(ShadeOf(ink[11]),.19f);
+        stone=stone.Lerp(Color.Color8((byte)(ink>>16),(byte)(ink>>8),(byte)ink),.19f);
         foreach(int cell in s.Trail){
             if(m.Cells[cell]==0&&!m.Bridges.Contains(cell))continue;
             clearedYards.Add(cell);
@@ -50,9 +49,15 @@ public partial class Main {
             if(cell>=0&&m.Cells[cell]==3)courtFronts.Add(cell);
         if(World.SecretRealmsEnabled)DynastyProps(m);
         if(zoom>=.075f)foreach(var s in world.Sects.Values)if(world.Area[s.Site]==current&&s.Trail.Count>0)MountainPass(m,s);
-        foreach(var c in world.Caves.Values.Where(c=>world.Area[c.Site]==current)){
+        // Include the padded sprite window used by DrawRetreat, the longest
+        // yard offset (nine projected rows), foliage overscan and road beds.
+        // This only clips paint work. World occupancy is independent of it.
+        var caveView=displayBounds.Merge(new Rect2(-540,-240,2520,1740)).Grow(512*zoom+300);
+        foreach(var c in world.Caves.Values){
+            if(world.Area[c.Site]!=current)continue;
             int cell=world.Cell(c.Site);if(m.Cells[cell]==0)continue;
             var at=CellScreen(m,cell);
+            if(!caveView.HasPoint(at))continue;
             clearedYards.Add(cell);
             for(int d=0;d<8;d++)clearedYards.Add(m.Adjacent(cell,d));
             for(int depth=1;depth<5;depth++){
@@ -263,17 +268,42 @@ public partial class Main {
     readonly ConditionalWeakTable<Sect,TerritoryOutline> outlines=new();
     readonly List<V> territoryLines=[];
     static readonly Color territoryGold=new("ffe196b0");
-    void DrawTerritory(Region m,Sect s){
+    // At map scale every regular court uses the same 2:1 diamond. Draw
+    // the stroke and both translucent edges in one stream, preserving
+    // per-court depth and tint. The axis intercepts of the offset lines
+    // x +/- 2y = r are displaced by sqrt(5) per unit of normal distance.
+    void CourtOutline(V center,float radius,Color tint){
+        const float scale=2.236068f,width=1.35f;
+        const float core=width*.25f*scale,edge=width*.5f*1.25f*scale;
+        var fade=new Color(tint,0);
+        void Band(float offset,float thickness,Color outer){
+            V u=new(radius,0),v=new(0,radius*.5f);
+            V x=new(offset,0),y=new(0,offset*.5f),dx=new(thickness,0),dy=new(0,thickness*.5f);
+            V north=center-v-y,east=center+u+x,south=center+v+y,west=center-u-x;
+            // Match the strip diagonal even when the inner edge of a
+            // subpixel diamond crosses its centre.
+            batch.SolidQuad(east,north,north-dy,east+dx,tint,outer);
+            batch.SolidQuad(south,east,east+dx,south+dy,tint,outer);
+            batch.SolidQuad(west,south,south+dy,west-dx,tint,outer);
+            batch.SolidQuad(north,west,west-dx,north-dy,tint,outer);
+        }
+        Band(core,-2*core,tint);
+        Band(core,edge,fade);
+        Band(-core,-edge,fade);
+    }
+    void DrawTerritory(Region m,Sect s,bool grouped){
         var tint=showLeagues&&s.LeagueId!=0?LeagueColor(s.LeagueId):territoryGold;
         if(s.WildCourt&&s.SquareRadius>0){
             V center=CellScreen(m,world.Cell(s.Site));
             float half=(s.SquareRadius+.5f)*64*zoom;
             if(center.X+half<ViewLeft||center.X-half>ViewRight||center.Y+half/2<ViewTop||center.Y-half/2>ViewBottom)return;
             if(zoom<.26f&&!showLeagues)tint.A*=Math.Clamp(zoom*8,.24f,1f);
+            if(grouped){CourtOutline(center,half,tint);return;}
             V u=new(half,0),v=new(0,half/2);
             DrawPolyline([center-v,center+u,center+v,center-u,center-v],tint,showLeagues?2.6f:1.35f,true);
             return;
         }
+        if(grouped)batch.Flush();
         var outline=outlines.GetValue(s,static _=>new());
         outline.Update(m,s.Land);
         if(zoom<.26f){
@@ -313,7 +343,15 @@ public partial class Main {
         }
         foreach(var g in world.Gates)foreach(int k in new[]{g.A,g.B})if(world.Area[k]==current)
             GroundRing(CellScreen(m,world.Cell(k)),Math.Max(8,zoom*23),new Color("ffcae8"),2);
-        foreach(var s in world.Sects.Values)if(world.Area[s.Site]==current){DrawTerritory(m,s);DrawArray(m,s);}
+        bool grouped=zoom<.26f&&!showLeagues&&world.Sects.Count>=32;
+        if(grouped)batch.Begin(GetCanvasItem(),art.Atlas);
+        foreach(var s in world.Sects.Values)if(world.Area[s.Site]==current){
+            DrawTerritory(m,s,grouped);
+            if(s.Formation is not {Grade:>0})continue;
+            if(grouped)batch.Flush();
+            DrawArray(m,s);
+        }
+        if(grouped)batch.Flush();
         if(!density)return;
         batch.Begin(GetCanvasItem(),art.Atlas);
         foreach(var p in world.People){

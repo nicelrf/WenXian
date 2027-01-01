@@ -121,7 +121,7 @@ public partial class Main {
         }else{
             for(int k=0;k<Drug.Bone;k++){
                 int y=323+90*k;
-                herbs.DrawPlate(this,new V(189,y+8),k,1.7f,true);
+                herbs.DrawPlate(DrawingCanvas,new V(189,y+8),k,1.7f,true);
                 T(221,y,Drug.Names[k],19,ink,170,0,true);
                 T(171,y+31,Drug.Notes[k],15,mute,236);
             }
@@ -212,7 +212,7 @@ public partial class Main {
         foreach(var h in remedyRows.Skip(index*6).Take(6)){
             bool ready=h.Ready(world.Tick);
             if(h.Cell==highlightCell&&highlightMap==h.Map)Fill(463,y,826,73,celadon);
-            herbs.DrawPlate(this,new V(495,y+52),h.Kind,2.15f,ready);
+            herbs.DrawPlate(DrawingCanvas,new V(495,y+52),h.Kind,2.15f,ready);
             T(532,y+28,Drug.Names[h.Kind]+" · "+(h.Find<0?h.Habitat:Drug.Names[h.Find]),20,ink,275,0,true);
             if(h.Specialty is >=0 and var rare&&ProfileHover(465,y,603,74))
                 Hint(Drug.Names[rare],Drug.Notes[rare]+"\n采得一份，交易行基价 "+Drug.Price[rare]+" 灵石");

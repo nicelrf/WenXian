@@ -59,15 +59,15 @@ public sealed partial class World {
         // A full stop shifts both clock anchors by exactly one tick. On
         // interior ground segments this repeats the same two route samples.
         // Reuse those only. All reservations and collision tests run again.
-        static bool ReuseHalted(World w,Actor p,ref Body b){
+        bool ReuseHalted(World w,Actor p,ref Body b){
             if(b.HeldPath==null||b.Person!=p||p.Route!=b.HeldPath||!ReferenceEquals(p.Leg,b.HeldLeg)||
-                p.AirStep>=0||p.Since!=b.Since+1||p.Until!=b.Until+1||p.Entry!=0||p.Exit!=0||
+                p.AirStep>=0||p.Since!=claims[b.ClaimSlot].Since+1||p.Until!=claims[b.ClaimSlot].Until+1||p.Entry!=0||p.Exit!=0||
                 p.Step is not {Wait:true} step||!step.Matches(p,w.Tick-1)||b.Map!=w.Area[p.Site])return false;
             // Only immutable route facts survive a complete stop. The gate,
             // lead, collision and priority decisions are rebuilt every tick.
             var m=w.Maps[b.Map];
             b.ReuseClaim=b.Line>0&&!step.KeepRight&&step.Detours==0&&
-                b.Claim.Terrain==m.LandVersion&&b.Claim.Revision==m.Revision&&
+                claims[b.ClaimSlot].Terrain==m.LandVersion&&claims[b.ClaimSlot].Revision==m.Revision&&
                 Math.Abs(step.NextX-b.AX)+Math.Abs(step.NextY-b.AY)<=.001;
             if(b.ReuseClaim)b.WalkStep=step;
             b.X=step.NextX;b.Y=step.NextY;b.Key=1;b.Line=0;
@@ -77,52 +77,31 @@ public sealed partial class World {
             if(!b.ReuseClaim){b.HeldPath=null;b.HeldLeg=null;}
             return true;
         }
+        // Only a walker in a narrow file needs the reservation and hold
+        // clocks. Keep them off the ordinary collision rows. Slot zero is
+        // the empty claim for a foot that has never entered a file.
+        Claim[] claims=[default];
         struct Claim {
+            public long Since,Until;
+            public int BlockedCell;
             public int Entry,Exit,Flow,Prior,Goal,Front,Direction,Terrain,Revision;
             public bool Cleared;
         }
         struct Line {
             public int Count,Front;
             public bool Open,Opposing;
-            public int[] Directory;
+            public long Stream;
         }
         Line[] lines=[];
         readonly (long key,int line)[] lastGate=new (long,int)[4];
         readonly Dictionary<long,int> gates=[];
-        // Separate directories by map and travel direction. Only occupied
-        // 64-cell blocks need storage, shared from a single tick-local arena.
-        // A slot is zero if free, i+1 for a goal, or ~i for a prior corner.
-        const int BlockShift=6,BlockSize=1<<BlockShift;
-        int[][] directories=new int[20][];
-        int[] owners=[];
-        int usedOwners;
-        readonly List<(int[] Pages,int Slot)> occupiedPages=[];
-        int[] DirectoryFor(int map,int flow,int length){
-            int id=(map<<2)|flow;
-            if(id>=directories.Length)Array.Resize(ref directories,id+4);
-            int blocks=(length+BlockSize-1)>>BlockShift;
-            if(directories[id] is not {} pages||pages.Length<blocks)
-                directories[id]=new int[blocks];
-            return directories[id];
-        }
-        void ClearClaims(){
-            if(usedOwners==0)return;
-            foreach(var page in occupiedPages)page.Pages[page.Slot]=0;
-            occupiedPages.Clear();
-            Array.Clear(owners,0,usedOwners);usedOwners=0;
-        }
-        int RentBlock(ref int entry,int[] pages,int slot){
-            occupiedPages.Add((pages,slot));
-            int offset=usedOwners;usedOwners+=BlockSize;
-            if(usedOwners>owners.Length)Array.Resize(ref owners,Math.Max(usedOwners,owners.Length*2));
-            return entry=offset+1;
-        }
+        // Different gates can merge into the same directed stream. Key by
+        // map, direction and tile, never by gate. A map-sized directory per
+        // direction was especially costly on the first step after a load.
+        // Zero means free, i+1 a goal, ~i a turn already occupied.
+        readonly Dictionary<long,int> reservations=[];
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        ref int Reservation(in Line line,int cell){
-            ref int entry=ref line.Directory[cell>>BlockShift];
-            int start=entry!=0?entry:RentBlock(ref entry,line.Directory,cell>>BlockShift);
-            return ref owners[start-1+(cell&(BlockSize-1))];
-        }
+        int Reservation(in Line line,int cell)=>reservations.GetValueOrDefault(line.Stream|(uint)cell);
         static int Leader(int value)=>value<0?value:value-1;
         // Route claims are directional. Actual swept footprints are still
         // shared between all directions in Clear(), including both shoulders.
@@ -134,7 +113,7 @@ public sealed partial class World {
         // Claim the next waypoint before moving into a merge. The nearest
         // feet take precedence. Existing order breaks ties after a reload too.
         void BeginLines(){
-            gates.Clear();ClearClaims();
+            gates.Clear();reservations.Clear();
             Array.Clear(lastGate);
         }
         void IndexLine(World w,int i){
@@ -174,7 +153,8 @@ public sealed partial class World {
                 double x=b.AX-prior.X,y=b.AY-prior.Y;
                 released=x*x+4*y*y>=.15*.15*2048;
             }
-            b.Claim=new Claim{Cleared=released,Entry=a[path.LaneStart],Exit=a[path.LaneEnd],Flow=flow,
+            b.ClaimSlot=i+1;
+            claims[i+1]=new Claim{Cleared=released,Entry=a[path.LaneStart],Exit=a[path.LaneEnd],Flow=flow,
                 Prior=a[j-1],Goal=a[j],Front=path.LaneStart-j,
                 Direction=j+1<a.Length&&a[j+1]-a[j]==delta?delta:0,
                 Terrain=m.LandVersion,Revision=m.Revision};
@@ -183,7 +163,7 @@ public sealed partial class World {
         static bool ShortStride(Actor p)=>p.Leg is {Flight:0} leg&&leg.DurationWeight<=(p.Until-p.Since)*.1;
         void AddClaim(World w,int i){
             ref var b=ref people[i];
-            ref var r=ref b.Claim;
+            ref var r=ref claims[b.ClaimSlot];
             int flow=r.Flow;
             var key=Tile(b.Map,r.Entry,flow);
             // Adjacent walkers often share one gate in each direction.
@@ -194,7 +174,7 @@ public sealed partial class World {
                 if(!gates.TryGetValue(key,out n)){
                     n=gates.Count+1;gates.Add(key,n);
                     if(n>=lines.Length)Array.Resize(ref lines,Math.Max(8,lines.Length*2));
-                    lines[n]=new Line{Front=int.MaxValue,Directory=DirectoryFor(b.Map,flow,w.Maps[b.Map].Cells.Length)};
+                    lines[n]=new Line{Front=int.MaxValue,Stream=Tile(b.Map,0,flow)};
                     if(gates.TryGetValue(Tile(b.Map,r.Exit,flow^1),out int oncoming))
                         lines[n].Opposing=lines[oncoming].Opposing=true;
                 }
@@ -205,9 +185,10 @@ public sealed partial class World {
             // An actor leaving a bend still owns its inside corner. A
             // second stream must not step into the leader's exit sweep.
             int prior=r.Prior;
-            if(!r.Cleared)Reservation(line,prior)=~i;
+            if(!r.Cleared)reservations[line.Stream|(uint)prior]=~i;
             int c=r.Goal;
-            ref int owner=ref Reservation(line,c);
+            ref int owner=ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(
+                reservations,line.Stream|(uint)c,out _);
             if(owner!=0){
                 if(owner<0)return;
                 var pt=w.Maps[b.Map].Point(c);
@@ -220,7 +201,7 @@ public sealed partial class World {
             // only for a turn or a merge from a different direction.
             if(owner>=0)return false;
             ref var q=ref people[~owner];
-            return b.Line==q.Line&&b.Claim.Direction!=0&&q.Claim.Direction==b.Claim.Direction;
+            return b.Line==q.Line&&claims[b.ClaimSlot].Direction!=0&&claims[q.ClaimSlot].Direction==claims[b.ClaimSlot].Direction;
         }
         // In projected coordinates a 17.5 x 15 pair needs 23.75 pixels
         // of transverse separation to pass at every phase. On a vertical
@@ -300,7 +281,7 @@ public sealed partial class World {
             double squared=dx*dx+4*dy*dy;
             for(int row=Grid(b.Y-22);row<=Grid(b.Y+22);row++)
             for(int col=Grid(b.X-44);col<=Grid(b.X+44);col++)
-            for(int j=heads[Bin(col,row,b.Map)]-1;j>=0;j=people[j].Next){
+            for(int j=heads[Bin(col,row,b.Map)]-1;j>=0;j=links[j].Next){
                 ref Body q=ref people[j];
                 if(j==i||q.Map!=b.Map||!q.Walk||q.Line==0||q.Person.Route is not {LaneStart:>0} path||
                     q.Waypoint<path.LaneEnd||path.Cells[path.LaneStart]!=road.Cells[road.LaneStart]||
@@ -329,24 +310,25 @@ public sealed partial class World {
         bool QueueStep(World w,int i){
             ref Body b=ref people[i];
             if(b.Line==0)return false;
+            ref var claim=ref claims[b.ClaimSlot];
             if(b.ReuseClaim){
                 // The same stride must still claim each intermediate cell.
                 // Check its last contested cell first (stored as cell + 1).
                 // A released claim falls through to the normal full check.
                 ref Line lane=ref lines[b.Line];
-                if(lane.Count>=2&&(!lane.Opposing||b.Claim.Front>3)){
-                    if((b.BlockedCell>0&&Reservation(lane,b.BlockedCell-1)!=0)||
-                        !CanAdvance(i,Leader(Reservation(lane,b.Claim.Goal)),b.VX,b.VY)){
-                        b.QueuedWait=true;b.Since++;b.Until++;
+                if(lane.Count>=2&&(!lane.Opposing||claim.Front>3)){
+                    if((claim.BlockedCell>0&&Reservation(lane,claim.BlockedCell-1)!=0)||
+                        !CanAdvance(i,Leader(Reservation(lane,claim.Goal)),b.VX,b.VY)){
+                        b.QueuedWait=true;claim.Since++;claim.Until++;
                         return true;
                     }
                 }
                 BeginHeld(ref b,w.Tick).Wait=false;
                 b.HeldPath=null;b.HeldLeg=null;
             }
-            b.BlockedCell=0;
+            if(b.ClaimSlot!=0)claim.BlockedCell=0;
             var p=b.Person;var step=b.WalkStep!;var path=p.Route!;
-            if(b.Line>0&&lines[b.Line].Opposing&&b.Claim.Front<=3)step.KeepRight=true;
+            if(b.Line>0&&lines[b.Line].Opposing&&claim.Front<=3)step.KeepRight=true;
             double dx=b.VX,dy=b.VY;
             bool full=!step.KeepRight||Shoulder(w,i,path,ref dx,ref dy);
             if(b.Line<0||lines[b.Line].Count<2&&!step.KeepRight){
@@ -367,7 +349,7 @@ public sealed partial class World {
             }
             ref Line line=ref lines[b.Line];
             step.Bias=0;
-            int owner=Leader(Reservation(line,b.Claim.Goal));
+            int owner=Leader(Reservation(line,claim.Goal));
             bool free=CanAdvance(i,owner,dx,dy);
             bool cross=b.NextCell>b.Waypoint&&b.NextCell<path.Cells.Length;
             if(free&&cross){
@@ -379,8 +361,8 @@ public sealed partial class World {
                 if(!cross&&ShortStride(p)&&b.NextCell==b.Waypoint+1&&
                     Reservation(line,path.Cells[b.NextCell]) is var nextOwner&&nextOwner>0){
                     ref var q=ref people[nextOwner-1];
-                    if(q.Claim.Prior!=path.Cells[b.Waypoint]&&q.Claim.Goal==path.Cells[b.NextCell]){
-                        var next=w.Maps[b.Map].Point(q.Claim.Goal);
+                    if(claims[q.ClaimSlot].Prior!=path.Cells[b.Waypoint]&&claims[q.ClaimSlot].Goal==path.Cells[b.NextCell]){
+                        var next=w.Maps[b.Map].Point(claims[q.ClaimSlot].Goal);
                         double x=q.X+q.VX,y=q.Y+q.VY,u=next.X-pt.X,v=next.Y-pt.Y;
                         double a=next.X-x,z=next.Y-y,from=0,to=1;
                         cross=a*a+4*z*z>=u*u+4*v*v&&
@@ -394,12 +376,12 @@ public sealed partial class World {
             // walker may already own the centre we are about to occupy.
             if(free&&cross){
                 for(int j=b.Waypoint+1;j<=b.NextCell;j++)
-                    if(Reservation(line,path.Cells[j])!=0){b.BlockedCell=path.Cells[j]+1;free=false;break;}
+                    if(Reservation(line,path.Cells[j])!=0){claim.BlockedCell=path.Cells[j]+1;free=false;break;}
             }
             if(free&&HorizontalExit(b,path)&&LeaveTurnSpace(i,dx,dy)){HoldForTurn(ref b,following:true);return true;}
             if(free&&Try(w,i,dx,dy)){
                 if(cross)for(int j=b.Waypoint+1;j<=b.NextCell;j++)
-                    Reservation(line,path.Cells[j])=i+1;
+                    reservations[line.Stream|(uint)path.Cells[j]]=i+1;
                 Commit(ref b,dx,dy,full);
                 if(b.Waypoint<=path.LaneEnd+1&&path.LaneStart-b.Waypoint<=Math.Max(0,line.Front)&&b.Speed>.000001)
                     line.Open=true;
@@ -407,7 +389,7 @@ public sealed partial class World {
                 if(free&&b.Waypoint>=path.LaneEnd+2&&BypassTraffic(w,i,dx,dy))return true;
                 step.Wait=MayWait=true;step.Delayed++;step.Missed+=b.Speed;step.Stopped++;
                 if(p.Entry==0&&p.Exit==0&&b.NextCell<path.Cells.Length){
-                    b.HeldPath=path;b.HeldLeg=p.Leg;b.Since=p.Since;b.Until=p.Until;
+                    b.HeldPath=path;b.HeldLeg=p.Leg;claim.Since=p.Since;claim.Until=p.Until;
                 }
             }
             return true;
@@ -485,21 +467,29 @@ public sealed partial class World {
             int map=people[i].Map;
             for(int r=Grid(Math.Min(y,toY)-BodyDepth);r<=Grid(Math.Max(y,toY)+BodyDepth);r++)
             for(int c=Grid(Math.Min(x,toX)-BodyWidth);c<=Grid(Math.Max(x,toX)+BodyWidth);c++)
-            for(int j=heads[Bin(c,r,map)]-1;j>=0;j=people[j].Next){
+            for(int j=heads[Bin(c,r,map)]-1;j>=0;j=links[j].Next){
                 ref Body q=ref people[j];
                 if(j==i||!walkers&&q.Walk||q.Map!=map)continue;
-                if(exceptLine&&q.Walk&&q.Person.Route is {LaneStart:>0} path&&people[i].Person.Route is {LaneStart:>0} road&&
-                    path.Cells[path.LaneStart]==road.Cells[road.LaneStart]&&path.Cells[path.LaneStart-1]==road.Cells[road.LaneStart-1])continue;
                 double a=0,z=1;
-                if(HouseBase.Slab(x-q.X,toX-x,BodyWidth,ref a,ref z)&&
-                    HouseBase.Slab(y-q.Y,toY-y,BodyDepth,ref a,ref z))return false;
+                if(!HouseBase.Slab(x-q.X,toX-x,BodyWidth,ref a,ref z)||
+                   !HouseBase.Slab(y-q.Y,toY-y,BodyDepth,ref a,ref z))continue;
+                if(exceptLine&&q.Walk&&q.Person.Route is {Mode:Way.Field} path&&people[i].Person.Route is {LaneStart:>0} road){
+                    // A walker displaced from the centre line has no claim.
+                    // Its trail still matters when deciding whether to detour
+                    // around a member of the same file. Restore leaves this
+                    // derived cache cold until the first such contact.
+                    FindLane(path,w.Maps[map]);
+                    if(path.LaneStart>0&&path.Cells[path.LaneStart]==road.Cells[road.LaneStart]&&
+                        path.Cells[path.LaneStart-1]==road.Cells[road.LaneStart-1])continue;
+                }
+                return false;
             }
             return w.Maps[map].LandSegment(x,y,toX,toY)&&w.GroundClear(map,x,y,toX,toY);
         }
         // Only the head of a stopped file can know that the way is sealed.
         // Followers blocked by that person must not all abandon their
         // destinations on the same tick. Negative Front is inside the lane.
-        bool WaitingForLeader(in Body b)=>lines[b.Line].Open||b.Claim.Front>lines[b.Line].Front;
+        bool WaitingForLeader(in Body b)=>lines[b.Line].Open||claims[b.ClaimSlot].Front>lines[b.Line].Front;
         void RefreshLines(){
             if(gates.Count==0)return;
             for(int k=0;k<mobileCount;k++){

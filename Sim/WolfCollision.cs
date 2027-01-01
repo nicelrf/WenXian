@@ -119,22 +119,55 @@ public sealed partial class World {
         return true;
     }
 
-    readonly Dictionary<(int Map,int X,int Y),List<Actor>> wolfPeople=[];
-    readonly Stack<List<Actor>> spareWolfBins=[];
+    // A bucket can hold several coordinates. Keep the original insertion
+    // order and the exact cell key, including for people who move later.
+    struct WolfNeighbour {
+        public Actor Person;
+        public int Map,X,Y,Next;
+    }
+    WolfNeighbour[] wolfPeople=[];
+    (int First,int Last)[] wolfBins=[];
+    int wolfCount;
+    int WolfBucket(int map,int x,int y)=>unchecked(map*83492791^x*73856093^y*19349663)&(wolfBins.Length-1);
     static int WolfBin(double x)=>(int)Math.Floor(x/128);
     void IndexWolfPeople(){
         if(wolfPeopleTick==Tick)return;
         wolfPeopleTick=Tick;
-        foreach(var bin in wolfPeople.Values){bin.Clear();spareWolfBins.Push(bin);}
-        wolfPeople.Clear();
-        foreach(var p in People){
+        int n=People.Count,prior=wolfCount;
+        if(wolfBins.Length==0||wolfPeople.Length<n){
+            int size=(int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)Math.Max(n,16));
+            wolfPeople=new WolfNeighbour[size];
+            wolfBins=new (int,int)[size*2];
+        }else Array.Clear(wolfBins);
+        wolfCount=0;
+        bool indexed=rowCount==n&&rowSeq==Seq;
+        for(int i=0;i<n;i++){
+            var p=People[i];
+            // A committed step has the exact position returned by MotionAt.
+            // Don't run SyncActivity here: a duel may be changing the roster.
+            if(indexed&&(activity.Dirty[i>>6]&(1UL<<i))==0){
+                ref readonly var r=ref rows[i];
+                if(!r.Special&&r.Person==p&&r.Step is {} s&&s.Start==Tick-1&&
+                   s.Site==r.Site&&s.Target==r.Target&&s.AnchorX==r.X&&s.AnchorY==r.Y){
+                    if(r.End>Tick)Add(p,r.Map,s.NextX,s.NextY);
+                    continue;
+                }
+            }
             int map=OnMap(p);
             if(map<0||p.InRealm||p.InMine>=0||p.Water!=null||p.Passenger||p.End<=Tick||p.Encounter?.Unit?.Escaped==true)continue;
             var foot=MotionAt(p);
             if(foot.Airborne)continue;
-            var key=(map,WolfBin(foot.X),WolfBin(foot.Y));
-            if(!wolfPeople.TryGetValue(key,out var bin))wolfPeople[key]=bin=spareWolfBins.Count>0?spareWolfBins.Pop():[];
-            bin.Add(p);
+            Add(p,map,foot.X,foot.Y);
+        }
+        if(prior>wolfCount)Array.Clear(wolfPeople,wolfCount,prior-wolfCount);
+        void Add(Actor p,int map,double x,double y){
+            int col=WolfBin(x),row=WolfBin(y);
+            ref var bin=ref wolfBins[WolfBucket(map,col,row)];
+            int slot=wolfCount++;
+            wolfPeople[slot]=new(){Person=p,Map=map,X=col,Y=row};
+            if(bin.First==0)bin.First=slot+1;
+            else wolfPeople[bin.Last].Next=slot+1;
+            bin.Last=slot;
         }
     }
     bool WolfClearActors(int map,double x,double y,double tx,double ty,double radius,bool swept=true){
@@ -145,8 +178,10 @@ public sealed partial class World {
         int right=WolfBin(Math.Max(x,tx)+margin),bottom=WolfBin(Math.Max(y,ty)+margin);
         for(int row=WolfBin(Math.Min(y,ty)-margin);row<=bottom;row++)
         for(int col=WolfBin(Math.Min(x,tx)-margin);col<=right;col++){
-            if(!wolfPeople.TryGetValue((map,col,row),out var bin))continue;
-            foreach(var p in bin){
+            for(int k=wolfBins[WolfBucket(map,col,row)].First-1;k>=0;k=wolfPeople[k].Next-1){
+                ref readonly var item=ref wolfPeople[k];
+                if(item.Map!=map||item.X!=col||item.Y!=row)continue;
+                var p=item.Person;
                 if(Get(p.Id)!=p||OnMap(p)!=map||p.Encounter?.Unit?.Escaped==true)continue;
                 var foot=MotionAt(p);
                 if(foot.Airborne)continue;

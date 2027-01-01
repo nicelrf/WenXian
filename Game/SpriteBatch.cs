@@ -12,11 +12,14 @@ internal sealed partial class SpriteBatch(int capacity=2048)
     readonly V[] points=new V[4*capacity],uv=new V[4*capacity];
     readonly Color[] colors=new Color[4*capacity];
     int count,people;
-    public V Stride;
+    public int MotionSlot;
+    public V Stride {get;set{field=value;MotionSlot=0;}}
+    Color SlotColor(float alpha=1)=>new((MotionSlot&255)/255f,(MotionSlot>>8&255)/255f,
+        (MotionSlot>>16&255)/255f,alpha);
     void BindStride(int n){
         if(Stride==V.Zero)return;
-        var packed=new Color((128+MathF.Round(Stride.X*4))/255f,(128+MathF.Round(Stride.Y*4))/255f,1);
-        for(int i=n;i<n+4;i++){uv[i].Y+=4;colors[i]=packed;}
+        var packed=MotionSlot!=0?SlotColor():new Color((128+MathF.Round(Stride.X*4))/255f,(128+MathF.Round(Stride.Y*4))/255f,1);
+        for(int i=n;i<n+4;i++){uv[i].Y+=MotionSlot==0?4:10;colors[i]=packed;}
     }
     Rid item,atlas,source;
     public int PeopleSubmitted { get; private set; }
@@ -64,8 +67,8 @@ internal sealed partial class SpriteBatch(int capacity=2048)
     }
     public void ContactShade(in Sprite sprite,V foot,float scale,float opacity,bool clipToLand){
         if(count==capacity||source!=atlas){Flush();source=atlas;}
-        var band=new V(0,clipToLand?8:6);
-        var tint=new Color((128+MathF.Round(Stride.X*4))/255f,(128+MathF.Round(Stride.Y*4))/255f,0,opacity);
+        var band=new V(0,(clipToLand?8:6)+(MotionSlot!=0?6:0));
+        var tint=MotionSlot!=0?SlotColor(opacity):new Color((128+MathF.Round(Stride.X*4))/255f,(128+MathF.Round(Stride.Y*4))/255f,0,opacity);
         Quad(sprite with{Uv=sprite.Uv+band,End=sprite.End+band},foot,scale,tint,false);
     }
     void Quad(in Sprite s,V foot,float scale,Color color,bool stride){

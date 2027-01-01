@@ -211,7 +211,15 @@ public sealed partial class World
             bool atStore=Wild&&a.Act==Work.Wander&&a.Focus==a.Site&&a.Target==a.Site&&a.Cargo.Count>0;
             // The market address or doorway can differ from the actual foot.
             bool gathering=Wild&&a.Act==Work.Wander&&(a.HerbTrip?.Site==a.Target||a.ProduceTrip?.Site==a.Target)&&a.Focus==a.Target;
-            if(a.WalkingOut||a.Act==Work.Lodge?a.Target!=a.Site:a.Target==a.Site&&!atStore&&!gathering&&a.Act!=Work.Construct&&!ValidMeetFlight(m,a)||!ValidSite(a.Act==Work.Return?a.Home:a.Focus))return false;
+            // Guests can share the host's address while their actual feet
+            // are several cells apart. RestoreInvitation still validates the
+            // other participant and agreement after everyone has been read.
+            bool visit=Wild&&a.Act==Work.Keep&&a.Mode==Way.Field&&a.Focus==a.Target&&
+                a.Invitation is {Purpose:Work.Visit,Depart:>0} plan&&plan.Guest==a.Id&&
+                plan.Host==a.VisitWho&&plan.Site==a.Target&&plan.Depart<=a.Since;
+            if(a.WalkingOut?a.Target!=a.Site:
+               a.Target==a.Site&&!atStore&&!gathering&&!visit&&a.Act!=Work.Construct&&!ValidMeetFlight(m,a)||
+               !ValidSite(a.Act==Work.Return?a.Home:a.Focus))return false;
             // A direct takeoff uses the actual exterior foot, which can be
             // off-centre. The timed distance is already part of the saved leg.
             double flight=a.AirStep==0&&a.Footpath!.Length==2&&a.Leg is {FlyFrom:0,Flight:>0} leg?leg.Flight:0;

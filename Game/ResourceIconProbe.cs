@@ -23,6 +23,26 @@ public partial class Main {
                 int shown=hits.Take(terrainHitCount).Count(h=>h.r.Size.Y==27&&h.r.Size.X>=105);
                 Expect(gates==shown,$"gate labels {shown}/{gates}");
             }
+            void CheckMineColors(){
+                // Sample the rendered crystals above the stone base. The grade
+                // data and hit areas can be correct even when the shader draws black.
+                using var frame=GetViewport().GetTexture().GetImage();
+                var scale=GetViewport().GetStretchTransform().Scale;
+                bool Matches(Vector2 center,int grade){
+                    float hue=minerals[grade].H;
+                    int matches=0;
+                    for(int y=-12;y<0;y++)for(int x=-9;x<9;x++){
+                        var p=(Vector2I)((Position+center+new Vector2(x+.5f,y+.5f))*scale);
+                        var c=frame.GetPixelv(p);
+                        if(c.V>.65f&&c.S>.18f&&Math.Abs(c.H-hue)<.06f)matches++;
+                    }
+                    return matches>=18;
+                }
+                int first=showResources?474:615;
+                for(int i=0;i<4;i++)Expect(Matches(new(first+76*i,775),i),gradeKey[i]+" legend color");
+                Expect(visible.Where(p=>p.Sign<=MapSign.Violet).All(p=>Matches(p.Center.Round(),(int)p.Sign)),
+                    "mine and cluster colors match their grades");
+            }
             void InspectPin(MapPin pin){
                 var point=pin.Bounds.GetCenter();
                 pinTarget=pin.Id;
@@ -44,7 +64,7 @@ public partial class Main {
                 case 5:Expect(showResources,"F2 resources on");pointer=new(1150,235);break;
                 case 6:Snapshot("resources");Press(Key.F2);break;
                 case 7:
-                    CheckTotals();Snapshot("layer");
+                    CheckTotals();Snapshot("layer");CheckMineColors();
                     Expect(visible.Any(p=>p.Sign==MapSign.Pine)&&visible.Any(p=>p.Sign==MapSign.Lotus),"forest and ripe herb signs");
                     Expect(visible.Where(p=>p.Sign==MapSign.Lotus).All(p=>p.Herb.Ready(world.Tick)),"no dormant herb signs");
                     // A small wilderness can legitimately have only isolated
@@ -73,7 +93,7 @@ public partial class Main {
                 case 16:CheckTotals();Snapshot("small");SwitchMap(2);Smallest();break;
                 case 17:CheckTotals();Snapshot("large");SwitchMap(3);Smallest();break;
                 case 18:CheckTotals();Snapshot("medium");SwitchMap(4);Smallest();break;
-                case 19:CheckTotals();Snapshot("vast");SwitchMap(world.GreatWildMap);Smallest();break;
+                case 19:CheckTotals();Snapshot("vast");CheckMineColors();SwitchMap(world.GreatWildMap);Smallest();break;
                 case 20:
                     Snapshot("mountain");
                     Expect(visible.Count==world.Mountains!.Dens.Count,$"all dens visible ({visible.Count})");

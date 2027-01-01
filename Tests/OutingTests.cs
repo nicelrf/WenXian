@@ -105,6 +105,26 @@ public sealed partial class World {
             clone.Advance(Year);for(int i=0;i<Year;i++)other.Advance(1);
             check(identical&&Storage.Hash(clone)==Storage.Hash(other),stage+"可存读、按刻或整年续推一致");
         }
+        {
+            var visit=Make(2,local:true);
+            var guest=visit.People[0];var host=visit.People[1];
+            visit.Tick=1;
+            (guest.X,guest.Y)=visit.Maps[0].Point(center+2);
+            guest.VisitWho=host.Id;
+            var meeting=new Invitation(guest.Id,host.Id,host.Site,1,"凝神吐纳",1,80,130,Received:true);
+            guest.Invitation=host.Incoming=meeting;
+            visit.StartJourney(guest,host.Site,Keep,"同址赴约");
+            check(guest.Moving&&guest.Site==guest.Target&&guest.Footpath is {Length:>1},
+                "同址赴约从当前位置步行到约定地点");
+            guest.Invitation=null;
+            check(!visit.ValidJourney(guest),"没有约定的同址行程仍被拒绝");
+            guest.Invitation=meeting with{Guest=host.Id};
+            check(!visit.ValidJourney(guest),"不能用别人的约定通过同址行程校验");
+            guest.Invitation=meeting;
+            var resumed=Copy(visit);
+            visit.Advance(3);resumed.Advance(3);
+            check(Storage.Hash(visit)==Storage.Hash(resumed),"同址赴约途中存读后续推一致");
+        }
         var listener=Make(1);
         var walker=listener.People[0];
         listener.Remember(walker,new Sighting(0,center,listener.Aura(walker.Site)*2+1,0));

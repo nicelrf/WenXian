@@ -53,7 +53,15 @@ internal sealed class MapWardrobe
             }
             // Walking quads in the extra UV band carry the velocity of a
             // committed segment in canvas pixels. Never predict past its end.
-            if(UV.y>=5.5 && UV.x>=0. && UV.x<=1.){
+            // In multi-tick batches RGB indexes the latest immutable
+            // position buffer. Keep the original UV bands for short jobs.
+            if(UV.y>=9.5 && UV.x>=0. && UV.x<=1.){
+                int slot=figure_index(COLOR.rgb);
+                contact_shade=UV.y>=13.5?2.:(UV.y>=11.5?1.:0.);
+                UV.y-=10.+contact_shade*2.;
+                VERTEX+=motion_offset(slot);
+                if(contact_shade==0.)COLOR=vec4(1.);
+            }else if(UV.y>=5.5 && UV.x>=0. && UV.x<=1.){
                 contact_shade=UV.y>=7.5?2.:1.;
                 UV.y-=contact_shade>1.?8.:6.;
                 VERTEX+=stride_clock*(round(COLOR.rg*255.)-vec2(128.))*.25;
@@ -72,6 +80,10 @@ internal sealed class MapWardrobe
                 garment=-4.;
                 tone=floor(UV.x*.5)-1.;
                 UV.x-=2.*(tone+1.);
+            } else if(UV.x<=-32.){
+                // The device atlas is a transparent, premultiplied viewport.
+                garment=-17.;
+                UV.x=-32.-UV.x;
             } else if(UV.x<=-28.){
                 garment=-16.;
                 tone=UV.x<=-30.?1.:0.;
@@ -257,8 +269,8 @@ internal sealed class MapWardrobe
                 vec3 lit=(a.rgb*a.a+b.rgb*b.a+c.rgb*c.a+d.rgb*d.a)/max(.001,sum);
                 COLOR=vec4(lit,sum*.25)*ink;
             }
-            else if(garment==-11.&&tone>.5){
-                // Gate plates retain their full 4x source and alpha-weighted mip chain.
+            else if(garment==-17.||(garment==-11.&&tone>.5)){
+                // Device icons and 4x gate plates both use premultiplied alpha.
                 vec4 c=texture(TEXTURE,UV);
                 COLOR=vec4(c.rgb/max(.001,c.a),c.a)*ink;
             }
@@ -295,7 +307,7 @@ internal sealed class MapWardrobe
             }
             else if(garment==-8.){
                 vec4 c=rock_color(UV);
-                if(tone>0.)c=scenery_color(c,int(tone)-1);
+                if(tone>0.)c=scenery_color(TEXTURE,c,int(tone)-1);
                 COLOR=c*ink;
             }
             else if(garment==-7.){
@@ -321,7 +333,7 @@ internal sealed class MapWardrobe
                 vec4 c=texture(greenery,UV);
                 COLOR=vec4(c.rgb/max(.001,c.a),c.a)*ink;
             }
-            else if(garment==-4.)COLOR=scenery_color(texture(TEXTURE,UV),int(tone))*ink;
+            else if(garment==-4.)COLOR=scenery_color(TEXTURE,texture(TEXTURE,UV),int(tone))*ink;
             else if(garment==-2.){
                 vec4 cliff=rock_color(UV);
                 // A damp edge and narrow wash follow the silhouette where
@@ -376,17 +388,17 @@ internal sealed class MapWardrobe
             }
         }
         """;
-    public MapWardrobe(V falls,string banks,ImageTexture grain,ImageTexture greenery,ImageTexture alpine){
+    public MapWardrobe(PixelArt art,string banks,ImageTexture grain){
         var stream=Godot.FileAccess.GetFileAsString(PixelArt.ArtRoot+"Stream.gdshaderinc");
         if(stream.Length==0)throw new InvalidDataException("缺少溪涧着色器");
         var dye=Godot.FileAccess.GetFileAsString(PixelArt.ArtRoot+"Yun.gdshaderinc");
         if(dye.Length==0)throw new InvalidDataException("缺少场景配色着色器");
         Material=new ShaderMaterial{Shader=new Shader{Code=Code.Replace("// FIGURE_QUERY",FigureMask.Query).Replace("// STREAM_FUNCTIONS",banks+stream+"\n"+dye)}};
         Material.SetShaderParameter("grain",grain);
-        Material.SetShaderParameter("greenery",greenery);
-        Material.SetShaderParameter("alpine",alpine);
-        Material.SetShaderParameter("scene_dyes",PixelArt.SceneDyes());
-        Material.SetShaderParameter("cliff_origin",falls);
+        Material.SetShaderParameter("greenery",art.Riparian);
+        Material.SetShaderParameter("alpine",art.Alpine);
+        Material.SetShaderParameter("dye_origin",art.DyeOrigin);
+        Material.SetShaderParameter("cliff_origin",art.CascadeOrigin);
     }
     public static int Index(Attire look,int stage){
         int body="BDCP".IndexOf(look.Body);

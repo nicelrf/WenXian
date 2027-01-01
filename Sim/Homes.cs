@@ -7,6 +7,7 @@ public sealed class Cave {
     [JsonIgnore] public double Efficiency=>(6+Level)/10d+(Inlaid?.10:0);
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int AwaitingEstate;
     public int Site,Owner,Heir,Level=1,Donated=-1,Decay;
+    internal int BlockingActor,BlockingEdge;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int Ask;
     [JsonIgnore] public bool Empty=>Owner==0&&Donated<0;
 }
@@ -17,7 +18,15 @@ public sealed partial class Actor {
     public int Cave=-1;
     public bool CaveHome;
     [field:JsonInclude,JsonPropertyName("buildingUntil")]
-    [JsonIgnore,JsonPropertyName(nameof(BuildingUntil))] public long BuildingUntil {get;set{field=value;ChangedActivity();}}
+    [JsonIgnore,JsonPropertyName(nameof(BuildingUntil))] public long BuildingUntil {
+        get;
+        set{
+            if(Activity is {} w&&(value>0)!=(field>0)){
+                if(value>0)w.Builders.Add(this);else w.Builders.Remove(this);
+            }
+            field=value;ChangedActivity();
+        }
+    }
     public long LeftSectUntil;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public byte CaveDelays;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public long CaveRetryAfter;
@@ -28,7 +37,10 @@ public sealed partial class Region {
     [JsonIgnore] internal HashSet<int> OccupiedPlots=[];
 }
 public sealed partial class World {
-    public SortedDictionary<int,Cave> Caves=[];
+    // Vacancies, neighbours and construction repeatedly walk the same
+    // addresses. Additions are rare. Keep the same ascending site order
+    // for all three passes and the saved world.
+    public SortedList<int,Cave> Caves=[];
     public bool AtBench(Actor p)=>p.Shop.LastWork>0&&Tick>=p.Shop.LastWork&&Tick-p.Shop.LastWork<Month&&
         p.Since<=p.Shop.LastWork&&p.Act is Work.Rest or Work.Meditate&&p.Shop.Job!=Vocation.None;
     // Access follows the current owner. It never creates a second property title.
@@ -41,6 +53,14 @@ public sealed partial class World {
         if(k.Mother==p.Id)return 3;
         return 4+Math.Max(0,k.Children.IndexOf(p.Id));
     }
+    // A conservative, read-only rejection for unescorted adults. A cave
+    // belongs to a site, not just its owner (kin and guests can share it).
+    // A lesson can also take place in the other participant's residence.
+    // Guardians, unloading and construction are handled by the callers.
+    bool MayUseCourt(int id,Work action)=>
+        members.Count!=0&&(action is Work.Teach or Work.Learn||members.ContainsKey(id));
+    internal bool MayUseLodging(int site,int id,Work action)=>
+        Caves.Count!=0&&Caves.ContainsKey(site)||MayUseCourt(id,action);
     Interior? LodgingAt(Actor p){
         if(Caves.TryGetValue(p.Site,out var c)&&CaveAccess(p,c))return new(p.Site,null,CaveSeat(p,c));
         if(p.Site!=p.Home||Residence(p) is not {} room)return null;
@@ -69,8 +89,10 @@ public sealed partial class World {
         }
         return false;
     }
-    public Interior? IndoorAt(Actor p){
+    public Interior? IndoorAt(Actor p)=>IndoorAt(p,eligible:false);
+    Interior? IndoorAt(Actor p,bool eligible){
         if(p.Unloading is {} store)return store;
+        if(!eligible&&p.Guardian==0&&!MayUseLodging(p.Site,p.Id,p.Act))return null;
         if(p.Furnace!=null&&!p.Moving&&p.Encounter==null&&LodgingAt(p) is {} hearth)return hearth;
         if(p.Moving||p.Encounter!=null||p.BusyField||p.Cargo.Count>0||p.Pastime is Pastime.Play or Pastime.Chat||DirectFoot(p))return null;
         if(p.Guardian!=0){
@@ -115,12 +137,23 @@ public sealed partial class World {
         return C("wild")/100;
     }
     public bool AtSect(Actor p,Sect s)=>p.Site==s.Site||Wild&&Area[p.Site]==Area[s.Site]&&s.Land.Contains(Cell(p.Site));
+    // A builder can change site, finish or cancel during this very tick.
+    // Read the live site. Before the roster is indexed use the full check.
+    bool HasBuilder(int site,Actor? except=null){
+        if(rowCount!=People.Count||rowSeq!=Seq){
+            foreach(var p in People)if(p.BuildingUntil>0&&p.Site==site&&p!=except)return true;
+        }else{
+            foreach(var p in activity.Builders)if(p.Site==site&&p!=except)return true;
+        }
+        return false;
+    }
     public bool CanBuild(Actor p,int site){
         if(IsGreatWild(Area[site]))return false;
         int c=Cell(site);var m=Maps[Area[site]];
         return m.Cells[c]!=0&&(m.Cells[c]!=3||LocalFlight(p))&&!m.OccupiedPlots.Contains(c)&&
-            !People.Any(q=>q.BuildingUntil>0&&q.Site==site&&q!=p)&&
-            Sects.Values.All(s=>Area[s.Site]!=Area[site]||!s.Land.Contains(c)||s.Permits.Contains(p.Id)||MemberOf(p)==s);
+            !HasBuilder(site,p)&&
+            (!HasCourtLand(Area[site],c)||
+             Sects.Values.All(s=>Area[s.Site]!=Area[site]||!s.Land.Contains(c)||s.Permits.Contains(p.Id)||MemberOf(p)==s));
     }
     public bool BuildCave(Actor p){
         if(!Wild||p.Rank<1||p.Cave>=0||p.Available<100||!Free(p)||p.Plan!=null||!CanBuild(p,p.Site)||Maps[Area[p.Site]].Steps.Contains(Cell(p.Site)))return false;
@@ -134,7 +167,7 @@ public sealed partial class World {
         var c=Caves[p.Cave];int bill=(c.Level+1)*100;
         var at=Sites[c.Site];
         if(c.Level>=4||p.Available<bill||!PlotFree(Area[c.Site],CaveBase(c.Level+1,at.X,at.Y)))return false;
-        p.Stones-=bill;c.Level++;ConstructionRevision++;ProtectFeet(Area[c.Site]);
+        p.Stones-=bill;c.Level++;CaveLevelChanged(Area[c.Site]);ProtectFeet(Area[c.Site]);
         bool inlay=!c.Inlaid&&SpendMountainGood(p.Bag,Medicine.VeinEssence,"洞府聚灵");
         if(inlay){c.Inlaid=true;RefreshOffers(p);}
         FactOf(p,Deed.Move,$"耗资{bill}灵石，将洞府扩为{c.Level}级"+(inlay?"，嵌入地脉灵髓，修炼效率提高十个百分点":""));return true;
@@ -158,6 +191,7 @@ public sealed partial class World {
         WithdrawCaveListing(c);
         p.Cave=-1;p.CaveHome=false;
         c.Owner=c.Heir=c.Decay=0;
+        vacantAt=-1;
         SyncHome(p);
     }
     public bool Relinquish(Actor p,Actor? buyer=null,int price=0,Sect? donation=null){
@@ -191,7 +225,7 @@ public sealed partial class World {
         if(p.Cave<0)return;
         var c=Caves[p.Cave];
         WithdrawCaveListing(c);
-        c.Owner=c.Heir=0;p.Cave=-1;
+        c.Owner=c.Heir=0;p.Cave=-1;vacantAt=-1;
         c.AwaitingEstate=lost.Bequest==null?0:p.Id;
     }
     void ClaimBequest(Actor heir,Dead lost){
@@ -205,9 +239,26 @@ public sealed partial class World {
         }
         Own(heir,c,"承继"+lost.Name+"的洞府",lost.Id,$"往后住进{lost.Name}留下的洞府，难免想起故人。");
     }
-    // Scratch only. Rebuild from the live post-construction state every tick.
+    // A tick-local ordered shortlist. New vacancies invalidate it. A
+    // potential visitor must still check the live owner after every action.
+    long vacantAt=-1;
     readonly List<Cave> vacantCaves=[];
-    readonly HashSet<int> caveGuests=[];
+    List<Cave> Vacancies(){
+        if(vacantAt!=Tick){
+            vacantCaves.Clear();
+            foreach(var c in Caves.Values)if(c.Empty)vacantCaves.Add(c);
+            vacantAt=Tick;
+        }
+        return vacantCaves;
+    }
+    // Mortal guests include children. Track counts separately from the
+    // adult social groups so leaving one guest behind preserves the decay.
+    readonly Dictionary<int,int> guestCounts=[];
+    void AddGuest(int site)=>guestCounts[site]=guestCounts.GetValueOrDefault(site)+1;
+    void RemoveGuest(int site){
+        if(guestCounts[site]==1)guestCounts.Remove(site);
+        else guestCounts[site]--;
+    }
     bool HasGuest(int site){
         foreach(var p in People)if(p.Site==site&&p.Rank==0&&!p.Moving&&!p.BusyField)return true;
         return false;
@@ -217,8 +268,18 @@ public sealed partial class World {
         p.BuildingUntil=0;p.CaveDelays=0;
         p.Stones=(int)Math.Min(int.MaxValue,(long)p.Stones+100);
     }
+    readonly List<Actor> caveBuilders=[];
+    List<Actor> PendingCaveBuilders(){
+        if(rowCount!=People.Count||rowSeq!=Seq||People.Count<2048||activity.Builders.Count>rowCount/8)return People;
+        // Completion can remove a builder from the set and block another
+        // foundation, so snapshot the due builders in population order.
+        caveBuilders.Clear();
+        foreach(var p in activity.Builders)if(p.BuildingUntil<=Tick)caveBuilders.Add(p);
+        caveBuilders.Sort(static (a,b)=>a.ActivitySlot.CompareTo(b.ActivitySlot));
+        return caveBuilders;
+    }
     void AgeCaves(bool buildingDue=true){
-        if(buildingDue)foreach(var p in People)if(p.BuildingUntil>0&&p.BuildingUntil<=Tick){
+        if(buildingDue)foreach(var p in PendingCaveBuilders())if(p.BuildingUntil>0&&p.BuildingUntil<=Tick){
             if(p.Cave>=0||!CanBuild(p,p.Site)||PassageCell(Area[p.Site],Cell(p.Site))){ReturnCaveFee(p);continue;}
             var at=Sites[p.Site];
             if(!PlotFree(Area[p.Site],CaveBase(1,at.X,at.Y))){
@@ -234,31 +295,36 @@ public sealed partial class World {
                 Set(p,Work.Rest,Month,"洞府前有人经过，暂缓落成");continue;
             }
             p.BuildingUntil=0;p.CaveDelays=0;
+            int homeMap=Area[p.Site];
+            var before=TreeKey(homeMap);
             var c=Caves[p.Site]=new(){Site=p.Site};
             Maps[Area[p.Site]].OccupiedPlots.Add(Cell(p.Site));
-            Own(p,c,"开辟一级洞府，安居于此");Set(p,Work.Rest,Month,"洞府落成，安顿行囊");ConstructionRevision++;
+            Own(p,c,"开辟一级洞府，安居于此");Set(p,Work.Rest,Month,"洞府落成，安顿行囊");
+            CaveOpened(homeMap,c,before);
             TurningPoint(p,VoiceTopic.Cave);
         }
         if(Caves.Count==0)return;
         // Removing a ruin can change the geometry for the next plot check.
         // Keep the original site order and test each foundation in turn.
-        foreach(var c in Caves.Values)if(c.Empty)vacantCaves.Add(c);
-        bool indexed=vacantCaves.Count>=8;
+        vacantAt=-1;
+        bool indexed=Vacancies().Count>0&&People.Count>=2048;
         if(indexed){
-            caveGuests.Clear();
-            foreach(var p in People)if(p.Rank==0&&!p.Moving&&!p.BusyField)caveGuests.Add(p.Site);
+            // The mine shift and construction just ended. Refresh their
+            // edited rows before counting guests, including mortal children.
+            SyncActivity();
         }
         foreach(var c in vacantCaves){
-            c.Decay+=(indexed?caveGuests.Contains(c.Site):HasGuest(c.Site))?1:2;
+            c.Decay+=(indexed?guestCounts.ContainsKey(c.Site):HasGuest(c.Site))?1:2;
             if(c.Decay<40*Year)continue;
             var at=Sites[c.Site];
-            if(c.Level>1&&!PlotFree(Area[c.Site],CaveBase(c.Level-1,at.X,at.Y)))continue;
-            c.Decay=0;ConstructionRevision++;
+            if(c.Level>1&&!CheckPlot(Area[c.Site],CaveBase(c.Level-1,at.X,at.Y),decaying:c))continue;
+            c.Decay=0;
             if(--c.Level==0){
-                Caves.Remove(c.Site);Maps[Area[c.Site]].OccupiedPlots.Remove(Cell(c.Site));
+                Caves.Remove(c.Site);Maps[Area[c.Site]].OccupiedPlots.Remove(Cell(c.Site));vacantAt=-1;
             }
+            if(c.Level==0)StructureChanged(Area[c.Site],addedHomes:-1);
+            else CaveLevelChanged(Area[c.Site]);
         }
-        vacantCaves.Clear();
     }
     bool AcceptsCave(Actor p)=>p.Cave>=0&&(p.Goal is 0 or 4||Caves[p.Cave].Level>=3);
     public bool MoveResidence(Actor p,bool cave){
@@ -291,13 +357,15 @@ public sealed partial class World {
     // A year begins at Tick / Year + 1. Both the annual review and an
     // idle traveller looking for a home draw from this same opportunity.
     // Explicit orders, completing a fund and succession do not use it.
-    bool ConsiderFounding(Actor p){
+    bool ConsiderFounding(Actor p,bool?[]? demand=null){
         long year=Tick/Year+1;
         if(p.FoundingYear>=year||p.Rank<1||IsPossessed(p)||!Free(p)||p.Plan!=null||
             p.End<=Tick||MemberOf(p)!=null||HasFoundingCommitment(p)||
             C("sectChance")<=0)return false;
         p.FoundingYear=year;
-        if(!FoundingMotive(p)||!NeedsCourt(Area[p.Site]))return false;
+        if(!FoundingMotive(p))return false;
+        int map=Area[p.Site];
+        if(!(demand==null?NeedsCourt(map):demand[map]??=NeedsCourt(map)))return false;
         var n=p.Temper;
         double basis=C("sectChance")*(1+.5*(p.Rank-1))*(p.Aim==Aspiration.FoundCourt?2.5:p.Goal==3?2:1)*
             (1+HousingPressure(p)/100d+(p.Available>=FoundingCost?2:0));
@@ -324,10 +392,18 @@ public sealed partial class World {
         if(!expand&&p.Worked==0&&p.Prospects.Count>0&&p.Available<TrainingBill(p))intent*=.4;
         return Chance(PersonalChance(intent,p,Work.Return))&&Go(p,p.Home,expand?"灵石已足，回府扩建":"回住处安心修炼，免受侵扰");
     }
+    // Same-map walking distance is rounded up to a whole cell. For an
+    // integral sight radius the squared comparison has the same boundary.
+    bool SeesHome(Actor p,int site){
+        int map=Area[p.Site];
+        if(Area[site]!=map)return false;
+        int radius=Sense(p);
+        return Wild?Maps[map].DistanceSquared(Cell(site),Cell(p.Site))<=radius*radius:Distance(site,p.Site)<=radius;
+    }
     bool ConsiderHousing(Actor p){
         if(VisitFamilyCave(p))return true;
         if(!p.Settled&&LodgingAt(p)==null&&Caves.Count>0&&Chance(42)){
-            foreach(var c in Caves.Values)if(c.Empty&&Area[c.Site]==Area[p.Site]&&Distance(c.Site,p.Site)<=Sense(p)&&
+            foreach(var c in Vacancies())if(c.Empty&&SeesHome(p,c.Site)&&
                 Go(p,c.Site,p.Rank==0?"借无主洞府暂住":"前往查看无主洞府"))return true;
         }
         var n=p.Temper;
@@ -336,7 +412,7 @@ public sealed partial class World {
             !HasFoundingCommitment(p)&&Chance(JoinWill(p,C("settle")*((p.Goal==2?2.25:1)+housing/65d+
                 (housing==100?StonePressure(p,StoneTarget(p))/100d:0))))){
             foreach(var s in Sects.Values){
-                if(s.Leader==0||s.Declining||Area[s.Site]!=Area[p.Site]||Distance(s.Site,p.Site)>Sense(p)||
+                if(s.Leader==0||!SeesHome(p,s.Site)||s.Declining||
                    !AcceptsCave(p)&&s.Vacancy(Hall.Dorm)==null)continue;
                 if(AtSect(p,s)){
                     if(Recruit(s,p)&&Admit(s,p)){
@@ -360,7 +436,7 @@ public sealed partial class World {
                 Relinquish(p);return BuildCave(p);
             }
         }
-        if(p.Rank>=1&&p.Cave<0&&MemberOf(p)==null&&!Funds.Any(f=>f.Founders.Contains(p.Id))){
+        if(p.Rank>=1&&p.Cave<0&&MemberOf(p)==null&&!HasFoundingCommitment(p,foundersOnly:true)){
             if(TakeCave(p))return false;
             if(ConsiderFounding(p))return p.Moving||p.HostingAssembly!=0;
             double settle=C("settle")*(p.Goal switch{1=>.8,3=>1,4=>2.5,_=>1.5})*(1+housing/50d)*(.65+Math.Min(.9,Aura(p.Site)));

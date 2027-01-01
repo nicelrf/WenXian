@@ -5,6 +5,10 @@ using static WenXian.Sim.World;
 using static WenXian.Sim.Lore;
 Console.OutputEncoding=System.Text.Encoding.UTF8;
 var settings=new Rules(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"rules.json")));
+if(args.Any(a=>a.Split('=',2)[0]=="--behavior-audit")){
+    Environment.ExitCode=World.BehaviorAudit.Run(settings,args);
+    return;
+}
 var argsMap=args.Select(s=>s.Split('=',2)).ToDictionary(x=>x[0],x=>x.Length>1?x[1]:"");
 int Option(string k,int fallback)=>argsMap.TryGetValue("--"+k,out string? v)?int.Parse(v):fallback;
 var output=argsMap.GetValueOrDefault("--out",Environment.CurrentDirectory);Directory.CreateDirectory(output);
@@ -113,6 +117,7 @@ if(argsMap.ContainsKey("--social-nature")){CheckSocialNature(settings,Check,outp
 if(argsMap.ContainsKey("--outing-survey")){SurveyOutings(settings,Check,Option("years",12),Option("seed",418),Option("population",180));return;}
 if(argsMap.ContainsKey("--ramble-survey")){World.SurveyRambles(settings,Check,Option("years",20),Option("seed",777),Option("population",245));return;}
 if(argsMap.ContainsKey("--rambles")){World.CheckRambles(settings,Check);Console.WriteLine($"{count} ramble checks passed");return;}
+if(argsMap.ContainsKey("--spatial-index")){World.CheckSpatialIndexes(settings,Check);Console.WriteLine($"{count} spatial index checks passed");return;}
 if(argsMap.ContainsKey("--passages")){World.CheckPassages(settings,Check);Console.WriteLine($"{count} passage checks passed");return;}
 if(argsMap.ContainsKey("--idle-life")){World.CheckIdleLife(settings,Check);Console.WriteLine($"{count} idle life checks passed");return;}
 if(argsMap.ContainsKey("--leisure-ground")){World.CheckLeisureGround(settings,Check);Console.WriteLine($"{count} leisure ground checks passed");return;}

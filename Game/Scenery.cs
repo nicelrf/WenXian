@@ -116,21 +116,22 @@ public partial class Main
             world.Caves.TryGetValue(room.Site,out var cave)&&cave.Owner>0&&world.CaveAccess(watched,cave))
             sharedCave=room.Site;
         flightMarks.Clear();
-        bool remember=UseTimeline&&world.PossessedId==0&&speed<=3&&!placing&&terrainBrush==null;
+        bool remember=!largeSerial&&UseTimeline&&world.PossessedId==0&&speed<=3&&!placing&&terrainBrush==null;
         if(remember&&ReuseCandidates()){
             FinishPeople();return;
         }
         ForgetCandidates();Array.Clear(counts);Array.Clear(locals);
         if(view==Page.Home&&!live)return;
-        if(!remember&&!largeSerial&&world.Wild&&world.People.Count>=2500&&System.Environment.ProcessorCount>=4){
-            GatherProjected();FinishPeople();return;
-        }
+        // A submitted advance invalidates this tick's candidates. Only
+        // populate the cache if another presentation can actually reuse it.
+        remember&=scheduledSteps<=0;
         if(remember)mapCandidates.EnsureCapacity(world.People.Count);
+        if(!largeSerial&&world.Wild&&world.People.Count>=2500&&System.Environment.ProcessorCount>=4){
+            GatherProjected(remember);
+            if(remember)RememberCandidates();
+            FinishPeople();return;
+        }
         double t=Math.Min(carry,1);
-        // Without dwellings, even stationary adults with a committed step
-        // use that same segment. Keep indoor seats and overrides on the
-        // full projection path.
-        bool openAir=world.Sects.Count==0&&world.Caves.Count==0;
         foreach(var a in world.People){
             if(world.Wild&&a.BuildingUntil>world.Tick){
                 busySites.Add(a.Site);
@@ -140,8 +141,7 @@ public partial class Main
             if(a.Site>=locals.Length)Array.Resize(ref locals,Math.Max(a.Site+1,locals.Length*2));
             counts[here]++;if(!a.Moving&&!(a.Guardian!=0&&world.Get(a.Guardian) is {Moving:true}))locals[a.Site]++;
             if(here!=current||a.InRealm)continue;
-            if((a.Moving||openAir&&a.Guardian==0)&&a.Unloading==null&&a.InMine<0&&world.WalkingNow(a)&&
-               !formation.ContainsKey(a.Id)&&!sellers.ContainsKey(a.Id)){
+            if(ProjectSegment(a)){
                 var step=a.Step!;
                 if(remember){
                     if(!MayEnter(step))continue;
@@ -302,7 +302,7 @@ public partial class Main
     static readonly StringName StreamClock=new("stream_clock");
     void EnsureWardrobe(){
         if(mapWardrobe==null){
-            mapWardrobe=new MapWardrobe(art.CascadeOrigin,BankShader,grain,art.Riparian,art.Alpine);
+            mapWardrobe=new MapWardrobe(art,BankShader,grain);
             UpdateSceneryDisplay();
             figureMask?.Bind(mapWardrobe.Material);
             if(tourCraft!=null)mapWardrobe.Material.SetShaderParameter("tour_craft",tourCraft);
@@ -439,9 +439,10 @@ public partial class Main
         mountainMarkers.Clear();
         if(agents.Count>0&&terrainBrush==null&&figureMask!=null&&
            (scenery.Exists(static p=>p.Canopy)||wildStack.Count!=0)){
-            figureMask.Begin(GetViewport(),displayBounds,art.Atlas);
+            figureMask.Begin(GetViewport(),displayBounds,art.Atlas,dotsOnly);
             batch.Mask=figureMask;
         }
+        BeginMotionFrame(agents.Count);
         if(dotsOnly)DrawMapDots(ref next,marker,size);
         else for(int n=0;n<agents.Count;n++){
             int index=houseOrder.Count==0?n:houseOrder[n].Index;
@@ -458,6 +459,7 @@ public partial class Main
                 mountainMarkers.Add((v,batch.Stride,a.Id));
                 continue;
             }
+            if(streamingFeet&&!flying&&!a.Star&&a.Id!=selected)StreamFoot(a.Id,v);
             // The contact shadow and the body use the same depth and the
             // same committed step, including frames rendered by the shader.
             if(!dense&&!distant&&!flying)DrawContactShade(v,a,size);
@@ -465,7 +467,7 @@ public partial class Main
                 float height=distant?marker.Size.Y:PersonHeight(a)*size;
                 if(!distant&&Sitting(a)&&!a.Moving)height*=.74f;
                 if(!distant&&meetCast.Count!=0&&meetCast.TryGetValue(a.Id,out var attendee))height*=1-.17f*attendee.Seat;
-                batch.Mask.Stamp(v,height,a.Id==selected||a.Id==following,batch.Stride);
+                batch.Mask.Stamp(v,height,a.Id==selected||a.Id==following,batch.Stride,batch.MotionSlot,feet.Margin);
             }
             if(distant){
                 batch.Marker(marker,v);rendered.Add((v,a.Id,true));continue;
@@ -505,6 +507,7 @@ public partial class Main
         batch.Stride=V.Zero;
         DrawWildDepth(ref next,float.MaxValue);
         DrawPropsTo(ref next,float.MaxValue);
+        FinishMotionFrame();
         batch.Mask?.Finish();
         batch.Mask=null;
         // Match the beasts' map layer. Record picks after the foreground too.
@@ -573,7 +576,10 @@ public partial class Main
     // A roof hides people behind solid pixels only. Never select someone through it.
     int ActorAt(V point)=>ActorAt(point,out _);
     int ActorAt(V point,out Prop? prop){
-        float radius=Math.Max(13,20*PersonSize+4),best=radius*radius;
+        // A pick during a camera preview has been mapped back into the
+        // submitted canvas. Use that canvas's body size for the hit test.
+        float size=previewMoved?Math.Max(.62f,shownZoom*1.16f)*MapFigureScale:PersonSize;
+        float radius=Math.Max(13,20*size+4),best=radius*radius;
         prop=MapPropAt(point,out int firstActor);
         if(agents.Count==0)return 0;
         int chosen=0;
@@ -584,7 +590,7 @@ public partial class Main
             if(!pair.tiny&&meetCast.Count!=0&&meetCast.TryGetValue(pair.id,out var attendee))aim-=7*attendee.Seat;
             if(!pair.tiny&&actor?.Party is {Stage:OutingStage.Pause} group&&RestingTogether(group.Activity)&&socialParts.ContainsKey(pair.id))
                 aim-=7*SeatBlend((float)RamblePhase(group));
-            V delta=point-(pair.v-new V(0,pair.tiny?0:aim*PersonSize));
+            V delta=point-(pair.v-new V(0,pair.tiny?0:aim*size));
             if(!pair.tiny)delta.X*=1.45f;
             float d=delta.LengthSquared();
             if(pair.tiny&&d>49)continue;

@@ -169,7 +169,7 @@ internal sealed partial class FlightStage(Main owner) : IDisposable {
     }
     public void Submit(SpriteBatch batch){
         batch.SubmitFlight(batch.Stride==V.Zero?people:people-1);
-        if(batch.Stride==V.Zero)owner.DrawTextureRectRegion(page.Picture,destination,source);
+        if(batch.Stride==V.Zero)owner.DrawingCanvas.DrawTextureRectRegion(page.Picture,destination,source);
         else{
             var dims=page.Picture.GetSize();
             batch.GroundFigure(page.Picture.GetRid(),destination,new Rect2(source.Position/dims,source.Size/dims));

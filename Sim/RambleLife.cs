@@ -69,6 +69,7 @@ public sealed partial class World {
         }
         o.Showman=p!.Id;
         o.Stage=OutingStage.Pause;o.PauseStart=Tick;
+        TraceParty(o,"leisure",o.Activity.ToString());
         o.ViewCell=o.Activity switch{
             R.Skim or R.Splash or R.Fish=>spot.Water,R.Flowers or R.Shade=>spot.Wood,
             R.View or R.Paint=>spot.Peak>=0?spot.Peak:spot.Water,_=>-1

@@ -1,3 +1,5 @@
+using DoorList=System.Collections.Generic.List<(int X,int Y,int Court)>;
+
 namespace WenXian.Sim;
 
 public sealed partial class Region {
@@ -38,21 +40,114 @@ public sealed partial class World {
 
     // The isometric projection shortens Y by half. Index only the bins
     // touched by a door, then test the continuous foot, including the rim.
-    readonly record struct PassageVersion(Region Map,int Land,int Terrain,int Built,int Courts,int Homes,
+    readonly record struct PassageVersion(Region Map,int Land,int Terrain,LayoutStamp Layout,
         int Mines,int Gates,int Mountain,int Human,int Steps,int Realm,int Radius);
-    sealed class PassageGrid(World world,int map,PassageVersion version) {
+    // The isometric projection is centred on the origin. A 512-pixel bin
+    // covers many cells. Index it directly for the moving crowd, retaining
+    // an exact fallback for overhanging structures on the outer boundary.
+    sealed class DoorBins {
+        int width,offset;
+        DoorList?[] grid=[];
+        readonly Dictionary<(int,int),DoorList> fringe=[];
+        public void Reset(Region map){
+            int half=(map.Width+map.Height+31)/32+4;
+            offset=half;width=half*2;
+            if(grid.Length<width*width)grid=new DoorList?[width*width];
+            else Array.Clear(grid);
+            fringe.Clear();
+        }
+        public DoorList? this[(int X,int Y) key] {
+            get{
+                int x=key.X+offset,y=key.Y+offset;
+                return (uint)x<width&&(uint)y<width?grid[y*width+x]:fringe.GetValueOrDefault(key);
+            }
+            set{
+                int x=key.X+offset,y=key.Y+offset;
+                if((uint)x<width&&(uint)y<width)grid[y*width+x]=value;
+                else if(value!=null)fringe[key]=value;
+                else fringe.Remove(key);
+            }
+        }
+    }
+    // Only the simulation owner refreshes the tables, between read phases.
+    // A walking step remembers whether its bin was empty at the time of
+    // the check. It must never look up an old position in a reused table.
+    sealed class PassageDoors {
+        internal PassageVersion Version;
+        internal readonly HashSet<int> Homes=[],NearHomes=[],Banks=[];
+        internal readonly DoorBins Bins=new();
+        // Terrain alone can contribute tens of thousands of bank entries.
+        // Keep those bins untouched. A door in the same bin replaces it
+        // temporarily and keeps the old list as its ordered suffix.
+        internal sealed class BankBin : DoorList {}
+        readonly List<((int,int) Key,BankBin? Bank)> overlays=[];
+        readonly List<List<(int X,int Y,int Court)>> pool=[];
+        HashSet<int>? ends;
+        internal bool Reset(PassageVersion version,HashSet<int> narrow){
+            if(Version.Map!=version.Map||Version.Land!=version.Land||Version.Terrain!=version.Terrain){
+                Homes.Clear();NearHomes.Clear();
+            }
+            bool rebuild=ends!=narrow||Version.Radius!=version.Radius;
+            if(rebuild)Bins.Reset(version.Map);
+            else foreach(var (key,bank) in overlays)Bins[key]=bank;
+            ends=narrow;overlays.Clear();
+            Version=version;Banks.Clear();
+            return rebuild;
+        }
+        internal void IncludeHome(int site){
+            if(!Homes.Add(site))return;
+            // Only the 5x5 search for candidate addresses is shared.
+            // Ownership, access and exact doorway distances stay live.
+            var m=Version.Map;
+            int cell=m.Center(site),x=cell%m.Width,y=cell/m.Width;
+            for(int j=Math.Max(0,y-2);j<=Math.Min(m.Height-1,y+2);j++)
+            for(int i=Math.Max(0,x-2);i<=Math.Min(m.Width-1,x+2);i++)
+                NearHomes.Add(i+j*m.Width);
+        }
+        internal List<(int X,int Y,int Court)> Open((int,int) key,BankBin? bank,bool afterBanks){
+            int used=overlays.Count;
+            if(used==pool.Count)pool.Add([]);
+            var list=pool[used];list.Clear();
+            overlays.Add((key,bank));
+            if(afterBanks&&bank!=null)list.AddRange(bank);
+            return Bins[key]=list;
+        }
+        internal void AppendBanks(){
+            for(int i=0;i<overlays.Count;i++)if(overlays[i].Bank is {} bank)pool[i].AddRange(bank);
+        }
+    }
+    sealed class PassageGrid(World world,int map,PassageVersion version,PassageDoors doors) {
         public readonly PassageVersion Version=version;
         public readonly HashSet<int> NoRefuge=[];
+        public readonly PassageDoors Doors=doors;
+        public readonly HashSet<int> Homes=doors.Homes,NearHomes=doors.NearHomes;
         public int? LastResort;
         public readonly (HashSet<int> Spans,HashSet<int> Ends) Narrow=version.Map.NarrowGround();
-        readonly Dictionary<(int,int),List<(int X,int Y,int Court)>> bins=[];
+        readonly DoorBins bins=doors.Bins;
         readonly double range2=2048d*version.Radius*version.Radius;
         static int Bin(double x)=>(int)Math.Floor(x/512);
-        public void Add(int x,int y,int court=-1){
+        // A door added or removed on the other side of the world does not
+        // invalidate an empty bin. Populated bins also depend on island
+        // connectivity and refuges, so always re-evaluate those on edits.
+        public void Remember(WalkingStep step,double x,double y){
+            step.CheckedPassage=this;
+            step.CheckedEmpty=bins[(Bin(x),Bin(2*y))]==null;
+        }
+        public bool StillEmpty(WalkingStep step,double x,double y){
+            if(!step.CheckedEmpty||step.CheckedPassage is not PassageGrid prior||
+               Version.Map!=prior.Version.Map||Version.Land!=prior.Version.Land||
+               Version.Terrain!=prior.Version.Terrain||Version.Steps!=prior.Version.Steps||
+               Version.Radius!=prior.Version.Radius)return false;
+            return bins[(Bin(x),Bin(2*y))]==null;
+        }
+        public void Add(int x,int y,int court=-1,bool natural=false){
             double r=(Version.Radius+4)*CellSpan;
             for(int j=Bin(2*y-r);j<=Bin(2*y+r);j++)
             for(int i=Bin(x-r);i<=Bin(x+r);i++){
-                if(!bins.TryGetValue((i,j),out var list))bins[(i,j)]=list=[];
+                var list=bins[(i,j)];
+                if(natural)list??=bins[(i,j)]=new PassageDoors.BankBin();
+                else if(list==null||list is PassageDoors.BankBin)
+                    list=Doors.Open((i,j),list as PassageDoors.BankBin,court==-2);
                 list.Add((x,y,court));
             }
         }
@@ -89,7 +184,7 @@ public sealed partial class World {
                     Narrow.Ends.Contains(cell)||m.OccupiedPlots.Contains(cell)||
                     !world.GroundClear(map,pt.X,pt.Y,pt.X,pt.Y))continue;
                 double nearest=double.MaxValue;
-                if(bins.TryGetValue((Bin(pt.X),Bin(2*pt.Y)),out var entries))
+                if(bins[(Bin(pt.X),Bin(2*pt.Y))] is {} entries)
                     foreach(var at in entries){
                         double dx=pt.X-at.X,dy=2d*(pt.Y-at.Y);
                         if(SameGround(pt.X,pt.Y,at.X,at.Y))nearest=Math.Min(nearest,dx*dx+dy*dy);
@@ -104,7 +199,7 @@ public sealed partial class World {
         }
         public bool Contains(double x,double y,int extra=0){
             double reach2=extra==0?range2:2048d*(Version.Radius+extra)*(Version.Radius+extra);
-            if(bins.TryGetValue((Bin(x),Bin(2*y)),out var list))
+            if(bins[(Bin(x),Bin(2*y))] is {} list)
                 foreach(var at in list){
                     double dx=x-at.X,dy=2*(y-at.Y);
                     if(dx*dx+dy*dy<=reach2+1e-7&&SameGround(x,y,at.X,at.Y))
@@ -117,11 +212,27 @@ public sealed partial class World {
         }
         // The threshold is shared, unlike an ordinary bridge or a narrow
         // outdoor trail. The larger no-camping zone remains independent.
-        // A worker can reject distant entries by radius alone. The owner
-        // resolves the remaining island tests because Connected builds a
-        // component lazily after terrain edits or a first visit.
+        // Workers read only fully labelled islands. An unvisited label is
+        // resolved on the owner, before inserting this foot in the grid.
+        public bool SampleEntry(double x,double y,out bool pending){
+            pending=false;
+            var list=bins[(Bin(x),Bin(2*y))];
+            if(list is null or PassageDoors.BankBin)return false;
+            var m=Version.Map;
+            foreach(var at in list){
+                if(at.Court==-2)continue;
+                double dx=x-at.X,dy=2*(y-at.Y);
+                if(dx*dx+dy*dy>range2+1e-7)continue;
+                int a=m.CellAt(x,y),b=m.CellAt(at.X,at.Y);
+                if(a==b||!m.Land(a)||!m.Land(b))return true;
+                if(!m.KnownConnection(a,b,out bool connected)){pending=true;return true;}
+                if(connected)return true;
+            }
+            return false;
+        }
         public bool SharedEntry(double x,double y,bool proximityOnly=false){
-            if(!bins.TryGetValue((Bin(x),Bin(2*y)),out var list))return false;
+            var list=bins[(Bin(x),Bin(2*y))];
+            if(list is null or PassageDoors.BankBin)return false;
             foreach(var at in list){
                 if(at.Court==-2)continue;
                 double dx=x-at.X,dy=2*(y-at.Y);
@@ -134,7 +245,7 @@ public sealed partial class World {
         public bool CourtSide(Sect s,double x,double y){
             var m=Version.Map;int k=m.CellAt(x,y);
             if(!m.OpenGround(k)||!s.Land.Contains(k)||m.OccupiedPlots.Contains(k)||m.Steps.Contains(k)||
-                s.Trail.Contains(k)||Narrow.Spans.Contains(k)||!bins.TryGetValue((Bin(x),Bin(y*2)),out var list))return false;
+                s.Trail.Contains(k)||Narrow.Spans.Contains(k)||bins[(Bin(x),Bin(y*2))] is not {} list)return false;
             bool own=false;
             foreach(var at in list){
                 double dx=x-at.X,dy=2*(y-at.Y);
@@ -150,20 +261,42 @@ public sealed partial class World {
     PassageGrid Passages(int map){
         if(passageMaps.Length!=Maps.Length)passageMaps=new PassageGrid?[Maps.Length];
         var m=Maps[map];
-        var version=new PassageVersion(m,m.LandVersion,m.Revision,ConstructionRevision,Sects.Count,Caves.Count,
+        var version=new PassageVersion(m,m.LandVersion,m.Revision,LayoutAt(map),
             Mines.Count,Gates.Count,MountainGates.Count,HumanMountainGates.Count,m.Steps.Count,Realm?.Site??-1,I("passageRadius"));
         if(passageMaps[map] is {} current&&current.Version==version)return current;
         return passageMaps[map]=IndexPassages(map,version);
     }
     PassageGrid IndexPassages(int map,PassageVersion version){
         var m=version.Map;
-        var grid=new PassageGrid(this,map,version);
+        var doors=passageMaps[map]?.Doors??new PassageDoors();
+        var fixedLayout=version with {Layout=LayoutAt(map,LayoutLayer.Doors)};
+        // Refresh island refuges and per-step permissions even for a tent
+        // or foundation. Only unchanged entrance positions are shared.
+        if(doors.Version==fixedLayout)return new PassageGrid(this,map,version,doors);
+        var grid=new PassageGrid(this,map,version,doors);
+        if(doors.Reset(fixedLayout,grid.Narrow.Ends))
+            foreach(int cell in grid.Narrow.Ends){
+                var at=m.Point(cell);grid.Add(at.X,at.Y,-2,natural:true);
+            }
         void Site(int site){
             if(site<0||Area[site]!=map)return;
             var at=Sites[site];grid.Add(at.X,at.Y);
         }
         foreach(var mine in Mines.Values)Site(mine.Mouth);
-        foreach(var cave in Caves.Values)Site(cave.Site);
+        int homes=0;
+        foreach(var cave in Caves.Values){
+            int site=cave.Site;
+            if(site<0||Area[site]!=map)continue;
+            Site(site);
+            doors.IncludeHome(site);homes++;
+        }
+        // The set now contains old and new addresses. A larger union
+        // means at least one ruin vanished, even with simultaneous builds.
+        if(doors.Homes.Count!=homes){
+            doors.Homes.Clear();doors.NearHomes.Clear();
+            foreach(var cave in Caves.Values)if(cave.Site>=0&&Area[cave.Site]==map)
+                doors.IncludeHome(cave.Site);
+        }
         foreach(var gate in Gates){Site(gate.A);Site(gate.B);}
         foreach(int gate in MountainGates)Site(gate);
         foreach(int gate in HumanMountainGates)Site(gate);
@@ -179,7 +312,8 @@ public sealed partial class World {
         }
         // Include both banks, even on a single-tile bridge or a fork.
         // The span itself must stay open even if longer than two radii.
-        HashSet<int> banks=[..grid.Narrow.Ends];
+        doors.AppendBanks();
+        var banks=doors.Banks;
         foreach(int step in m.Steps){
             int shore=m.BridgeLanding(step);
             if(shore>=0){banks.Add(shore);continue;}
@@ -188,7 +322,9 @@ public sealed partial class World {
                 if(m.OpenGround(k)&&!m.Steps.Contains(k))banks.Add(k);
             }
         }
-        foreach(int cell in banks){var at=m.Point(cell);grid.Add(at.X,at.Y,-2);}
+        foreach(int cell in banks)if(!grid.Narrow.Ends.Contains(cell)){
+            var at=m.Point(cell);grid.Add(at.X,at.Y,-2);
+        }
         return grid;
     }
     public bool InPassage(int map,double x,double y)=>Wild&&(uint)map<Maps.Length&&Passages(map).Contains(x,y);
@@ -209,7 +345,20 @@ public sealed partial class World {
         if(!Passages(map).CourtSide(s,at.X,at.Y))return false;
         // The player can issue a command between plans or while paused,
         // before newly arrived neighbours have entered the traffic grid.
-        if(checkNeighbours)foreach(var other in People){
+        if(!checkNeighbours)return true;
+        bool indexed=rowCount==People.Count&&rowSeq==Seq;
+        for(int i=0;i<People.Count;i++){
+            // The entrance is shared, so an empty collision bucket does
+            // not imply an empty court. Reject distant committed feet only.
+            // Changed, unplanned and exceptional actors take the live path.
+            if(indexed&&(activity.Dirty[i>>6]&(1UL<<i))==0){
+                ref readonly var r=ref rows[i];
+                if(r.Map!=map)continue;
+                if(!r.Special&&r.Step is {} step&&step.Start==Tick&&step.Site==r.Site&&step.Target==r.Target&&
+                   step.AnchorX==r.X&&step.AnchorY==r.Y&&
+                   (Math.Abs(step.X-at.X)>2*CellSpan||Math.Abs(step.Y-at.Y)>CellSpan))continue;
+            }
+            var other=People[i];
             if(other==p||Area[other.Site]!=map||other.InMine>=0||other.InRealm||other.CrossingId!=0||
                 other.Guardian!=0||UnderRoof(other))continue;
             var foot=MotionAt(other);

@@ -317,7 +317,7 @@ public sealed partial class World
         if(a.SealedArts!=null)foreach(int n in a.SealedArts)LoseLaw(a,Laws[n],where);
         ReportPassing(a,grave);
         EndMoment(a);
-        People.Remove(a);Index.Remove(a.Id);Local[a.Site].Remove(a);
+        RemovePerson(a);Index.Remove(a.Id);Local[a.Site].Remove(a);
         FamilyLoss(a);
         ReportKilling(grave);
         // Release even when a view or a finished encounter still holds the actor.

@@ -29,22 +29,21 @@ internal sealed partial class PixelArt {
         }
     }
 
-    // One row for tile values, one for timber, plus five mineral ramps.
-    // Reuse the saved appearance IDs and all thirty original colour recipes.
-    internal static ImageTexture SceneDyes(){
+    // Keep the two rows per court and five mineral ramps in the sprite atlas.
+    // A separate ninth sampler returned black after text draws on macOS GL.
+    internal Vector2I DyeOrigin {get;}
+    Vector2I PackSceneDyes(){
         uint[][] ore=[
             [0x422924,0x7f3921,0xbc6130,0xe79b4b,0xeeb068,0xfdd599],
             [0x103831,0x095950,0x178f75,0x44ca96,0x78cba4,0xb6e3c9],
             [0x202e52,0x214978,0x2979b8,0x4ca4e4,0x83c5e9,0xc4e6f0],
             [0x432553,0x5d3379,0x8c4cab,0xbc72dc,0xd39de3,0xf0caff],
             [0x252429,0x353639,0x515059,0x767472,0x908e89,0xafa89a]];
-        var colors=new byte[256*(Book.Length*2+ore.Length)*4];
         void Row(int row,uint[] stops,int[] at){
             for(int x=0,j=0;x<256;x++){
                 while(j<at.Length-2&&x>at[j+1])j++;
                 uint c=MixInk(stops[j],stops[j+1],Math.Clamp((x-at[j])*100/(at[j+1]-at[j]),0,100));
-                int p=(256*row+x)*4;
-                colors[p]=(byte)(c>>16);colors[p+1]=(byte)(c>>8);colors[p+2]=(byte)c;colors[p+3]=255;
+                tile[row*W+x]=Pixel(c);
             }
         }
         for(int i=0;i<Book.Length;i++){
@@ -53,7 +52,6 @@ internal sealed partial class PixelArt {
             Row(i*2+1,[0x271e24,ink[7],ink[8],MixInk(ink[8],ink[6],38)],[0,77,159,246]);
         }
         for(int i=0;i<ore.Length;i++)Row(Book.Length*2+i,ore[i],[0,75,121,168,208,250]);
-        using var image=Image.CreateFromData(256,colors.Length/1024,false,Image.Format.Rgba8,colors);
-        return ImageTexture.CreateFromImage(image);
+        return (Vector2I)Store(0,0,256,Book.Length*2+ore.Length,Vector2.Zero,1).Region.Position;
     }
 }

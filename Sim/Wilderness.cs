@@ -4,7 +4,7 @@ namespace WenXian.Sim;
 
 // A coordinate is interned on first use. No town, catchment, named landmark or road
 // is needed. Identical map/cell pairs always have the same durable address.
-public record Address(int Map,int Cell);
+public readonly record struct Address(int Map,int Cell);
 public sealed partial class Region {
     public double[] AuraBase=[];
     public HashSet<int> Steps=[];
@@ -29,16 +29,36 @@ public sealed partial class Region {
         return transferCell;
     }
     // Connected components are only needed for maps on which people actually travel.
-    int[]? islands;
+    // Most cells belong to one of the first few continents. Keep a byte
+    // per cell (zero is unvisited), with full IDs in sparse pages for the
+    // smaller islands discovered later. Fragmented imports have no ID cap.
+    byte[]? islands;
+    const int IslandPageShift=8,IslandPageSize=1<<IslandPageShift;
+    int[]?[]? extraIslands;
+    void SetIslandRun(int id,int left,int right){
+        if(id<byte.MaxValue){
+            Array.Fill(islands!,(byte)id,left,right-left);
+            return;
+        }
+        extraIslands??=new int[(Cells.Length+IslandPageSize-1)>>IslandPageShift][];
+        Array.Fill(islands!,byte.MaxValue,left,right-left);
+        while(left<right){
+            int slot=left&(IslandPageSize-1),take=Math.Min(right-left,IslandPageSize-slot);
+            var page=extraIslands[left>>IslandPageShift]??=new int[IslandPageSize];
+            Array.Fill(page,id,slot,take);
+            left+=take;
+        }
+    }
     readonly List<int> sizes=[0];
     internal int LandVersion {get;private set;}
     readonly List<LandHabitat> habitats=[default];
-    public void ResetLand(){LandVersion++;islands=null;sizes.Clear();sizes.Add(0);habitats.Clear();habitats.Add(default);}
+    public void ResetLand(){LandVersion++;islands=null;extraIslands=null;sizes.Clear();sizes.Add(0);habitats.Clear();habitats.Add(default);}
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     int Island(int c){
         if(!Land(c))return 0;
-        islands??=new int[Cells.Length];
-        if(islands[c]!=0)return islands[c];
+        islands??=new byte[Cells.Length];
+        int known=islands[c];
+        if(known!=0)return known!=byte.MaxValue?known:extraIslands![c>>IslandPageShift]![c&(IslandPageSize-1)];
         // Flood horizontal runs. Only the rows immediately above and below
         // a run can connect to it, with no diagonal or end-of-row wrapping.
         int id=sizes.Count,n=0;
@@ -49,7 +69,7 @@ public sealed partial class Region {
             int start=pos-pos%Width,end=start+Width,left=pos,right=pos+1;
             while(left>start&&islands[left-1]==0&&Land(left-1))left--;
             while(right<end&&islands[right]==0&&Land(right))right++;
-            Array.Fill(islands,id,left,right-left);n+=right-left;
+            SetIslandRun(id,left,right);n+=right-left;
             if(Wild&&AuraBase.Length>0)ecology.Scan(this,start,left,right);
             pending.Enqueue((left,right));
             return right;
@@ -67,7 +87,18 @@ public sealed partial class Region {
         habitats.Add(ecology);sizes.Add(n);return id;
     }
     public int LandSize(int cell)=>sizes[Island(cell)];
-    public bool Connected(int a,int b)=>Land(a)&&Land(b)&&Island(a)==Island(b);
+    // Parallel passage lookups can read an existing label, never flood
+    // an unvisited island. Overflow labels need the full ID comparison.
+    internal bool KnownConnection(int a,int b,out bool connected){
+        connected=false;
+        if(islands==null||islands[a]==0||islands[b]==0)return false;
+        int Label(int c)=>islands[c]!=byte.MaxValue?islands[c]:
+            extraIslands![c>>IslandPageShift]![c&(IslandPageSize-1)];
+        connected=Label(a)==Label(b);
+        return true;
+    }
+    public bool Connected(int a,int b)=>Land(a)&&Land(b)&&
+        (KnownConnection(a,b,out bool connected)?connected:Island(a)==Island(b));
     double Unit(int x,int y,int salt){
         ulong z=unchecked((ulong)(uint)Seed+((ulong)(uint)x<<32)+(uint)y+0x9E3779B97F4A7C15UL*(uint)salt);
         z=(z^(z>>30))*0xBF58476D1CE4E5B9UL;
@@ -106,7 +137,9 @@ public sealed partial class World {
     // Groups rebuilds this in first-occupant order. Direct spawns between
     // snapshots only need to ensure their site is cleared at the next rebuild.
     readonly List<int> occupied=[];
-    public int Cell(int site)=>Maps[Area[site]].Center(site);
+    // Locate appends in ID order and RestoreLocations rebuilds sites in
+    // that same order. No region lookup or hash probe for a known site.
+    public int Cell(int site)=>Locations[site].Cell;
     public int ActualCell(Actor p){
         int map=OnMap(p);
         if(map<0)return -1;

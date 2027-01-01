@@ -63,8 +63,12 @@ public partial class Main
         foreach(var prior in taken)if(prior.Intersects(bounds))return true;
         return false;
     }
+    void MapAir(){
+        if(world.IsGreatWild(current)&&terrainBrush==null&&!Arena)DrawMountainAir();
+        else DrawTextureRect(art.Air,displayBounds,false);
+    }
     void Map(){
-        pinCount=0;overPin=false;
+        pinCount=0;overPin=false;pendingLegend=null;
         var region=terrainBrush?.Draft??world.Maps[current];
         largeRun?.Mark(0);
         GatherPeople();
@@ -100,10 +104,8 @@ public partial class Main
         largeRun?.Mark(3);
         DrawScene();
         largeRun?.Mark(4);
-        if(region.Wild&&!Arena&&terrainBrush==null)
-            foreach(var s in world.Sects.Values)if(s.Formation!=null&&world.Area[s.Site]==current)DrawArray(region,s,true);
-        if(world.IsGreatWild(current)&&terrainBrush==null&&!Arena)DrawMountainAir();
-        else DrawTextureRect(art.Air,displayBounds,false);
+        if(region.Wild&&!Arena&&terrainBrush==null)ArrayDevices(region);
+        if(drawingLayer!=mapLayer)MapAir();
         bool showWild=world.Wild&&view==Page.Game&&!placing&&!Arena&&terrainBrush==null;
         if(showWild)DrawWildEffects();
         if((placing||terrainBrush!=null)&&region.Wild&&!Arena&&zoom<=Math.Max(.18f,Fit(region))){
@@ -198,28 +200,32 @@ public partial class Main
                 if(tracking)Emblem("全景",p.X-width/2+20,p.Y-3,18,white);
                 T(p.X+(tracking?11:0),p.Y+4,captionName,17,white,width-(tracking?37:12),1,true);
             }
-            if(!overPin&&!GuidingDodge&&!compassOpen&&OverMap&&pointer.Y>90&&pointer.Y<800&&!InToolStrip(pointer)){
-                int id=ActorAt(pointer,out var target);
-                if(id!=0)target=null;
-                if(target is {Site:>=0} hit){
-                    var sect=world.Sects[hit.Site];var b=hit.House;
-                    string detail=hit.Gate?"山门总览":b==null?"大殿营建中":b.Beds>0?$"入住 {b.Residents.Count}/{b.Beds} 人":b.Title;
-                    float x=Math.Min(pointer.X+16,Inspecting?ProfileLeft-240:1190),y=pointer.Y-60;
-                    Frame(x,y,234,58);T(x+12,y+23,sect.Name+"  ·  "+(hit.Gate?"山门":b?.Title??"大殿地基"),16,jade,213);
-                    T(x+12,y+46,(b==null||b.Beds>0?detail+"   ":"")+"点击查看宗门",15,ink);
-                }
-                if(target is {Site:<0} prop){
-                    string name=prop.MeetProp==3?"点击查看开山募捐大会":prop.MeetProp!=0?"双击查看斗法大会":
-                        prop.Mark?.Hint??(prop.Market>=0?"临时集市 · 查看摊主":prop.Ore?.Name??"个人洞府");
-                    float x=Math.Min(pointer.X+16,Inspecting?ProfileLeft-240:1190);
-                    Frame(x,pointer.Y-39,234,32);T(x+12,pointer.Y-16,name,16,ink,212);
-                }
-                if(id!=selected&&id!=world.PossessedId&&world.Get(id) is {} a){
-                    MapGlimpse(a);
-                }
-            }
-            if(showWild&&OverMap&&!GuidingDodge&&!compassOpen&&!InToolStrip(pointer)&&WildAtPointer() is {} beast)
-                WildHoverHint(beast);
+            if(drawingLayer!=mapLayer)MapHover(showWild);
         }
+    }
+    void MapHover(bool showWild){
+        if(panning)return;
+        if(!overPin&&!GuidingDodge&&!compassOpen&&OverMap&&pointer.Y>90&&pointer.Y<800&&!InToolStrip(pointer)){
+            int id=ActorAt(pointer,out var target);
+            if(id!=0)target=null;
+            if(target is {Site:>=0} hit){
+                var sect=world.Sects[hit.Site];var b=hit.House;
+                string detail=hit.Gate?"山门总览":b==null?"大殿营建中":b.Beds>0?$"入住 {b.Residents.Count}/{b.Beds} 人":b.Title;
+                float x=Math.Min(pointer.X+16,Inspecting?ProfileLeft-240:1190),y=pointer.Y-60;
+                Frame(x,y,234,58);T(x+12,y+23,sect.Name+"  ·  "+(hit.Gate?"山门":b?.Title??"大殿地基"),16,jade,213);
+                T(x+12,y+46,(b==null||b.Beds>0?detail+"   ":"")+"点击查看宗门",15,ink);
+            }
+            if(target is {Site:<0} prop){
+                string name=prop.MeetProp==3?"点击查看开山募捐大会":prop.MeetProp!=0?"双击查看斗法大会":
+                    prop.Mark?.Hint??(prop.Market>=0?"临时集市 · 查看摊主":prop.Ore?.Name??"个人洞府");
+                float x=Math.Min(pointer.X+16,Inspecting?ProfileLeft-240:1190);
+                Frame(x,pointer.Y-39,234,32);T(x+12,pointer.Y-16,name,16,ink,212);
+            }
+            if(id!=selected&&id!=world.PossessedId&&world.Get(id) is {} a){
+                MapGlimpse(a);
+            }
+        }
+        if(showWild&&OverMap&&!GuidingDodge&&!compassOpen&&!InToolStrip(pointer)&&WildAtPointer() is {} beast)
+            WildHoverHint(beast);
     }
 }

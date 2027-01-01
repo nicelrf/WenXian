@@ -71,6 +71,7 @@ public sealed partial class World
         if(IsPossessed(a))text=ControlSource(type)+text;
         RecordLifeContext(a,other,also,companions);
         a.History.Add(new Fact(++Serial,Tick,type,a.Site,other,art,text,tag,change));
+        TraceFact(a,a.History[^1]);
         GoalFromFact(a,type,tag);
         if(!personal&&major&&art<0){
             var s=MemberOf(a);
@@ -95,6 +96,7 @@ public sealed partial class World
     public double Rate(Actor a)=>a.Rank>=4?0:C("annual")*Apt(a)*InjuryFactor(a,LastingInjury.Channels)*(Wild?Efficiency(a)*Absorption(Aura(a.Site)):C("wild")/100*Sites[a.Site].Qi)*C(conversionKeys[a.Rank])*(1+Bonus(a,0))*(a.Stress>70?0.8:1)*DualRate(a);
     void Change(Actor a,int change){if(!IsPossessed(a))a.Mood=Math.Clamp(a.Mood+change,-100,100);}
     void Set(Actor a,Work act,long span,string reason,Distillation? furnace=null,bool waiting=false){
+        TraceAction(a,act,span,reason);
         if(a.HostingAssembly>0&&act!=Rest&&Funds.Find(f=>f.Assembly?.Id==a.HostingAssembly) is {} assembly)
             EndAssembly(assembly,false);
         a.Errand=FieldErrand.None;
@@ -279,6 +281,10 @@ public sealed partial class World
             double recovery=C("restStamina")/(100*TickRate);
             dueActors.Clear();
             SyncActivity();
+            if(rowCount>=4096&&Environment.ProcessorCount>=4){
+                if(flightSamples.Length<rowCount)flightSamples=new FlightSample[rows.Length];
+                SimulationBlocks((rowCount+255)/256,SampleFlights);
+            }
             for(int i=People.Count-1;i>=0;i--){
                 if(activity.Due[i]>Tick){
                     if(!activity.CheckStamina[i])continue;
@@ -300,6 +306,10 @@ public sealed partial class World
                     continue;
                 }
                 var p=People[i];
+                if(activity.Due[i]==SampledFlight){
+                    ApplyFlight(i,p,recovery);
+                    continue;
+                }
                 if(p.Moment.Lead==p.Id&&!TryMoment(p,out _))EndMoment(p);
                 if(p.ToolSpent>0||p.EscapeSpent>0||p.Leg is {Flight:>0})StepFlightBalance(p);
                 if(p.Pilot!=null&&p.Encounter==null)StepPilot(p);
@@ -353,7 +363,7 @@ public sealed partial class World
             TradeTick();
             if(Wild&&(lastConstruction!=ConstructionRevision||changedMarkets!=0)){
                 for(int map=0;map<Maps.Length;map++)
-                    if(lastConstruction!=ConstructionRevision||(changedMarkets&(1<<map))!=0)ProtectFeet(map);
+                    if(NeedsFootProtection(map,lastConstruction))ProtectFeet(map);
             }
             if(LastShots!=null)AdvanceLastShots();
             if(WildFighters is {Count:>0} fighters)WildCombatTick(fighters);
@@ -386,9 +396,10 @@ public sealed partial class World
     }
     void Monthly(Actor a){
         RelationsMonth(a);
-        if(a.Encounter!=null||a.BusyField)return;
-        if(a.Step?.Passage!=null&&!a.Moving)return;
+        if(a.Encounter!=null||a.BusyField){TraceMonth(a,"occupied");return;}
+        if(a.Step?.Passage!=null&&!a.Moving){TraceMonth(a,"passage");return;}
         if(a.Act==Meditate&&!CanMeditateHere(a)){
+            TraceMonth(a,"relocate");
             if(IsPossessed(a))ControlIdle(a);else SeekMeditationGround(a);
             return;
         }
@@ -413,6 +424,7 @@ public sealed partial class World
                 if(CanMeditateHere(a))Practice(a,Rate(a)/12);
             }else StudyWhileWaiting(a,order);
         }
+        TraceMonth(a,"ordinary");
         if(a.Arts.Count>0||a.Stress>0||a.DarkPath)ResolveStress(a);
         if(a.Demon>0)TendMind(a);
     }
@@ -445,6 +457,7 @@ public sealed partial class World
             }
             bool onFoot=!crossed&&a.Step?.Matches(a,Tick-1)==true;
             a.Site=a.Target;a.X=onFoot?landing.X:a.ToX;a.Y=onFoot?landing.Y:a.ToY;a.Target=-1;
+            TraceLanding(a);
             if(Mountains!=null&&IsGreatWild(Area[a.Site])){
                 int intended=a.Site;
                 BossLanding(a);

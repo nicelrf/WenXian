@@ -77,7 +77,16 @@ public sealed partial class World {
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     void ObserveField(Actor p,bool monthly=false,bool privateOnly=false){
         int map=OnMap(p);if(map<0)return;
-        int c=monthly?MonthCell(p):ActualCell(p);if(c<0)return;
+        ObserveFieldAt(p,map,monthly?MonthCell(p):ActualCell(p),privateOnly);
+    }
+    void ObserveFieldAt(Actor p,int map,int c,bool privateOnly){
+        ObserveTerrain(p,map,c);
+        ObserveResources(p,map,c,privateOnly);
+    }
+    // Sights belong to this observer. No mine discovery, report, mail,
+    // decision or random draw is allowed in this independent pass.
+    void ObserveTerrain(Actor p,int map,int c){
+        if(c<0)return;
         var m=Maps[map];int r=Sense(p),x=c%m.Width,y=c/m.Width,radius=r*r;
         int left=Math.Max(0,x-r)/16,right=Math.Min(m.Width-1,x+r)/16;
         int bottom=Math.Min(m.Height-1,y+r)/16,year=(int)(Tick/Year);
@@ -100,6 +109,10 @@ public sealed partial class World {
                 Remember(p,keyBase+zone,new(map,k,m.Wild?m.ZoneQi(zone,year):m.Qi(k,Tick),Tick));
             }
         }
+    }
+    void ObserveResources(Actor p,int map,int c,bool privateOnly){
+        if(c<0)return;
+        var m=Maps[map];int r=Sense(p),x=c%m.Width,y=c/m.Width,radius=r*r;
         // A vanished peak is only disproved by revisiting its location.
         // Old reports held by people elsewhere do not update remotely.
         if(m.Revision>0&&p.Prospects.Count>0){
@@ -196,7 +209,9 @@ public sealed partial class World {
     }
     bool Go(Actor p,int dest,string why,JourneyPurpose purpose=JourneyPurpose.Routine){
         if(dest==p.Site||!Free(p)||p.Plan!=null||purpose==JourneyPurpose.Routine&&AvoidRoad(p,dest)||Next(p,dest)<0)return false;
+        TraceJourney(p,dest,purpose,why);
         p.Journey=2;p.Focus=dest;Travel(p,dest,Work.Wander,why,true,purpose);
+        TraceDeparture(p,dest,purpose,why);
         return p.Moving;
     }
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -258,6 +273,9 @@ public sealed partial class World {
         if(p.Rank<4&&p.Xp>=Need(p)&&p.Retry<=Tick)return false;
         if(!forced&&!assigned&&p.Appointment==null&&ConsiderCrossing(p))return true;
         if(!forced&&p.Cargo.Count==0&&p.Appointment==null&&LeaveIslet(p))return true;
+        // A leader is always elected from the founders. Use the same
+        // membership index as housing, including earlier pledges this tick.
+        if(Funds.Count<8||HasFoundingCommitment(p,foundersOnly:true))
         foreach(var f in Funds)if(f.Leader==p.Id&&f.Short==0&&f.LandShort==0){
             if(p.Site==f.Site&&CompleteFund(f))return false;
             if(p.Site!=f.Site&&p.Id==f.Leader&&Go(p,f.Site,"赴开宗之约"))return true;
@@ -333,9 +351,28 @@ public sealed partial class World {
         return p.ObservedCell;
     }
     // Independent observers can write their own terrain and ore memories.
-    // Sect members stay in the ordered pass because reports can broadcast to
-    // any member and consume RNG. Fairs, concealment and mail stay ordered.
-    static readonly ParallelOptions fieldWorkers=new(){MaxDegreeOfParallelism=4};
+    // A sect member can sample local terrain too, but reports can broadcast
+    // to any member and consume RNG. All of their memories, fairs, concealment
+    // and mail stay in the ordered pass.
+    // Includes the calling thread. Leave room for the game and rendering
+    // threads, and bound fan-out for these short, memory-heavy passes.
+    internal static int WorkParallelism=>Math.Clamp(Environment.ProcessorCount-1,1,8);
+    static readonly ParallelOptions fieldWorkers=new(){MaxDegreeOfParallelism=WorkParallelism};
+    // Work varies greatly between neighbours (rest, a simple stride or
+    // a long survey). Claim one disjoint block at a time so an idle core
+    // can take the next one. All ordered commits happen after the join.
+    internal static void SimulationBlocks(int blocks,Action<int> process){
+        int workers=Math.Min(WorkParallelism,blocks);
+        if(workers<=1){
+            for(int i=0;i<blocks;i++)process(i);
+            return;
+        }
+        int cursor=-1;
+        Parallel.For(0,workers,fieldWorkers,_=>{
+            int i;
+            while((i=Interlocked.Increment(ref cursor))<blocks)process(i);
+        });
+    }
     bool IndependentObserver(Actor p)=>p.Guardian==0&&p.Encounter==null&&
         (members.Count==0||!members.ContainsKey(p.Id));
     // Per-block scratch, reused by the next month's cohort. A worker can
@@ -346,17 +383,23 @@ public sealed partial class World {
     }
     readonly List<List<LocalSurvey>> surveyBlocks=[];
     LocalSurvey?[] surveys=[];
+    bool[] terrainObserved=[];
     void ObserveRange(int block){
         var pool=surveyBlocks[block];
         int end=Math.Min(People.Count,(block+1)*256),used=0;
         for(int i=block*256;i<end;i++){
             var p=People[i];
-            surveys[i]=null;
-            if(p.Child||p.BusyField||!IndependentObserver(p))continue;
-            ObserveField(p,true,privateOnly:true);
-            if(p.Id%12!=Tick/Month%12||!Wild||p.CrossingId!=0||p.ObservedPass!=sensePass||p.ObservedCell<0)continue;
-            int map=OnMap(p),cell=p.ObservedCell;
-            if(map<0||!houseMaps.ContainsKey(map)||!Maps[map].HabitatReady(cell,8))continue;
+            surveys[i]=null;terrainObserved[i]=false;
+            if(p.Child||p.BusyField||p.Guardian!=0||p.Encounter!=null)continue;
+            int map=OnMap(p);
+            if(map<0)continue;
+            int cell=MonthCell(p);
+            if(cell<0)continue;
+            ObserveTerrain(p,map,cell);
+            terrainObserved[i]=true;
+            if(IndependentObserver(p))ObserveResources(p,map,cell,privateOnly:true);
+            if(p.Id%12!=Tick/Month%12||!Wild||p.CrossingId!=0||!houseMaps.ContainsKey(map)||
+                !Maps[map].HabitatReady(cell,8))continue;
             if(pool.Count==used)pool.Add(new());
             var sample=pool[used++];
             NearbyProduce(map,cell,Math.Min(8,ProduceRange(p)),sample.Produce);
@@ -364,7 +407,7 @@ public sealed partial class World {
             surveys[i]=sample;
         }
     }
-    void FieldMonth()=>FieldMonth(People.Count-members.Count>=2048&&Environment.ProcessorCount>=4);
+    void FieldMonth()=>FieldMonth(People.Count>=2048&&Environment.ProcessorCount>=4);
     void FieldMonth(bool allowWorkers){
         // Position is fixed through field observation, mail sharing and
         // discovery. Never reuse positions from the preceding movement pass.
@@ -377,8 +420,11 @@ public sealed partial class World {
             // them. A never-visited map stays on the ordered path.
             for(int map=0;map<Maps.Length;map++)if(houseMaps.ContainsKey(map))Houses(map);
             while(surveyBlocks.Count<(People.Count+255)/256)surveyBlocks.Add([]);
-            if(surveys.Length<People.Count)Array.Resize(ref surveys,People.Count);
-            Parallel.For(0,(People.Count+255)/256,fieldWorkers,ObserveRange);
+            if(surveys.Length<People.Count){
+                surveys=new LocalSurvey?[People.Count+256];
+                terrainObserved=new bool[surveys.Length];
+            }
+            SimulationBlocks((People.Count+255)/256,ObserveRange);
         }
         for(int i=0;i<People.Count;i++){
             var p=People[i];
@@ -396,14 +442,17 @@ public sealed partial class World {
                 if(Fairs.Count>0&&p.ObservedCell>=0)ObserveFairs(p,map,p.ObservedCell,Sense(p));
                 if(!renew)continue;
             }
-            if(IsPossessed(p)){if(!ready)ObserveField(p,true);continue;}
-            if(renew){
+            bool controlled=IsPossessed(p);
+            if(!controlled&&renew){
                 var n=p.Temper;
                 double risk=10+(p.InjuryUntil>Tick?25:0);
                 p.Hidden=Chance(PersonalChance(risk,50+(p.Values[4]-50)*.12,(2*n.Prudence+200-n.Candor-n.Trust)/4));
             }
-            if(!ready)ObserveField(p,true);
-            if(renew&&p.HasContacts(1)){
+            if(!ready){
+                if(split&&terrainObserved[i])ObserveResources(p,map,p.ObservedCell,privateOnly:false);
+                else ObserveField(p,true);
+            }
+            if(!controlled&&renew&&p.HasContacts(1)){
                 int choice=Pick(p.Links.Count);
                 foreach(int id in p.Links.Keys){
                     if(choice--!=0)continue;
@@ -412,7 +461,7 @@ public sealed partial class World {
                 }
             }
         }
-        SenseEncounters();CheckFairs();Council();PruneFairs();
+        SenseEncounters(split);CheckFairs();Council();PruneFairs();
     }
     // Only concealed targets require a roll. Exact range exits are processed each tick.
     readonly record struct Concealed(SightContacts Observers,int Id,int Map,int X,int Y,int Rank,int Stage,int Index);
@@ -464,26 +513,46 @@ public sealed partial class World {
         foreach(var pair in concealedZones.Where(z=>z.Key.map==map).OrderBy(z=>z.Key.zone))
             foreach(var t in pair.Value)box.ByZone.Add(t.Index);
     }
-    // Preserve zone and population order. Each target belongs to exactly one
-    // zone, so a row large enough for all targets has room even for misses.
-    int CloseSightTargets(int map,int x,int y,Region m){
-        var row=localSightTargets;int count=0;
-        int lastY=Math.Min(m.Height-1,y+8)/16,lastX=Math.Min(m.Width-1,x+8)/16;
-        for(int v=Math.Max(0,y-8)/16;v<=lastY;v++)
-        for(int u=Math.Max(0,x-8)/16;u<=lastX;u++){
+    // Preserve zone order, then population order within a zone. A full scratch
+    // row is never a cut-off: the owner repeats that query without a limit.
+    int CloseSightTargets(int map,int x,int y,Region m,int radius,Span<int> row){
+        int count=0,range=radius*radius;
+        int lastY=Math.Min(m.Height-1,y+radius)/16,lastX=Math.Min(m.Width-1,x+radius)/16;
+        for(int v=Math.Max(0,y-radius)/16;v<=lastY;v++)
+        for(int u=Math.Max(0,x-radius)/16;u<=lastX;u++){
             int slot=sightZoneRows[map][v*m.Columns+u];
             if(slot==0)continue;
             var group=concealedBuffers[slot-1];
             foreach(ref readonly var target in CollectionsMarshal.AsSpan(group)){
                 int dx=target.X-x,dy=target.Y-y;
-                row[count]=target.Index;
-                count+=dx*dx+dy*dy<=64?1:0;
+                if(dx*dx+dy*dy>range)continue;
+                if(count==row.Length)return -1;
+                row[count++]=target.Index;
             }
         }
         return count;
     }
+    // Only coordinates and candidate indices belong to the parallel pass.
+    // A short row covers sparse country without reserving a matrix of people.
+    // Long sight uses a different traversal. Keep it and dense crowds on the
+    // shared whole-map / exact keyed paths below.
+    const int SightSlots=8;
+    int[] sightCandidates=[];
+    sbyte[] sightCounts=[];
+    void GatherSight(int block){
+        int end=Math.Min(People.Count,(block+1)*128);
+        for(int i=block*128;i<end;i++){
+            var p=People[i];sightCounts[i]=-1;
+            if(p.Child||p.InRealm||p.Guardian!=0||Sense(p)>100)continue;
+            int map=OnMap(p);if(map<0)continue;
+            int k=MonthCell(p);if(k<0)continue;
+            var m=Maps[map];
+            sightCounts[i]=(sbyte)CloseSightTargets(map,k%m.Width,k/m.Width,m,Sense(p),
+                sightCandidates.AsSpan(i*SightSlots,SightSlots));
+        }
+    }
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    void SenseEncounters(){
+    void SenseEncounters(bool split){
         for(int i=0;i<rowCount;i++)rows[i].CheckedCell=-2;
         // Stage, tile and radius are immutable during this pass. Retain the
         // exact order of observers, map zones and occupants for the RNG.
@@ -542,10 +611,21 @@ public sealed partial class World {
             else Array.Clear(visitedSightCells);
             if(localSightTargets.Length<targets.Count)Array.Resize(ref localSightTargets,Math.Max(targets.Count,localSightTargets.Length*2));
         }
+        bool gather=split&&dense&&WorkParallelism>1;
+        if(gather){
+            if(sightCounts.Length<People.Count){
+                sightCounts=new sbyte[People.Count+256];
+                sightCandidates=new int[sightCounts.Length*SightSlots];
+            }
+            SimulationBlocks((People.Count+127)/128,GatherSight);
+        }
         int pendingBlock=-1;
         if(blocks>0&&inverseBlock.Length<targets.Count)
             inverseBlock=new ulong[Math.Max(targets.Count,2*inverseBlock.Length)];
-        foreach(var p in People){
+        for(int i=0;i<People.Count;i++){
+            int found=gather?sightCounts[i]:-1;
+            if(found==0)continue;
+            var p=People[i];
             int map=OnMap(p);if(p.Child||p.InRealm||map<0)continue;
             var m=Maps[map];int k=MonthCell(p),r=Sense(p);
             if(k<0)continue;
@@ -557,14 +637,15 @@ public sealed partial class World {
             // a separate neighbourhood until the tile is queried twice.
             // A hash collision only falls back to the exact keyed cache.
             bool single=false;
-            if(reuseRow&&r==8){
+            if(found<0&&reuseRow&&r==8){
                 ref ulong visited=ref visitedSightCells[(k>>6)&1023];
                 ulong bit=1UL<<k;single=(visited&bit)==0;visited|=bit;
             }
             // Large-radius observers can cover all targets on a small map.
             // Even in that case zone-first and population-first scans use
             // different RNG orders. Share the two traversals separately.
-            if(single)closeCount=CloseSightTargets(map,x,y,m);
+            if(found>=0)closeCount=found;
+            else if(single)closeCount=CloseSightTargets(map,x,y,m,8,localSightTargets);
             else if(r>=30&&box.Covered(x,y,r)){
                 if(box.All==null)AllSightTargets(box,map,low);
                 if(p.Pierced.Includes(box.All!,p.Id))continue;
@@ -588,7 +669,8 @@ public sealed partial class World {
                     budget-=temp.Count;nearby.Add(key,local);temp=Buffer();
                 }
             }
-            var indices=single?localSightTargets.AsSpan(0,closeCount):CollectionsMarshal.AsSpan(local);
+            var indices=found>=0?sightCandidates.AsSpan(i*SightSlots,closeCount):
+                single?localSightTargets.AsSpan(0,closeCount):CollectionsMarshal.AsSpan(local);
             if(indices.IsEmpty)continue;
             var seen=p.Pierced;
             if(seen.Count==0&&p.Observers.Count==0){
@@ -635,32 +717,33 @@ public sealed partial class World {
     // Unused rows are released after that pass.
     Stack<SightContacts>? firstObservers;
     int firstRows;
-    bool DenseStart(int map,int zone,int load){
-        if(load<32)return false;
-        int cols=Maps[map].Columns;
-        return zoneLoad.GetValueOrDefault((map,zone-cols))>=128
-            || zoneLoad.GetValueOrDefault((map,zone+cols))>=128
-            || zone%cols!=0&&zoneLoad.GetValueOrDefault((map,zone-1))>=128
-            || zone%cols!=cols-1&&zoneLoad.GetValueOrDefault((map,zone+1))>=128;
-    }
     void PrepareSightRows(){
         if(People.Count<1000)return;
         int slot=(int)((Tick-1)%Month);
-        if(slot==0){
-            zoneLoad.Clear();
-            foreach(var a in People){
-                int id=OnMap(a);if(a.Child||a.InRealm||id<0)continue;
-                var k=(id,Maps[id].Zone(ActualCell(a)));
-                zoneLoad[k]=zoneLoad.GetValueOrDefault(k)+1;
-            }
+        if(slot!=0&&zoneLoad.Count==0)return;
+        SyncActivity();
+        int ZoneAt(in ActivityRow row,out int map){
+            map=row.Special?OnMap(row.Person):row.Map;
+            if(map<0||row.Child||row.Special&&row.Person.InRealm){map=-1;return -1;}
+            return Maps[map].Zone(row.FootCell(this));
         }
-        for(int i=slot;i<People.Count;i+=Month){
-            var a=People[i];
-            int map=OnMap(a);if(map<0||a.Child||a.InRealm)continue;
-            int zone=Maps[map].Zone(ActualCell(a)),load=zoneLoad.GetValueOrDefault((map,zone));
-            if(load<32&&(Tick>Month||!DenseStart(map,zone,load)))continue;
+        if(slot==0){
+            zoneLoad.Clear();bool dense=false;
+            for(int i=0;i<rowCount;i++){
+                int zone=ZoneAt(in rows[i],out int map);
+                if(map<0)continue;
+                ref int load=ref CollectionsMarshal.GetValueRefOrAddDefault(zoneLoad,(map,zone),out _);
+                if(++load>=32)dense=true;
+            }
+            // This table sizes contact storage only. If no zone needs
+            // dense rows, there is no allocation work for the whole month.
+            if(!dense){zoneLoad.Clear();return;}
+        }
+        for(int i=slot;i<rowCount;i+=Month){
+            int zone=ZoneAt(in rows[i],out int map);
+            if(map<0||zoneLoad.GetValueOrDefault((map,zone))<32)continue;
             int low=Math.Max(0,Seq-12287);
-            a.Pierced.Prepare(low,Seq);
+            rows[i].Person.Pierced.Prepare(low,Seq);
             if(Tick<=Month&&++firstRows%6==0){
                 var row=new SightContacts();row.Prepare(low,Seq);
                 (firstObservers??=new()).Push(row);
@@ -672,6 +755,10 @@ public sealed partial class World {
     // output slice and only independent travellers' personal sightings.
     // All inverse contacts, sect reports and fairs stay on the owner thread.
     int[] fieldCells=[];
+    // Between observation and planning, a clean row's committed endpoint
+    // serves both route costs and beast targeting. Read() drops the flag
+    // on changes, and the next walk plan closes the whole snapshot.
+    bool fieldEndpoints;
     ulong[] fieldChecks=[];
     void PrepareFieldBlock(int block){
         int end=Math.Min(rowCount,(block+1)*256),watch=(int)(Tick%10);
@@ -679,21 +766,96 @@ public sealed partial class World {
             ulong checks=0;
             int limit=Math.Min(end,start+64);
             for(int i=start;i<limit;i++){
-                ref readonly var row=ref rows[i];
+                ref var row=ref rows[i];
                 if(row.Child||row.Special){
                     checks|=1UL<<i;continue;
                 }
-                int c=row.FootCell(this);
+                int c=row.FootCell(this,out row.FieldStep);
                 fieldCells[i]=c;
                 var p=row.Person;
                 if(row.Moving&&row.Id%10==watch){
-                    if(IndependentObserver(p))ObserveField(p,privateOnly:true);
-                    if(Fairs.Count!=0||members.Count!=0)checks|=1UL<<i;
+                    bool independent=IndependentObserver(p);
+                    if(independent)ObserveFieldAt(p,row.Map,c,privateOnly:true);
+                    else ObserveTerrain(p,row.Map,c);
+                    // Revisit observers only for shared reports or gatherings.
+                    if(!independent||(Fairs.Count!=0||members.Count!=0&&Funds.Count!=0)&&
+                        MayHearGathering(row.Map,c,row.Radius))checks|=1UL<<i;
                 }
                 if(row.Building||row.NeedsRescue||c!=row.CheckedCell&&
                     (p.Pierced.Count!=0||p.Observers.Count!=0))checks|=1UL<<i;
             }
             fieldChecks[start>>6]=checks;
+        }
+    }
+    // Only open meetings can be heard. The observation pass can exchange
+    // reports, but never opens, closes or relocates a tent.
+    readonly record struct MeetingPoint(FoundingAssembly Assembly,int Map,int X,int Y);
+    readonly List<MeetingPoint> openMeetings=[];
+    // Read-only for the field workers. Short-range observers can hear
+    // only their own 128-cell block or one of its eight neighbours. The
+    // owner still tests each actual radius before granting knowledge.
+    bool[][] gatherings=[];
+    bool MayHearGathering(int map,int cell,int radius){
+        if(cell<0)return false;
+        if(radius>1<<HearingShift)return true;
+        var m=Maps[map];
+        return gatherings[map][((cell/m.Width)>>HearingShift)*HearingWidth(m)+((cell%m.Width)>>HearingShift)];
+    }
+    void LocateMeetings(){
+        openMeetings.Clear();
+        if(gatherings.Length!=Maps.Length)gatherings=new bool[Maps.Length][];
+        for(int i=0;i<Maps.Length;i++){
+            var m=Maps[i];
+            int n=HearingWidth(m)*(((m.Height-1)>>HearingShift)+1);
+            if(gatherings[i]?.Length!=n)gatherings[i]=new bool[n];
+            else Array.Clear(gatherings[i]);
+        }
+        void Mark(int map,int cell){
+            var m=Maps[map];
+            int col=(cell%m.Width)>>HearingShift,row=(cell/m.Width)>>HearingShift,cols=HearingWidth(m);
+            for(int y=Math.Max(0,row-1);y<=Math.Min(row+1,(m.Height-1)>>HearingShift);y++)
+            for(int x=Math.Max(0,col-1);x<=Math.Min(col+1,cols-1);x++)
+                gatherings[map][y*cols+x]=true;
+        }
+        foreach(var f in Fairs)Mark(Area[f.Site],Cell(f.Site));
+        foreach(var f in Funds)if(f.Assembly is {Open:true} a){
+            int map=Area[a.Site],cell=Cell(a.Site),width=Maps[map].Width;
+            openMeetings.Add(new(a,map,cell%width,cell/width));
+            Mark(map,cell);
+        }
+    }
+    void HearMeetings(int map,int cell,int radius,Actor p){
+        if(cell<0||openMeetings.Count==0||p.InRealm)return;
+        int width=Maps[map].Width,x=cell%width,y=cell/width;
+        foreach(ref readonly var spot in CollectionsMarshal.AsSpan(openMeetings)){
+            if(spot.Map!=map)continue;
+            int dx=x-spot.X,dy=y-spot.Y;
+            if(dx*dx+dy*dy<=radius*radius)spot.Assembly.Heard.Add(p.Id);
+        }
+    }
+    // ReadField can append a relay and inspect outstanding bulletins. It
+    // must see the current letter, but never a previously delivered one.
+    // A neutral marker matches neither a mine report nor a bulletin.
+    static readonly FieldLetter deliveredLetter=new(-1,0);
+    void DeliverFieldMail(){
+        int n=FieldMail.Count;
+        if(n<128){
+            for(int i=n-1;i>=0;i--)if(FieldMail[i].Due<=Tick){ReadField(FieldMail[i]);FieldMail.RemoveAt(i);}
+            return;
+        }
+        // Preserve reverse delivery, then compact the survivors and any new
+        // mail in their original order. No copying a large tail per letter.
+        bool consumed=false;
+        try{
+            for(int i=n-1;i>=0;i--){
+                var letter=FieldMail[i];
+                if(letter.Due>Tick)continue;
+                ReadField(letter);
+                FieldMail[i]=deliveredLetter;
+                consumed=true;
+            }
+        }finally{
+            if(consumed)FieldMail.RemoveAll(static letter=>ReferenceEquals(letter,deliveredLetter));
         }
     }
     void FieldTick(){
@@ -705,6 +867,19 @@ public sealed partial class World {
             if(batch&&rows[a.ActivitySlot] is {Special:false,Child:false})return fieldCells[a.ActivitySlot];
             if(a.ObservedPass!=sensePass){a.ObservedPass=sensePass;a.ObservedCell=ActualCell(a);}
             return a.ObservedCell;
+        }
+        // Most contacts remain in range. A regular adult has exactly the
+        // already sampled location and sense radius. Avoid chasing both
+        // actor objects and the ID dictionary for these surviving links.
+        bool InSight(int id,int self,int map,int cell,int radius){
+            if(!batch||id==self||cell<0)return false;
+            int slot=recentSlots[id&(recentSlots.Length-1)];
+            if((uint)slot>=(uint)rowCount)return false;
+            ref readonly var other=ref rows[slot];
+            if(other.Id!=id||other.Special||other.Child||other.Map!=map)return false;
+            int at=fieldCells[slot];
+            int r=radius>0?radius:other.Radius;
+            return at>=0&&Maps[map].DistanceSquared(cell,at)<=r*r;
         }
         void Candidates(SightContacts links,int map,int cell,int radius,int self){
             if(links.Count<128||People.Count<1000||map<0||cell<0){
@@ -725,7 +900,8 @@ public sealed partial class World {
             int width=Maps[map].Width;
             links.CopyExits(senseIds,sightCells,low,map+1,cell%width,cell/width,radius*radius,self);
         }
-        for(int i=FieldMail.Count-1;i>=0;i--)if(FieldMail[i].Due<=Tick){ReadField(FieldMail[i]);FieldMail.RemoveAt(i);}
+        DeliverFieldMail();
+        LocateMeetings();
         // Collect rare deadlines in the existing population pass. Mining
         // can finish a shift but cannot create a building order or a rescue.
         bool buildingDue=false,rescueDue=false;
@@ -738,7 +914,8 @@ public sealed partial class World {
                 fieldChecks=new ulong[rows.Length>>6];
             }
             MapOres(0);
-            Parallel.For(0,(rowCount+255)/256,fieldWorkers,PrepareFieldBlock);
+            SimulationBlocks((rowCount+255)/256,PrepareFieldBlock);
+            fieldEndpoints=true;
         }
         int word=-1;
         ulong checks=0;
@@ -755,14 +932,14 @@ public sealed partial class World {
             if(row.Building&&p.BuildingUntil<=Tick)buildingDue=true;
             if(row.NeedsRescue&&(p.Stranded||p.Water!=null||p.Trapped||p.Rescue?.Store!=null))rescueDue=true;
             if(row.Child)continue;
+            bool watching=row.Moving&&row.Id%10==watch;
+            if(!watching&&p.Pierced.Count==0&&p.Observers.Count==0)continue;
             bool preparedRow=batch&&!row.Special;
             int cell=preparedRow?fieldCells[i]:row.FootCell(this);
-            if(row.Moving&&row.Id%10==watch){
-                if(cell>=0&&Funds.Count>0)foreach(var f in Funds){
-                    if(f.Assembly is {Open:true} a&&Area[a.Site]==row.Map&&!p.InRealm&&
-                       Maps[row.Map].DistanceSquared(cell,Cell(a.Site))<=row.Radius*row.Radius)a.Heard.Add(p.Id);
-                }
-                if(!preparedRow||!IndependentObserver(p))ObserveField(p);
+            if(watching){
+                HearMeetings(row.Map,cell,row.Radius,p);
+                if(!preparedRow)ObserveField(p);
+                else if(!IndependentObserver(p))ObserveResources(p,row.Map,cell,privateOnly:false);
                 else if(Fairs.Count!=0&&cell>=0)ObserveFairs(p,row.Map,cell,row.Radius);
             }
             if(!row.Special&&cell==row.CheckedCell)continue;
@@ -779,6 +956,7 @@ public sealed partial class World {
             p.LastMap=map;p.LastCell=cell;p.LastSense=r;
             Candidates(p.Pierced,map,p.InRealm?-1:cell,r,p.Id);
             foreach(int id in senseIds){
+                if(preparedRow&&InSight(id,p.Id,map,cell,r))continue;
                 var q=Get(id);
                 if(q!=null&&Nearby(q,r))continue;
                 p.Pierced.Remove(id);q?.Observers.Remove(p.Id);
@@ -786,6 +964,7 @@ public sealed partial class World {
             if(p.Observers.Count==0)continue;
             Candidates(p.Observers,map,p.InRealm?-1:cell,0,p.Id);
             foreach(int id in senseIds){
+                if(preparedRow&&InSight(id,p.Id,map,cell,0))continue;
                 var q=Get(id);
                 if(q!=null&&Nearby(q,Sense(q)))continue;
                 p.Observers.Remove(id);q?.Pierced.Remove(p.Id);

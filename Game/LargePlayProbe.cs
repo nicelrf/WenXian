@@ -94,12 +94,24 @@ public partial class Main {
         // No advance during these checks. Compare both views of the same
         // committed step, including stride, depth ties, and pick order.
         var eye=camera;float scale=zoom;
-        scheduledSteps=1;
+        var saved=(speed,carry,sceneFrame,current);
         try{
-            foreach(bool near in new[]{false,true}){
+            speed=1;
+            foreach(bool reuse in new[]{false,true})foreach(bool near in new[]{false,true}){
+                ForgetCandidates();
                 if(near)Locate(world.People[0].Site);
                 else SwitchMap(0);
+                scheduledSteps=reuse?0:1;
+                carry=.15;
+                if(reuse){
+                    // Settle the visible fringe, then advance only the visual
+                    // fraction, just like a second frame of a 1x tick.
+                    GatherPeople();ForgetCandidates();GatherPeople();
+                    sceneFrame++;carry=.88;scheduledSteps=1;
+                }
                 GatherPeople();
+                if(reuse)Expect(candidateScene==sceneFrame+1&&candidateWorld==world,
+                    "same-tick projection cache is active");
                 var sample=agents.ToArray();
                 var totals=counts.ToArray();var local=locals.ToArray();
                 var sites=busySites.ToArray();bool dotsVisible=dotsOnly;
@@ -117,7 +129,10 @@ public partial class Main {
                 }
                 largeSerial=false;
             }
-        }finally{largeSerial=false;scheduledSteps=-1;camera=eye;zoom=scale;}
+        }finally{
+            ForgetCandidates();largeSerial=false;scheduledSteps=-1;camera=eye;zoom=scale;
+            (speed,carry,sceneFrame,current)=saved;
+        }
     }
     void LargePlayProbe(){
         try{

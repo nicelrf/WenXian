@@ -6,6 +6,7 @@ namespace WenXian.Sim;
 public readonly struct HouseBase {
     public readonly double X,Y;
     readonly double u,v,hw,hd;
+    internal bool SameWall(in HouseBase h)=>X==h.X&&Y==h.Y&&u==h.u&&v==h.v&&hw==h.hw&&hd==h.hd;
     internal (double X,double Y) GroundAxis=>(u,-v);
     public static float Scale(Hall kind)=>kind switch{
         Hall.Main=>1.18f,Hall.Library=>1.01f,Hall.Elder=>.92f,Hall.Dorm=>.96f,
@@ -89,7 +90,12 @@ internal sealed class HouseGrid(Region region,TreeLayout trees,HouseGrid? previo
         }
         return false;
     }
-    readonly Dictionary<int,int> blocked=new();
+    // Overlapping wall neighbourhoods can share an origin. Removing a wall
+    // only retires its own contribution, never the neighbour's edge tests.
+    readonly Dictionary<int,int> coverage=new(),blocked=new();
+    // One bit per 8 cells. Reject distant blocks before probing the
+    // sparse wall dictionary on every expansion of a long route.
+    readonly uint[] wallBlocks=new uint[(region.Cells.Length+255)>>8];
     // Yes/no results expire with this grid. A prior successful trail is
     // only a candidate after a stall moves. Validate every step against
     // current terrain and walls before reusing it, never a stale verdict.
@@ -115,22 +121,80 @@ internal sealed class HouseGrid(Region region,TreeLayout trees,HouseGrid? previo
         var key=(from,to);
         if(oreRoads.TryGetValue(key,out bool known))return known;
         if(oreTrails.TryGetValue(key,out var path)&&OpenTrail(path))return oreRoads[key]=true;
-        if(search.Find(region,from,to,0,int.MaxValue,this) is not {} found)return oreRoads[key]=false;
+        if(search.Find(region,from,to,0,int.MaxValue,this,reachOnly:true) is not {} found)return oreRoads[key]=false;
         if(oreTrails.Count>=512)oreTrails.Clear();
         oreTrails[key]=found;
         return oreRoads[key]=true;
     }
     static int Bin(double n)=>(int)Math.Floor(n/192);
-    public void Add(Region m,HouseBase h,int plot){
-        oreRoads.Clear();
-        // Only edges within four cells can touch these walls, including
-        // off-centre art pivots. Cache by origin; terrain rules stay separate.
-        foreach(var (first,last) in TerrainBrush.Rows(m,plot,4))for(int k=first;k<=last;k++)blocked[k]=-1;
-        for(int i=Bin(h.X-88);i<=Bin(h.X+88);i++)
-            for(int j=Bin(2*h.Y-88);j<=Bin(2*h.Y+88);j++){
-                if(!bins.TryGetValue((i,j),out var list))bins[(i,j)]=list=[];
-                list.Add(h);
+    readonly record struct Wall(HouseBase Shape,int Plot){
+        public bool Same(in Wall other)=>Plot==other.Plot&&Shape.SameWall(other.Shape);
+    }
+    List<Wall> current=[],pending=[];
+    readonly HashSet<(int,int)> changed=[];
+    readonly Stack<List<HouseBase>> spare=[];
+    internal bool Matches(Region m)=>region==m;
+    internal int Revision {get;private set;}
+
+    // Collect descriptors in the original order. A tent or a cave typically
+    // changes one entry, even when the rest of the map contains 5000 walls.
+    internal void Begin(TreeLayout next){
+        trees=next;Doors.Clear();pending.Clear();oreRoads.Clear();Revision++;
+    }
+    internal void Include(HouseBase h,int plot)=>pending.Add(new(h,plot));
+    internal void Finish(){
+        int first=0,old=current.Count,next=pending.Count;
+        while(first<old&&first<next&&current[first].Same(pending[first]))first++;
+        if(first==old&&first==next)return;
+        while(old>first&&next>first&&current[old-1].Same(pending[next-1])){old--;next--;}
+        changed.Clear();
+        for(int i=first;i<old;i++)Mark(current[i],-1);
+        for(int i=first;i<next;i++)Mark(pending[i],1);
+        // Populate only touched bins, but keep insertion order even if a
+        // wall was inserted in the middle. Round uses that order for ties.
+        foreach(var key in changed)if(bins.Remove(key,out var list)){list.Clear();spare.Push(list);}
+        if(first==0&&next==pending.Count){
+            foreach(var wall in pending)Insert(wall.Shape,true);
+        }else{
+            // Most edits affect just one or two bins. Reject disjoint
+            // walls without hashing all four corners on the whole map.
+            int left=int.MaxValue,right=int.MinValue,top=int.MaxValue,bottom=int.MinValue;
+            foreach(var (x,y) in changed){
+                left=Math.Min(x,left);right=Math.Max(x,right);
+                top=Math.Min(y,top);bottom=Math.Max(y,bottom);
             }
+            foreach(var wall in pending){
+                var h=wall.Shape;
+                if(Bin(h.X+88)<left||Bin(h.X-88)>right||Bin(2*h.Y+88)<top||Bin(2*h.Y-88)>bottom)continue;
+                Insert(h,false);
+            }
+        }
+        (current,pending)=(pending,current);
+    }
+    void Mark(in Wall wall,int delta){
+        foreach(var (first,last) in TerrainBrush.Rows(region,wall.Plot,4))
+        for(int k=first;k<=last;k++){
+            int count=coverage.GetValueOrDefault(k)+delta;
+            if(count==0)coverage.Remove(k);
+            else{coverage[k]=count;wallBlocks[k>>8]|=1u<<(k>>3);}
+            blocked.Remove(k);
+        }
+        var h=wall.Shape;
+        for(int i=Bin(h.X-88);i<=Bin(h.X+88);i++)
+        for(int j=Bin(2*h.Y-88);j<=Bin(2*h.Y+88);j++)changed.Add((i,j));
+    }
+    void Insert(HouseBase h,bool all){
+        for(int i=Bin(h.X-88);i<=Bin(h.X+88);i++)
+        for(int j=Bin(2*h.Y-88);j<=Bin(2*h.Y+88);j++){
+            if(!all&&!changed.Contains((i,j)))continue;
+            if(!bins.TryGetValue((i,j),out var list))bins[(i,j)]=list=spare.TryPop(out var old)?old:[];
+            list.Add(h);
+        }
+    }
+    public void Add(Region m,HouseBase h,int plot){
+        if(region!=m)throw new ArgumentException(nameof(m));
+        oreRoads.Clear();Revision++;current.Add(new(h,plot));
+        Mark(current[^1],1);Insert(h,true);
     }
     public double Entry(double x,double y,double tx,double ty,double pad=3){
         double first=double.PositiveInfinity;
@@ -167,20 +231,26 @@ internal sealed class HouseGrid(Region region,TreeLayout trees,HouseGrid? previo
         return double.IsFinite(best);
     }
     public int BlockedMask(Region m,int a){
-        if(!blocked.TryGetValue(a,out int mask))return 0;
-        if(mask<0){
-            mask=0;
-            var (x,y)=m.Point(a);
-            for(int i=0;i<8;i++){
-                int k=m.Adjacent(a,i);
-                if(k<0)continue;
-                var (tx,ty)=m.Point(k);
-                if(Entry(x,y,tx,ty)<=1)mask|=1<<i;
-            }
-            blocked[a]=mask;
-        }
-        return mask;
+        if((uint)a>=m.Cells.Length||(wallBlocks[a>>8]&(1u<<(a>>3)))==0)return 0;
+        return WallMask(m,a);
     }
+    int WallMask(Region m,int a){
+        if(blocked.TryGetValue(a,out int known))return known;
+        if(!coverage.ContainsKey(a))return 0;
+        int mask=0;
+        var (x,y)=m.Point(a);
+        for(int i=0;i<8;i++){
+            int k=m.Adjacent(a,i);
+            if(k<0)continue;
+            var (tx,ty)=m.Point(k);
+            if(Entry(x,y,tx,ty)<=1)mask|=1<<i;
+        }
+        return blocked[a]=mask;
+    }
+    // All three inputs belong to the same layout revision. A read-only
+    // walking pass can keep the grid instead of looking it up per stride.
+    internal bool ClearStep(double x,double y,double tx,double ty)=>
+        Entry(x,y,tx,ty)>1&&World.NaturalHit(region,trees,x,y,tx,ty).Cell<0;
     public bool Clear(Region m,int[] path,double x,double y){
         foreach(int k in path){
             var (tx,ty)=m.Point(k);
@@ -231,22 +301,23 @@ internal sealed class HouseGrid(Region region,TreeLayout trees,HouseGrid? previo
 }
 
 public sealed partial class World {
-    readonly Dictionary<int,(TreeLayout trees,int count,int realm,HouseGrid grid)> houseMaps=new();
+    readonly Dictionary<int,(TreeLayout trees,LayoutStamp stamp,HouseGrid grid)> houseMaps=new();
     HouseGrid? Houses(int map){
         if(!Wild)return null;
         var m=Maps[map];
         var trees=Trees(map);
-        int realm=Realm?.Site??-1;
-        if(houseMaps.TryGetValue(map,out var prior)&&prior.trees==trees&&prior.count==Sects.Count&&prior.realm==realm)
+        var stamp=LayoutAt(map);
+        if(houseMaps.TryGetValue(map,out var prior)&&prior.trees==trees&&prior.stamp==stamp)
             return prior.grid;
-        var grid=new HouseGrid(m,trees,prior.grid);
+        var grid=prior.grid!=null&&prior.grid.Matches(m)?prior.grid:new HouseGrid(m,trees,prior.grid);
+        grid.Begin(trees);
         foreach(var s in Sects.Values){
             if(Area[s.Site]!=map)continue;
             var t=Sites[s.Site];
             foreach(var b in s.Footprints){
                 int k=b.Cell(m,s.Site);
                 if(k<0||m.Cells[k]==0)continue;
-                grid.Add(m,new(s.Appearance,b,t.X,t.Y),k);
+                grid.Include(new(s.Appearance,b,t.X,t.Y),k);
                 if(s.SiteWork?.Plot!=b){
                     var (dx,dy)=b.Anchor;grid.Doors[k]=(t.X+dx,t.Y+dy);
                 }
@@ -259,9 +330,10 @@ public sealed partial class World {
                 plot=Math.Clamp((int)Math.Round((h.X+2*h.Y)/64+(m.Width-1)*.5),0,m.Width-1)+
                       Math.Clamp((int)Math.Round((2*h.Y-h.X)/64+(m.Height-1)*.5),0,m.Height-1)*m.Width;
             }
-            grid.Add(m,h,plot);
+            grid.Include(h,plot);
         }
-        houseMaps[map]=(trees,Sects.Count,realm,grid);
+        grid.Finish();
+        houseMaps[map]=(trees,stamp,grid);
         return grid;
     }
     // A new foundation must not be poured under an occupant, a skirmish,
@@ -271,54 +343,24 @@ public sealed partial class World {
         return PlotFree(map,new HouseBase(s.Appearance,b,t.X,t.Y))&&
             (HasGate(s)||GateBases(s,b).All(post=>PlotFree(map,post)));
     }
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
-    internal bool PlotFree(int map,HouseBase h){
+    internal bool PlotFree(int map,HouseBase h)=>CheckPlot(map,h);
+    bool CheckPlot(int map,HouseBase h,PlotTraffic? batch=null,Cave? decaying=null,
+                   Actor? host=null,double x=0,double y=0){
         BuildWolfIndex();
         if(solidWolves[map] is {} wolves)foreach(var wolf in wolves){
             if(!wolf.Placed)continue;
             var from=wolf.At(Tick,0);
             if(h.Entry(from.X,from.Y,wolf.X,wolf.Y,wolf.Radius)<=1)return false;
         }
-        // Construction and market checks can inspect many thousands of segments.
-        // The four padded corners strictly enclose the 3-unit collision margin.
-        // Recompute at each proposal so a moved seller or a reroute is visible.
-        var a=h.Corner(0);var b=h.Corner(1);
-        double rx=Math.Max(Math.Abs(a.x-h.X),Math.Abs(b.x-h.X));
-        double ry=Math.Max(Math.Abs(a.y-h.Y),Math.Abs(b.y-h.Y));
-        double left=h.X-rx,right=h.X+rx,top=h.Y-ry,bottom=h.Y+ry;
-        bool Hit(double x,double y,double tx,double ty)=>
-            !(x<left&&tx<left||x>right&&tx>right||y<top&&ty<top||y>bottom&&ty>bottom)&&
-            h.Entry(x,y,tx,ty)<=1;
-        var m=Maps[map];
-        foreach(var p in People){
-            // Accompanying children share the guardian's route. Their visual
-            // offset is clipped to available space after each construction.
-            if(p.Guardian!=0)continue;
-            if(p.CrossingId!=0){
-                if(p.Target>=0&&Area[p.Target]==map&&Hit(p.ToX,p.ToY,p.ToX,p.ToY))return false;
-                continue;
-            }
-            if(Area[p.Site]!=map)continue;
-            var pos=MotionAt(p);
-            if(!pos.Airborne&&Hit(pos.X,pos.Y,pos.X,pos.Y))return false;
-            // A neighbour may have stepped aside without changing the
-            // anchor used for the next departure or a child's home.
-            if(!p.Moving&&Hit(p.X,p.Y,p.X,p.Y))return false;
-            if(p.Encounter?.Live!=null&&LengthOf(pos.X-h.X,pos.Y-h.Y)<145)return false;
-            if(!pos.Airborne&&p.Encounter is {Chase:{} chase} d){
-                var end=chase.At(p,d.Winner,chase.End);
-                if(Hit(pos.X,pos.Y,end.X,end.Y))return false;
-            }
-            if(!p.Moving||p.Route is not {} route)continue;
-            double x=p.FromX,y=p.FromY;
-            for(int i=0;i<route.Cells.Length;i++){
-                var (tx,ty)=m.Point(route.Cells[i]);
-                if((i==0||i-1!=p.AirStep)&&Hit(x,y,tx,ty))return false;
-                x=tx;y=ty;
-            }
-            if(Hit(x,y,p.ToX,p.ToY))return false;
+        if(decaying!=null&&StillObstructed(map,h,decaying))return false;
+        var box=new PlotRange(h);
+        if(surveyingPlots&&batch==null&&decaying==null&&host==null)
+            return courtPlotsInUse.Free(this,map,h,box);
+        if(batch==null){
+            batch=plotTraffic;
+            batch.Collect(this,map,host==null?box:box.Apron(x,y),host);
         }
-        return true;
+        return batch.Free(h,box,decaying,host,x,y);
     }
     internal double WallHit(int site,SkillCast shot){
         if(!Wild||shot.Kind==CastKind.Ground)return double.PositiveInfinity;

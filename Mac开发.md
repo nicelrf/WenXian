@@ -24,6 +24,10 @@
 | `bash mac.sh test` | 存读档和续推回归 |
 | `bash mac.sh test --rules` | 运行规则专项，可替换为其他 Tests 参数 |
 
+双击 **编译试玩.command** 或执行 `bash mac.sh run` 会启用 C# 编译优化。`build` 和 `check` 使用相同设置。`editor` 保留断点调试所需的默认设置。切换两种模式时会重新编译。
+
+至少有 6 个逻辑核心和 16 GB 内存的 Mac 在 `run` 和 `check` 启动游戏时默认启用与独立版相同的并行垃圾回收，使用 4 个堆。这会增加内存占用。需要对照测试或降低占用时可执行 `DOTNET_gcServer=0 bash mac.sh run`。编辑器和系统设置不受影响。
+
 打开 `WenXian.sln` 可编辑 C#。模拟在 Sim，地图与输入在 Game，界面在 UI，默认规则在 Data/rules.json。部分妖兽绘制代码位于 Art/GreatWildBeasts/Rigged。回归日志在 `.godot/checks`。Windows 的 dev.cmd 与发布脚本使用 Windows 工具链。
 
 脚本使用 [Godot 4.8 stable .NET](https://godotengine.org/download/archive/4.8-stable/) 和 [.NET SDK 10.0.405](https://dotnet.microsoft.com/download/dotnet/10.0)，安装在当前用户的 `~/Library/Application Support/WenXian/Development/`。启动时向当前进程和编辑器传入 DOTNET_ROOT 与 PATH。单独从访达打开其他编辑器时，如需识别 SDK，可使用 [微软的 macOS SDK 安装程序](https://learn.microsoft.com/zh-cn/dotnet/core/install/macos)。工具压缩包的 SHA-512 对应 [Godot 校验清单](https://github.com/godotengine/godot-builds/releases/download/4.8-stable/SHA512-SUMS.txt) 和 [微软版本记录](https://dotnetcli.blob.core.windows.net/dotnet/release-metadata/10.0/releases.json)。
